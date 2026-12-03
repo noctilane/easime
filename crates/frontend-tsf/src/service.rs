@@ -67,9 +67,15 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
     CLASS_E_NOAGGREGATION, E_FAIL, E_INVALIDARG, E_POINTER, HWND, LPARAM, WPARAM,
 };
-use windows::Win32::System::Com::{IClassFactory, IClassFactory_Impl};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, CoCreateInstance, IClassFactory, IClassFactory_Impl,
+};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardState;
+use windows::Win32::UI::TextServices::{
+    CLSID_TF_InputProcessorProfiles, GUID_TFCAT_TIP_KEYBOARD, ITfInputProcessorProfileMgr,
+    TF_INPUTPROCESSORPROFILE,
+};
 use windows::Win32::UI::TextServices::{
     GUID_COMPARTMENT_EMPTYCONTEXT, GUID_COMPARTMENT_KEYBOARD_DISABLED,
     GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE,
@@ -251,6 +257,8 @@ struct Activated {
     client_id: u32,
     /// Where the thread sink was registered, to take it away again.
     thread_sink_cookie: u32,
+    /// Which keyboard of Windows is active (easime under which language).
+    profiles: Option<ITfInputProcessorProfileMgr>,
 }
 
 /// The composition that is going on, and the context it is in.
@@ -288,6 +296,8 @@ pub struct TextService {
     told_keys: Cell<Option<Option<&'static str>>>,
     /// How often the log said that the keyboard had been closed under easime.
     told_reopened: Cell<u32>,
+    /// The Windows language of the active keyboard, last seen (0: not yet).
+    keyboard: Cell<u16>,
     /// Shared with the edit sessions, which start and end compositions.
     composing: Rc<RefCell<Option<Composing>>>,
     /// TSF's numbers for the underlines, once asked for (`None` if TSF would
@@ -315,6 +325,7 @@ impl TextService {
             told_no_caret: Cell::new(false),
             told_keys: Cell::new(None),
             told_reopened: Cell::new(0),
+            keyboard: Cell::new(0),
             composing: Rc::new(RefCell::new(None)),
             atoms: Cell::new(None),
             langbar: RefCell::new(None),
@@ -455,6 +466,11 @@ impl TextService_Impl {
             thread_manager: thread_manager.clone(),
             client_id,
             thread_sink_cookie: cookie,
+            // SAFETY: an in-process COM class of Windows itself.
+            profiles: unsafe {
+                CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)
+            }
+            .ok(),
         });
         *self.self_sink.borrow_mut() = Some(self.to_interface());
         self.add_langbar(thread_manager);
@@ -551,6 +567,7 @@ impl TextService {
     /// input method interface read these values, and Windows finishes a
     /// composition that goes on while the keyboard is closed.
     fn publish_mode(&self) -> bool {
+        let keyboard = self.keyboard_language();
         let Some((thread_manager, client_id)) = self
             .activated
             .borrow()
@@ -567,7 +584,7 @@ impl TextService {
         else {
             return false;
         };
-        let wanted = mode::of(language);
+        let wanted = mode::of(language, keyboard);
         let mut changed = false;
         for (which, value, name) in [
             (
@@ -587,6 +604,37 @@ impl TextService {
             }
         }
         changed
+    }
+
+    /// The Windows language (LANGID) the active keyboard is listed under:
+    /// easime under Korean, or under another language of the user. Korean if
+    /// Windows does not say. Logged when it changes.
+    fn keyboard_language(&self) -> u16 {
+        let found = self
+            .activated
+            .borrow()
+            .as_ref()
+            .and_then(|a| a.profiles.clone())
+            .and_then(|profiles| {
+                let mut profile = TF_INPUTPROCESSORPROFILE::default();
+                // SAFETY: the GUID and `profile` live for the call.
+                unsafe { profiles.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut profile) }
+                    .ok()
+                    .map(|()| profile.langid)
+            })
+            .filter(|&lang_id| lang_id != 0);
+        let lang_id = found.unwrap_or(crate::profiles::KOREAN);
+        if self.keyboard.replace(lang_id) != lang_id {
+            diag::log(&format!(
+                "input mode: the keyboard is easime under language {lang_id:04X}{}",
+                if found.is_none() {
+                    " (Windows did not say)"
+                } else {
+                    ""
+                }
+            ));
+        }
+        lang_id
     }
 
     /// Before a key is composed: the keyboard must be open and native, or
@@ -826,6 +874,7 @@ impl TextService {
             .ok()
             .and_then(|typist| typist.as_ref().map(Typist::language))
             .unwrap_or(ime_core::Language::English);
+        let keyboard = self.keyboard_language();
         let session: ITfEditSession = EditSession {
             context: context.clone(),
             sink: self.composition_sink()?,
@@ -833,6 +882,7 @@ impl TextService {
             steps: steps.clone(),
             parts: parts.clone(),
             language,
+            keyboard,
         }
         .into();
         let write = TF_ES_READWRITE.0;
@@ -856,6 +906,7 @@ impl TextService {
                 steps,
                 parts,
                 language,
+                keyboard,
             }
             .into();
             // SAFETY: as above.
@@ -1229,6 +1280,8 @@ struct EditSession {
     /// The language whose text is composed (a Korean syllable is selected as
     /// an interim character, see [`mode::interim_character`]).
     language: ime_core::Language,
+    /// The Windows language the active keyboard is listed under.
+    keyboard: u16,
 }
 
 impl ITfEditSession_Impl for EditSession_Impl {
@@ -1299,7 +1352,7 @@ impl EditSession_Impl {
         let wide: Vec<u16> = text.encode_utf16().collect();
         // SAFETY: the range is alive; `wide` lives for the call.
         unsafe { range.SetText(cookie, 0, &wide) }?;
-        let interim = stays && mode::interim_character(self.language, wide.len());
+        let interim = stays && mode::interim_character(self.language, wide.len(), self.keyboard);
         if !interim {
             // SAFETY: as above.
             unsafe { range.Collapse(cookie, TF_ANCHOR_END) }?;

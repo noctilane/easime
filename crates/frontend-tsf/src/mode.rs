@@ -13,6 +13,15 @@
 //! Korean input method and the open-source ones keep both values in step with
 //! their mode, and so does easime.
 //!
+//! What the numbers mean depends on the language the keyboard is listed under
+//! in Windows. easime is listed under Korean, and also under the user's other
+//! languages (Japanese, for example), and the user picks one of those entries.
+//! Under a Japanese keyboard, a native mode without the full-shape and roman
+//! flags means half-width katakana typed by kana: there easime's Korean and
+//! English came out as half-width katakana in Excel (2026-12-03). So under a
+//! Japanese keyboard easime says what the Japanese input methods say (Mozc:
+//! hiragana is native, full shape and roman; English is roman alone).
+//!
 //! The values are plain numbers, so the mapping is tested on every OS; the
 //! service writes them (`service.rs`).
 
@@ -23,6 +32,17 @@ pub const ALPHANUMERIC: u32 = 0x0000;
 /// `TF_CONVERSIONMODE_NATIVE`: the script of the language (Hangul mode, for a
 /// keyboard listed under Korean).
 pub const NATIVE: u32 = 0x0001;
+/// `TF_CONVERSIONMODE_FULLSHAPE`: full-width characters.
+pub const FULLSHAPE: u32 = 0x0008;
+/// `TF_CONVERSIONMODE_ROMAN`: kana typed by romaji, not by the kana keys.
+pub const ROMAN: u32 = 0x0010;
+
+/// The primary language of a Windows language id (`PRIMARYLANGID`).
+fn primary(lang_id: u16) -> u16 {
+    lang_id & 0x03FF
+}
+const LANG_JAPANESE: u16 = 0x11;
+const LANG_KOREAN: u16 = 0x12;
 
 /// What Windows is told about the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,12 +53,28 @@ pub struct InputMode {
     pub conversion: u32,
 }
 
-/// The mode of `language`: closed and alphanumeric in English (the keys go to
-/// the program as they are), open and native in every language easime
-/// composes. Only these two flags are used: the others (full shape, katakana,
-/// roman) mean other things under a Korean keyboard, which is what easime is
-/// listed as.
-pub fn of(language: Language) -> InputMode {
+/// The mode of `language` while easime is the keyboard listed under the
+/// Windows language `keyboard` (a LANGID): closed in English (the keys go to the
+/// program as they are), open in every language easime composes.
+///
+/// Under a Japanese keyboard the conversion mode is the Japanese one: roman
+/// alone in English, hiragana (native, full shape, roman) otherwise. Under any
+/// other keyboard only the native flag is used: the others (full shape,
+/// katakana, roman) mean other things under a Korean keyboard.
+pub fn of(language: Language, keyboard: u16) -> InputMode {
+    if primary(keyboard) == LANG_JAPANESE {
+        return if language == Language::English {
+            InputMode {
+                open: false,
+                conversion: ROMAN,
+            }
+        } else {
+            InputMode {
+                open: true,
+                conversion: NATIVE | FULLSHAPE | ROMAN,
+            }
+        };
+    }
     if language == Language::English {
         InputMode {
             open: false,
@@ -57,19 +93,23 @@ pub fn of(language: Language) -> InputMode {
 /// Korean input method shows), instead of a cursor after it. `units` is the
 /// length of the composition in UTF-16 units; an interim character is exactly
 /// one. Programs with Korean-specific handling expect it, and the bridge for
-/// IMM32 programs passes it on as the Korean composition message.
-pub fn interim_character(language: Language, units: usize) -> bool {
-    language == Language::Korean && units == 1
+/// IMM32 programs passes it on as the Korean composition message. It is the
+/// Korean keyboard's convention, so only under a keyboard listed under Korean.
+pub fn interim_character(language: Language, units: usize, keyboard: u16) -> bool {
+    primary(keyboard) == LANG_KOREAN && language == Language::Korean && units == 1
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const KOREAN_KEYBOARD: u16 = 0x0412;
+    const JAPANESE_KEYBOARD: u16 = 0x0411;
+
     #[test]
     fn english_is_closed_and_every_composing_language_is_open() {
         assert_eq!(
-            of(Language::English),
+            of(Language::English, KOREAN_KEYBOARD),
             InputMode {
                 open: false,
                 conversion: ALPHANUMERIC
@@ -82,7 +122,7 @@ mod tests {
             Language::ChineseTraditional,
         ] {
             assert_eq!(
-                of(language),
+                of(language, KOREAN_KEYBOARD),
                 InputMode {
                     open: true,
                     conversion: NATIVE
@@ -93,14 +133,47 @@ mod tests {
     }
 
     #[test]
+    fn under_a_japanese_keyboard_the_modes_are_the_japanese_ones() {
+        // Not half-width katakana typed by kana (native alone), which is what
+        // the Korean mode means under a Japanese keyboard.
+        assert_eq!(
+            of(Language::English, JAPANESE_KEYBOARD),
+            InputMode {
+                open: false,
+                conversion: ROMAN
+            }
+        );
+        for language in [Language::Korean, Language::Japanese] {
+            assert_eq!(
+                of(language, JAPANESE_KEYBOARD),
+                InputMode {
+                    open: true,
+                    conversion: NATIVE | FULLSHAPE | ROMAN
+                },
+                "{language:?}"
+            );
+        }
+        // The sub-language does not matter.
+        assert_eq!(of(Language::English, 0x0811).conversion, ROMAN);
+    }
+
+    #[test]
     fn only_one_korean_syllable_is_an_interim_character() {
-        assert!(interim_character(Language::Korean, 1));
-        assert!(!interim_character(Language::Korean, 0), "nothing composed");
-        assert!(!interim_character(Language::Korean, 2));
+        let k = KOREAN_KEYBOARD;
+        assert!(interim_character(Language::Korean, 1, k));
         assert!(
-            !interim_character(Language::Japanese, 1),
+            !interim_character(Language::Korean, 0, k),
+            "nothing composed"
+        );
+        assert!(!interim_character(Language::Korean, 2, k));
+        assert!(
+            !interim_character(Language::Japanese, 1, k),
             "kana grow into a reading: a cursor after them"
         );
-        assert!(!interim_character(Language::English, 1));
+        assert!(!interim_character(Language::English, 1, k));
+        assert!(
+            !interim_character(Language::Korean, 1, JAPANESE_KEYBOARD),
+            "a Korean keyboard's convention"
+        );
     }
 }
