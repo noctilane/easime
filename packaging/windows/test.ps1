@@ -345,25 +345,29 @@ try {
     Assert ((Invoke-Msi "downgrade" @("/i", "`"$OldMsi`"")) -ne 0) "the older MSI is refused"
     Assert ((Entries)[0].DisplayVersion -eq $entries[0].DisplayVersion) "the newer version is still installed"
     Assert-Registered "after the refused downgrade"
+    $installedMsi = $Msi
     if ($SameVersionMsi) {
         $again = Invoke-Msi "same-version" @("/i", "`"$SameVersionMsi`"")
         Assert ($again -in 0, 3010) "another build of the same version installs over it (exit code $again)"
         $same = Entries
         Assert ($same.Count -eq 1) "still one entry after another build of the same version ($($same.Count))"
         Assert ($same[0].DisplayVersion -eq $entries[0].DisplayVersion) "the version is the same"
+        Assert ($same[0].PSChildName -ne $entries[0].PSChildName) "the other build replaced the installed product"
         Assert-Registered "after another build of the same version"
         Assert ((User-Tips) -contains $tip) "easime is still switched on after another build of the same version"
+        $installedMsi = $SameVersionMsi
     }
 
     # A program opened after the upgrade uses the new DLL, which the uninstall
     # then has to take away while it is in use.
     $second = Start-Holder
     $pendingBefore = @(Pending-At-Restart | Where-Object { $_ -match 'Config\.Msi|easime' }).Count
-    $removed = Invoke-Msi "final-uninstall" @("/x", "`"$Msi`"")
+    $removed = Invoke-Msi "final-uninstall" @("/x", "`"$installedMsi`"")
     Assert ($removed -in 0, 3010) "the MSI uninstalls while programs use easime (exit code $removed)"
     Assert (Restart-Manager-Off "final-uninstall") "the uninstall did not use Restart Manager"
     Assert (-not $holder.HasExited -and -not $second.HasExited) "both programs using easime are still running after the silent uninstall"
     Assert-Unregistered "after the final uninstall"
+    Assert ((Entries).Count -eq 0) "Apps & features no longer lists easime after the final uninstall"
     Assert ((User-Tips).Count -eq 0) "easime is switched off again at the end"
     Show-Files-In-Use "final-uninstall"
     Write-Host "install folder after the uninstall: $(Test-Path $dir)$(if (Test-Path $dir) { '; left in it: ' + ((Get-ChildItem $dir -Recurse | ForEach-Object Name) -join ', ') })"

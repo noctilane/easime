@@ -1161,9 +1161,9 @@ fn scenario(app: &Application, context: &ITfContext, client: u32) {
     app.letters("g");
     assert_eq!(app.text(), "ㅎ", "the first jamo shows at once");
     assert_eq!(compositions(context), 1, "and starts a composition");
-    // The syllable being composed is selected as an interim character, the
-    // way Korean input works on Windows.
-    assert_eq!(app.selection(), ((0, 1), true), "an interim character");
+    // The test profile is under US English, so the Korean composition has a
+    // caret after it. The interim character is specific to Korean profiles.
+    assert_eq!(app.selection(), ((1, 1), false), "a caret after the jamo");
     // Underlined as a Korean composition (a thin solid line), as an
     // application drawing TSF's display attributes sees it.
     assert_eq!(underlines(context, client), [("ㅎ".into(), COMPOSING)]);
@@ -1172,8 +1172,8 @@ fn scenario(app: &Application, context: &ITfContext, client: u32) {
     assert_eq!(compositions(context), 1);
     assert_eq!(
         app.selection(),
-        ((1, 2), true),
-        "only the syllable in progress"
+        ((2, 2), false),
+        "a caret after the syllable in progress"
     );
     // The finished syllable has no line; the one still composed has.
     assert_eq!(underlines(context, client), [("글".into(), COMPOSING)]);
