@@ -65,8 +65,10 @@
 
     <!-- A newer version replaces an older one (the old one is removed first,
          with its custom actions); installing an older one over a newer one is
-         refused. -->
-    <MajorUpgrade DowngradeErrorMessage="A newer version of easime is already installed." />
+         refused. Another build of the same version replaces it too: every test
+         build is 0.1.0 with its own product code, and without this each one was
+         added to the program list next to the last (seen 2026-12-03). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of easime is already installed." />
     <!-- No Restart Manager: programs using easime are not closed (see the top). -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
     <MediaTemplate EmbedCab="yes" />

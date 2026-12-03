@@ -8,6 +8,8 @@ param(
     [Parameter(Mandatory)][string]$Msi,
     # An older build of the same installer, to try the upgrade.
     [Parameter(Mandatory)][string]$OldMsi,
+    # Another build of the same version as -Msi, to check it replaces it.
+    [string]$SameVersionMsi,
     # The dictionary the MSI was built with, to compare with what it installs.
     [string]$Dictionary = "target\dictionary\mozc.bin"
 )
@@ -343,6 +345,15 @@ try {
     Assert ((Invoke-Msi "downgrade" @("/i", "`"$OldMsi`"")) -ne 0) "the older MSI is refused"
     Assert ((Entries)[0].DisplayVersion -eq $entries[0].DisplayVersion) "the newer version is still installed"
     Assert-Registered "after the refused downgrade"
+    if ($SameVersionMsi) {
+        $again = Invoke-Msi "same-version" @("/i", "`"$SameVersionMsi`"")
+        Assert ($again -in 0, 3010) "another build of the same version installs over it (exit code $again)"
+        $same = Entries
+        Assert ($same.Count -eq 1) "still one entry after another build of the same version ($($same.Count))"
+        Assert ($same[0].DisplayVersion -eq $entries[0].DisplayVersion) "the version is the same"
+        Assert-Registered "after another build of the same version"
+        Assert ((User-Tips) -contains $tip) "easime is still switched on after another build of the same version"
+    }
 
     # A program opened after the upgrade uses the new DLL, which the uninstall
     # then has to take away while it is in use.

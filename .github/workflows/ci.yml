@@ -136,17 +136,19 @@ jobs:
           found="$(cargo run -q --release --locked -p easime-dict-tool -- lookup target/dictionary/mozc.bin おおさか)"
           echo "$found"
           echo "$found" | grep -q '大阪'
-      - name: Build the installer, and an older one for the upgrade test
+      - name: Build the installer, an older one for the upgrade test and another of the same version
         run: |
           $version = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object { $_.name -eq "easime-cli" }).version
           .\packaging\windows\build.ps1 -Version 0.0.1 -OutDir target\upgrade-test
           .\packaging\windows\build.ps1 -Version $version
+          # Another build of the same version (its own product code), as each test build is.
+          .\packaging\windows\build.ps1 -Version $version -OutDir target\same-version-test
           "MSI_VERSION=$version" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       # What the installer bundle will do on a PC without it.
       - name: Install the Windows App Runtime from Microsoft
         run: .\packaging\windows\runtime.ps1 -Install
       - name: Install, use, upgrade and remove it
-        run: .\packaging\windows\test.ps1 -Msi "target\easime-$env:MSI_VERSION-x64.msi" -OldMsi target\upgrade-test\easime-0.0.1-x64.msi
+        run: .\packaging\windows\test.ps1 -Msi "target\easime-$env:MSI_VERSION-x64.msi" -OldMsi target\upgrade-test\easime-0.0.1-x64.msi -SameVersionMsi "target\same-version-test\easime-$env:MSI_VERSION-x64.msi"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
