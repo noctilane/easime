@@ -108,6 +108,20 @@ pub fn plan(composing: bool, edit: &Edit) -> Vec<Step> {
     steps
 }
 
+/// The operations for `edit` when the composition is kept out of the document
+/// ([`crate::mode::composes_outside`]): only finished text is written, in a
+/// composition that ends at once. A composition that is still in the document
+/// (`composing`, from before the reading moved out) is taken away.
+pub fn plan_outside(composing: bool, edit: &Edit) -> Vec<Step> {
+    if !edit.commit.is_empty() {
+        vec![Step::Text(edit.commit.clone()), Step::End]
+    } else if composing {
+        vec![Step::Text(String::new()), Step::End]
+    } else {
+        Vec::new()
+    }
+}
+
 /// The input method of one thread of one application.
 pub struct Typist {
     session: Session,
@@ -1111,6 +1125,32 @@ mod tests {
             field.typist.select_language(Language::English),
             Outcome::default(),
             "already there"
+        );
+    }
+
+    #[test]
+    fn outside_the_document_only_finished_text_is_written() {
+        let edit = |commit: &str, preedit: &str| Edit {
+            commit: commit.into(),
+            preedit: preedit.into(),
+            ..Edit::default()
+        };
+        let text = |t: &str| Step::Text(t.into());
+        assert_eq!(plan_outside(false, &edit("", "にほ")), []);
+        assert_eq!(plan_outside(false, &edit("", "")), []);
+        assert_eq!(
+            plan_outside(false, &edit("日本", "")),
+            [text("日本"), Step::End]
+        );
+        assert_eq!(
+            plan_outside(false, &edit("日本", "g")),
+            [text("日本"), Step::End],
+            "the next reading is not written"
+        );
+        assert_eq!(plan_outside(true, &edit("", "に")), [text(""), Step::End]);
+        assert_eq!(
+            plan_outside(true, &edit("日本", "")),
+            [text("日本"), Step::End]
         );
     }
 

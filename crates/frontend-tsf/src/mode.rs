@@ -33,6 +33,15 @@
 //! the layout, so under a Japanese keyboard it turns the toggle off before a
 //! key ([`kana_locked`]), as Mozc does on every key.
 //!
+//! **A reading kept out of the document.** Under a Korean keyboard, a program
+//! on the old input method interface keeps only the Korean kind of
+//! composition, one interim character: any other composition is ended after
+//! every key, and what it held stays as finished text (Japanese `nihon` came
+//! out as `nいhおn` in Excel, 2026-11-12 and 2026-12-04). There a language
+//! whose composition is longer than one syllable is composed outside the
+//! document ([`composes_outside`]): the reading is shown in easime's window
+//! next to the cursor and only finished text is written.
+//!
 //! The values are plain numbers, so the mapping is tested on every OS; the
 //! service writes them (`service.rs`).
 
@@ -97,6 +106,16 @@ pub fn of(language: Language, keyboard: u16) -> InputMode {
             conversion: NATIVE,
         }
     }
+}
+
+/// Whether `language` is composed outside the document: in a `transitory`
+/// document (a program on the old input method interface) under a keyboard
+/// listed under Korean, for every language but Korean, whose syllable is the
+/// interim character such programs know. See the module docs.
+pub fn composes_outside(language: Language, keyboard: u16, transitory: bool) -> bool {
+    transitory
+        && primary(keyboard) == LANG_KOREAN
+        && !matches!(language, Language::Korean | Language::English)
 }
 
 /// The virtual key whose toggle is the kana lock (`VK_KANA`, also `VK_HANGUL`).
@@ -176,6 +195,32 @@ mod tests {
         }
         // The sub-language does not matter.
         assert_eq!(of(Language::English, 0x0811).conversion, ROMAN);
+    }
+
+    #[test]
+    fn a_reading_stays_out_of_an_old_programs_document_under_a_korean_keyboard() {
+        assert!(composes_outside(Language::Japanese, KOREAN_KEYBOARD, true));
+        assert!(composes_outside(
+            Language::ChineseSimplified,
+            KOREAN_KEYBOARD,
+            true
+        ));
+        // Korean is the interim character; English composes nothing.
+        assert!(!composes_outside(Language::Korean, KOREAN_KEYBOARD, true));
+        assert!(!composes_outside(Language::English, KOREAN_KEYBOARD, true));
+        // A program that speaks TSF, and the Japanese keyboard, keep the
+        // composition in the document.
+        assert!(!composes_outside(
+            Language::Japanese,
+            KOREAN_KEYBOARD,
+            false
+        ));
+        assert!(!composes_outside(
+            Language::Japanese,
+            JAPANESE_KEYBOARD,
+            true
+        ));
+        assert!(!composes_outside(Language::Japanese, 0x0409, true));
     }
 
     #[test]

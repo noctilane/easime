@@ -158,6 +158,38 @@ impl Candidates {
         shown.is_some()
     }
 
+    /// Show a reading that is kept out of the document
+    /// ([`crate::mode::composes_outside`]) in easime's window, with no
+    /// candidates: `page` holds the reading alone. A candidate list that was
+    /// up is over. Returns whether the reading is shown.
+    pub fn reading(
+        &self,
+        manager: Option<&ITfUIElementMgr>,
+        page: Page,
+        language: Language,
+        caret: impl FnOnce() -> Option<Rect>,
+    ) -> bool {
+        if let (Some(manager), Some(id)) = (manager, self.id.take()) {
+            // SAFETY: the manager is alive for the call.
+            if let Err(e) = unsafe { manager.EndUIElement(id) } {
+                diag::log_key(|| format!("candidate list end: {e}"));
+            }
+        }
+        // Asked with no cell borrowed: it reads the application's document.
+        let caret = caret();
+        let mut shared = self.shared.borrow_mut();
+        shared.list = None;
+        shared.document = None;
+        let Some(caret) = caret else {
+            shared.window.hide();
+            shared.last = None;
+            return false;
+        };
+        let shown = shared.window.show(&page, language, caret);
+        shared.last = shown.map(|_| (page, language, caret));
+        shown.is_some()
+    }
+
     /// The candidates are over: the window goes away, and the application
     /// is told.
     pub fn end(&self, manager: Option<&ITfUIElementMgr>) {

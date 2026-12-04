@@ -987,6 +987,9 @@ fn hangul_is_typed_through_tsf_into_a_document() {
         // it is (US English, the only one a CI machine has) until the test
         // says Japanese (`the_japanese_keyboard`).
         std::env::set_var("EASIME_DEBUG_KEYBOARD", "0409");
+        // And the kind of document it takes this one to be: the program's own
+        // until the test says otherwise (`a_reading_kept_out_of_the_document`).
+        std::env::set_var("EASIME_DEBUG_TRANSITORY", "0");
         std::env::set_var("APPDATA", &appdata);
     }
     registration::unregister().unwrap();
@@ -1154,6 +1157,7 @@ fn type_through_tsf() {
             "between keys; document: the program's own; keyboard 0409; typing Korean; 1 units composed)",
             "keys: a key of the program's finished the composition while easime was asked about it",
             "input mode: the kana lock was on under the Japanese keyboard; turned off (#1)",
+            "composition: this program uses the old input method interface under a Korean keyboard",
         ] {
             assert!(
                 outcome.is_err() || text.contains(wanted),
@@ -1430,6 +1434,70 @@ fn scenario(app: &Application, context: &ITfContext, client: u32) {
     composition_ended_by_the_application(app, context);
     a_key_of_the_applications_finishes_while_asked(app, context);
     the_japanese_keyboard(app);
+    a_reading_kept_out_of_the_document(app, context);
+}
+
+/// A program on the old input method interface, easime chosen under the Korean
+/// keyboard: such a program keeps only a Korean syllable as a composition and
+/// ends any other after every key (Japanese `nihon` came out as `nいhおn` in
+/// Excel). So a Japanese reading is not written into the document: easime's
+/// window shows it, and only what is finished is written, once.
+fn a_reading_kept_out_of_the_document(app: &Application, context: &ITfContext) {
+    let pretend = |name: &str, value: &str| {
+        // SAFETY: nothing else reads the environment at the same time.
+        unsafe { std::env::set_var(name, value) }
+    };
+    pretend("EASIME_DEBUG_KEYBOARD", "0412");
+    pretend("EASIME_DEBUG_TRANSITORY", "1");
+
+    // Korean is composed in the document as ever, as an interim character.
+    assert!(app.press(VK_HANGUL, 0x72, None), "English to Korean");
+    let before = app.text();
+    app.letters("g");
+    assert_eq!(app.text(), format!("{before}ㅎ"));
+    assert_eq!(compositions(context), 1);
+    assert!(app.selection().1, "the syllable is the interim character");
+    assert!(app.press(VK_BACK, 0x0E, Some("\u{8}")));
+    assert_eq!(app.text(), before);
+
+    assert!(app.press(VK_HANGUL, 0x72, None), "Korean to Japanese");
+    app.letters("nihon");
+    assert_eq!(app.text(), before, "the reading is not in the document");
+    assert_eq!(compositions(context), 0, "and no composition is");
+    assert!(
+        candidate_box().is_some(),
+        "easime's window shows the reading"
+    );
+    // The reading is edited where it is.
+    assert!(app.press(VK_BACK, 0x0E, Some("\u{8}")));
+    assert_eq!(app.text(), before, "Backspace took a letter of the reading");
+    app.letters("n");
+    // Space converts, Enter takes the candidate: written once, as finished text.
+    assert!(app.press(VK_SPACE, 0x39, Some(" ")));
+    assert_eq!(app.text(), before);
+    let listed = app.candidate_list().expect("the candidates are up");
+    assert_eq!(listed.items, ["日本", "にほん", "ニホン"]);
+    assert!(app.press(VK_RETURN, 0x1C, Some("\n")));
+    assert_eq!(app.text(), format!("{before}日本"));
+    assert_eq!(compositions(context), 0);
+    assert!(
+        candidate_box().is_none(),
+        "the window is gone with the reading"
+    );
+    // Kana alone: Enter writes the reading.
+    app.letters("ni");
+    assert!(candidate_box().is_some());
+    assert!(app.press(VK_RETURN, 0x1C, Some("\n")));
+    assert_eq!(app.text(), format!("{before}日本に"));
+    // A switch of language finishes the reading: nothing is lost.
+    app.letters("ho");
+    assert_eq!(app.text(), format!("{before}日本に"));
+    assert!(app.press(VK_HANGUL, 0x72, None), "Japanese to English");
+    assert_eq!(app.text(), format!("{before}日本にほ"));
+    assert!(candidate_box().is_none());
+
+    pretend("EASIME_DEBUG_TRANSITORY", "0");
+    pretend("EASIME_DEBUG_KEYBOARD", "0409");
 }
 
 /// Space, Enter and the like after a syllable are the application's, and the

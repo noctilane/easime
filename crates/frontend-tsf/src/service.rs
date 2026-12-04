@@ -52,7 +52,7 @@ use crate::mode;
 use crate::page;
 use crate::placement::Rect;
 use crate::profiles;
-use crate::typing::{Outcome, Step, Typist, plan};
+use crate::typing::{Edit, Outcome, Step, Typist, plan, plan_outside};
 use easime_config::{Appearance, Config};
 use engine_japanese::loader::Access;
 use ime_session::{ConfigReloader, JapaneseDictionary, Session};
@@ -194,20 +194,31 @@ fn shown(value: Option<i32>) -> String {
     value.map_or_else(|| "unread".to_owned(), |value| format!("{value:04X}"))
 }
 
-/// The Windows language the log and the tests may put in the place of the
-/// active keyboard's (`EASIME_DEBUG_KEYBOARD`, four hex digits such as `0411`):
-/// the automatic tests run where only an English keyboard exists, and what
-/// easime does under a Japanese keyboard is tested with it. Looked for once;
-/// read again on every use only if it was there, so a test can change it.
-fn debug_keyboard() -> Option<u16> {
-    static PRESENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*PRESENT.get_or_init(|| std::env::var_os("EASIME_DEBUG_KEYBOARD").is_some()) {
+/// A value the tests put in the place of what Windows says (an environment
+/// variable): the automatic tests run where only an English keyboard and
+/// programs that speak TSF exist. Looked for once (`present`); read again on
+/// every use only if it was there, so a test can change it.
+fn debug_value(present: &std::sync::OnceLock<bool>, name: &str) -> Option<String> {
+    if !*present.get_or_init(|| std::env::var_os(name).is_some()) {
         return None;
     }
-    std::env::var("EASIME_DEBUG_KEYBOARD")
-        .ok()
+    std::env::var(name).ok()
+}
+
+/// The Windows language to take the active keyboard to be listed under
+/// (`EASIME_DEBUG_KEYBOARD`, four hex digits such as `0411`), if a test says.
+fn debug_keyboard() -> Option<u16> {
+    static PRESENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    debug_value(&PRESENT, "EASIME_DEBUG_KEYBOARD")
         .and_then(|text| u16::from_str_radix(text.trim(), 16).ok())
         .filter(|&lang_id| lang_id != 0)
+}
+
+/// Whether to take every document to be a transitory one
+/// (`EASIME_DEBUG_TRANSITORY=1`), if a test says.
+fn debug_transitory() -> Option<bool> {
+    static PRESENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    debug_value(&PRESENT, "EASIME_DEBUG_TRANSITORY").map(|text| text.trim() == "1")
 }
 
 /// What the service is in the middle of when the application calls back into
@@ -373,6 +384,11 @@ pub struct TextService {
     finished_asking: Cell<u32>,
     /// What the service is in the middle of.
     doing: Cell<Doing>,
+    /// The text field whose reading is kept out of the document and shown in
+    /// easime's window ([`mode::composes_outside`]), while there is one.
+    outside: RefCell<Option<ITfContext>>,
+    /// Whether the log already says that a reading is kept out of a document.
+    told_outside: Cell<bool>,
     /// The Windows language of the active keyboard, last seen (0: not yet).
     keyboard: Cell<u16>,
     /// Shared with the edit sessions, which start and end compositions.
@@ -406,6 +422,8 @@ impl TextService {
             ended: Cell::new(0),
             finished_asking: Cell::new(0),
             doing: Cell::new(Doing::Nothing),
+            outside: RefCell::new(None),
+            told_outside: Cell::new(false),
             keyboard: Cell::new(0),
             composing: Rc::new(RefCell::new(None)),
             atoms: Cell::new(None),
@@ -608,9 +626,7 @@ impl TextService {
     fn perform(&self, context: &ITfContext, outcome: &Outcome) -> bool {
         let mut edited = true;
         if let Some(edit) = &outcome.edit {
-            let composing = self.composing.borrow().is_some();
-            let steps = plan(composing, edit);
-            let parts = self.parts(&edit.marks);
+            let (steps, parts) = self.steps(context, edit);
             if !steps.is_empty()
                 && let Err(e) = self.run(context, steps, parts, true)
             {
@@ -625,6 +641,42 @@ impl TextService {
             self.update_langbar();
         }
         edited
+    }
+
+    /// Whether what is typed in `context` now is composed outside the document
+    /// ([`mode::composes_outside`]).
+    fn composes_outside(&self, context: &ITfContext) -> bool {
+        let Some(language) = self
+            .typist
+            .try_borrow()
+            .ok()
+            .and_then(|typist| typist.as_ref().map(Typist::language))
+        else {
+            return false;
+        };
+        let transitory = debug_transitory()
+            .or_else(|| transitory(context))
+            .unwrap_or(false);
+        mode::composes_outside(language, self.keyboard_language(), transitory)
+    }
+
+    /// The operations that make `edit` in the document of `context`, with the
+    /// underlines of the composition. Where the composition is kept out of the
+    /// document, only finished text is written and the field is remembered as
+    /// the one whose reading easime's window shows.
+    fn steps(&self, context: &ITfContext, edit: &Edit) -> (Vec<Step>, Vec<(Range<usize>, u32)>) {
+        let composing = self.composing.borrow().is_some();
+        if !self.composes_outside(context) {
+            self.outside.borrow_mut().take();
+            return (plan(composing, edit), self.parts(&edit.marks));
+        }
+        if !self.told_outside.replace(true) {
+            diag::log(
+                "composition: this program uses the old input method interface under a Korean keyboard; the reading is shown in easime's window and only finished text is written",
+            );
+        }
+        *self.outside.borrow_mut() = (!edit.preedit.is_empty()).then(|| context.clone());
+        (plan_outside(composing, edit), Vec::new())
     }
 
     /// The button shows the language and the cycle the typist has now.
@@ -955,7 +1007,43 @@ impl TextService {
         });
         let elements = self.elements();
         let Some((list, page, language)) = wanted else {
-            self.candidates.end(elements.as_ref());
+            // No candidates. A reading kept out of the document is shown in
+            // the window instead; where it cannot be shown, the user types
+            // without seeing it and Enter still writes it.
+            let reading = self
+                .outside
+                .borrow()
+                .as_ref()
+                .is_some_and(|field| field == context)
+                .then(|| {
+                    self.typist.borrow().as_ref().map(|typist| {
+                        (
+                            page::Page {
+                                reading: typist.shown().to_owned(),
+                                rows: Vec::new(),
+                                footer: String::new(),
+                            },
+                            typist.language(),
+                        )
+                    })
+                })
+                .flatten()
+                .filter(|(page, _)| !page.reading.is_empty());
+            match reading {
+                Some((page, language)) => {
+                    let shown = self
+                        .candidates
+                        .reading(elements.as_ref(), page, language, || {
+                            self.caret_of(context).or_else(candidate::fallback_anchor)
+                        });
+                    if !shown && !self.told_no_caret.replace(true) {
+                        diag::log(
+                            "composition: no place for the window that shows the reading; it is typed unseen",
+                        );
+                    }
+                }
+                None => self.candidates.end(elements.as_ref()),
+            }
             return;
         };
         let shown = self.candidates.show(
@@ -977,9 +1065,10 @@ impl TextService {
             .as_mut()
             .and_then(Typist::candidates_not_shown);
         if let Some(edit) = edit {
-            let composing = self.composing.borrow().is_some();
-            let parts = self.parts(&edit.marks);
-            if let Err(e) = self.run(context, plan(composing, &edit), parts, true) {
+            let (steps, parts) = self.steps(context, &edit);
+            if !steps.is_empty()
+                && let Err(e) = self.run(context, steps, parts, true)
+            {
                 diag::log(&format!("could not edit the document: {e}"));
             }
         }
@@ -1108,6 +1197,26 @@ impl TextService {
             // Do not keep a composition we cannot reach.
             self.composing.borrow_mut().take();
         }
+        // A reading kept out of the document is not in it yet: write what the
+        // window showed, so that it stays as a composition in the document
+        // would have.
+        let outside = self.outside.borrow_mut().take();
+        let reading = self
+            .typist
+            .borrow()
+            .as_ref()
+            .map(|typist| typist.shown().to_owned())
+            .filter(|reading| !reading.is_empty());
+        if let (Some(context), Some(reading)) = (outside, reading)
+            && let Err(e) = self.run(
+                &context,
+                vec![Step::Text(reading), Step::End],
+                Vec::new(),
+                false,
+            )
+        {
+            diag::log(&format!("could not write the reading: {e}"));
+        }
         if let Some(typist) = self.typist.borrow_mut().as_mut() {
             typist.forget();
         }
@@ -1122,7 +1231,12 @@ impl TextService {
             .composing
             .borrow()
             .as_ref()
-            .is_some_and(|c| c.context != *context);
+            .is_some_and(|c| c.context != *context)
+            || self
+                .outside
+                .borrow()
+                .as_ref()
+                .is_some_and(|field| field != context);
         if elsewhere {
             self.end_composition();
         }
@@ -1183,8 +1297,10 @@ impl TextService {
                     .as_mut()
                     .and_then(|typist| typist.apply_config(&cycle_config(&config)));
                 if let (Some(edit), Some(context)) = (edit, context) {
-                    let steps = plan(self.composing.borrow().is_some(), &edit);
-                    if let Err(e) = self.run(context, steps, Vec::new(), true) {
+                    let (steps, _) = self.steps(context, &edit);
+                    if !steps.is_empty()
+                        && let Err(e) = self.run(context, steps, Vec::new(), true)
+                    {
                         diag::log(&format!("could not edit the document: {e}"));
                     }
                 }
