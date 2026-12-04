@@ -389,6 +389,8 @@ pub struct TextService {
     outside: RefCell<Option<ITfContext>>,
     /// Whether the log already says that a reading is kept out of a document.
     told_outside: Cell<bool>,
+    /// Whether the log already says where the first reading went.
+    told_reading: Cell<bool>,
     /// The Windows language of the active keyboard, last seen (0: not yet).
     keyboard: Cell<u16>,
     /// Shared with the edit sessions, which start and end compositions.
@@ -424,6 +426,7 @@ impl TextService {
             doing: Cell::new(Doing::Nothing),
             outside: RefCell::new(None),
             told_outside: Cell::new(false),
+            told_reading: Cell::new(false),
             keyboard: Cell::new(0),
             composing: Rc::new(RefCell::new(None)),
             atoms: Cell::new(None),
@@ -1031,11 +1034,36 @@ impl TextService {
                 .filter(|(page, _)| !page.reading.is_empty());
             match reading {
                 Some((page, language)) => {
+                    // The first time in a program, each step is in the log
+                    // before it is taken: a program that goes down here
+                    // (Excel did, 2026-12-04) leaves the last one.
+                    let first = !self.told_reading.replace(true);
+                    let caret = || {
+                        if first {
+                            diag::log("composition: asking the program where its cursor is");
+                        }
+                        let caret = self.caret_of(context);
+                        if first {
+                            diag::log(&format!(
+                                "composition: the program {} where its cursor is; showing the reading",
+                                if caret.is_some() {
+                                    "says"
+                                } else {
+                                    "does not say"
+                                }
+                            ));
+                        }
+                        caret.or_else(candidate::fallback_anchor)
+                    };
                     let shown = self
                         .candidates
-                        .reading(elements.as_ref(), page, language, || {
-                            self.caret_of(context).or_else(candidate::fallback_anchor)
-                        });
+                        .reading(elements.as_ref(), page, language, caret);
+                    if first {
+                        diag::log(&format!(
+                            "composition: the reading is {}",
+                            if shown { "shown" } else { "not shown" }
+                        ));
+                    }
                     if !shown && !self.told_no_caret.replace(true) {
                         diag::log(
                             "composition: no place for the window that shows the reading; it is typed unseen",

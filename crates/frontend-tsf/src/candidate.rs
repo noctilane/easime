@@ -98,6 +98,12 @@ fn font(language: Language, height: i32) -> HFONT {
 
 /// The width of `text` in `font` on `dc`.
 fn measure(dc: HDC, font: HFONT, text: &str) -> i32 {
+    // An empty slice's pointer is not an address Windows may read: an empty
+    // footer (the reading alone, `Candidates::reading`) took Excel down with
+    // an access violation (2026-12-04). Nothing to measure anyway.
+    if text.is_empty() {
+        return 0;
+    }
     let mut size = SIZE::default();
     // SAFETY: a live device context and font; the text lives for the call.
     unsafe {
@@ -110,6 +116,10 @@ fn measure(dc: HDC, font: HFONT, text: &str) -> i32 {
 
 /// Draw `text` in `area`, on one line, cut with an ellipsis if it is too long.
 fn draw(dc: HDC, font: HFONT, text: &str, mut area: RECT) {
+    // As in `measure`: never hand Windows an empty slice.
+    if text.is_empty() {
+        return;
+    }
     let mut text = wide(text);
     // SAFETY: a live device context and font; the text and area live for the call.
     unsafe {

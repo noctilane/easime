@@ -1158,6 +1158,11 @@ fn type_through_tsf() {
             "keys: a key of the program's finished the composition while easime was asked about it",
             "input mode: the kana lock was on under the Japanese keyboard; turned off (#1)",
             "composition: this program uses the old input method interface under a Korean keyboard",
+            // The reading went through the window (with its empty footer,
+            // which took Excel down on 2026-12-04) without taking this
+            // program down.
+            "composition: asking the program where its cursor is",
+            "composition: the reading is ",
         ] {
             assert!(
                 outcome.is_err() || text.contains(wanted),
