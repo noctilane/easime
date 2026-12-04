@@ -4,9 +4,11 @@
 //!
 //! TSF asks about every key twice: `OnTestKeyDown` ("would you take it?", no
 //! side effects) and then `OnKeyDown` (take it). [`Typist::test_key_down`] and
-//! [`Typist::key_down`] are those two, and they agree: a key the test refuses is
-//! never touched by the second, and a key the second takes was accepted by the
-//! first (checked for every key in the tests). The result of a key is an
+//! [`Typist::key_down`] are those two, and they agree exactly: the second eats
+//! a key if and only if the first accepted it (checked for every key in the
+//! tests). A key that is the application's but finishes the composition first
+//! ([`Typist::finishes_composition`]) is refused by the test, and the frontend
+//! finishes the composition while it is being asked. The result of a key is an
 //! [`Outcome`]: whether the application is to have the key, and the [`Edit`] to
 //! make in the document first. [`plan`] turns an edit into the few operations
 //! the Windows code performs on the document ([`Step`]).
@@ -168,7 +170,8 @@ impl Typist {
         &self.shown
     }
 
-    /// `OnTestKeyDown`: would the key be taken? Changes nothing.
+    /// `OnTestKeyDown`: would the key be taken? Changes nothing, and is exact:
+    /// [`Typist::key_down`] eats the key if and only if this says so.
     pub fn test_key_down(&self, key: KeyInfo, state: &KeyboardState) -> bool {
         match keys::toggle_role(key) {
             KeyRole::HangulKey if self.toggle_key.uses_hangul_key() => return true,
@@ -176,10 +179,32 @@ impl Typist {
             KeyRole::RightAlt if self.toggle_key.uses_right_alt() => return false,
             _ => {}
         }
-        let Some(event) = keys::key_event(key, state) else {
-            return false;
-        };
-        (event.key != Key::Hanja || self.candidate_window) && self.session.wants_key(event)
+        self.engine_event(key, state)
+            .is_some_and(|event| self.session.takes_key(event))
+    }
+
+    /// Whether the key is the application's but finishes what is being
+    /// composed first (Space, Enter, a digit or a shortcut after a Hangul
+    /// syllable). Changes nothing. The frontend finishes the composition
+    /// ([`Typist::key_down`]) while it is still being *asked* about such a
+    /// key and answers no: a key that is claimed first and passed on
+    /// afterwards is lost in programs that use the old input method interface
+    /// (the first Space after a syllable in Excel, 2026-12-04).
+    pub fn finishes_composition(&self, key: KeyInfo, state: &KeyboardState) -> bool {
+        match keys::toggle_role(key) {
+            KeyRole::HangulKey if self.toggle_key.uses_hangul_key() => return false,
+            KeyRole::RightAlt if self.toggle_key.uses_right_alt() => return false,
+            _ => {}
+        }
+        self.engine_event(key, state)
+            .is_some_and(|event| self.session.wants_key(event) && !self.session.takes_key(event))
+    }
+
+    /// The event the engine gets for a key, if it gets one: not for the keys
+    /// that only change what others mean, nor for the Hanja key while no
+    /// candidate window can be shown.
+    fn engine_event(&self, key: KeyInfo, state: &KeyboardState) -> Option<ime_core::KeyEvent> {
+        keys::key_event(key, state).filter(|event| event.key != Key::Hanja || self.candidate_window)
     }
 
     /// `OnKeyDown`: take the key (or not) and say what to do with the document.
@@ -453,15 +478,23 @@ mod tests {
         fn press(&mut self, key: KeyInfo, state: &KeyboardState, typed: Option<char>) -> bool {
             let asked = self.typist.test_key_down(key, state);
             if !asked {
-                // Not wanted: the application has it, and nothing else happens.
+                // Not taken. What it finishes is finished while asking (the
+                // service does that); then the application has the key.
+                if self.typist.finishes_composition(key, state) {
+                    let outcome = self.typist.key_down(key, state);
+                    assert!(!outcome.eaten, "a key that only finishes is passed on");
+                    self.apply(&outcome.edit);
+                    assert!(
+                        !self.typist.finishes_composition(key, state),
+                        "nothing is left to finish"
+                    );
+                }
                 self.insert(typed);
                 return false;
             }
             let outcome = self.typist.key_down(key, state);
             self.apply(&outcome.edit);
-            if !outcome.eaten {
-                self.insert(typed);
-            }
+            assert!(outcome.eaten, "a key the test accepted is eaten");
             let released = self.typist.test_key_up(key);
             let up = self.typist.key_up(key);
             assert_eq!(
@@ -1009,19 +1042,28 @@ mod tests {
                 plain.set_candidate_window(window);
                 prepare(&mut plain);
                 let wanted = asked.test_key_down(key, &state);
+                let finishes = asked.finishes_composition(key, &state);
                 // Asking must not change anything.
                 let _ = asked.test_key_up(key);
                 let acted = asked.key_down(key, &state);
                 let direct = plain.key_down(key, &state);
                 assert_eq!(acted, direct, "asking changed the result for {key:?}");
-                if !wanted {
+                assert_eq!(
+                    wanted, acted.eaten,
+                    "the test and the key disagree about {key:?}: {acted:?}"
+                );
+                assert!(!(wanted && finishes), "{key:?} is taken or passed on");
+                if !wanted && !finishes {
                     assert!(
-                        !acted.eaten && acted.edit.is_none() && acted.switched_to.is_none(),
-                        "the test refused {key:?} but the key did {acted:?}"
+                        acted.edit.is_none() && acted.switched_to.is_none(),
+                        "{key:?} is said to be left alone but did {acted:?}"
                     );
                 }
-                if acted.eaten {
-                    assert!(wanted, "{key:?} was eaten although the test refused it");
+                if finishes {
+                    assert!(
+                        acted.switched_to.is_none(),
+                        "{key:?} only finishes the composition: {acted:?}"
+                    );
                 }
             }
         }

@@ -8,7 +8,7 @@
 
 | 크레이트 | 하는 일 | 상태 |
 |---|---|---|
-| `ime-core` | 키 이벤트(`LanguageSwitcher`의 `toggle`/`advance`, `SwitchMode`), `InputEngine`(`wants_key` 포함), `EngineOutput`, `CandidateList`(9개 쪽, 번호 1–9), `Language`/`LanguageSwitcher`, `Os` | 완료. `ime_core::contract`가 모든 엔진이 같은 약속을 지키는지 시험 |
+| `ime-core` | 키 이벤트(`LanguageSwitcher`의 `toggle`/`advance`, `SwitchMode`), `InputEngine`(`wants_key`, `takes_key` 포함), `EngineOutput`, `CandidateList`(9개 쪽, 번호 1–9), `Language`/`LanguageSwitcher`, `Os` | 완료. `ime_core::contract`가 모든 엔진이 같은 약속을 지키는지 시험 |
 | `ime-session` | `Session`: 엔진 구성, 언어 전환(전환 키 한 번 `switch_language`: 영어 ↔ 마지막 언어 또는 순환, Shift+전환 키 `next_language`: 순환의 다음 언어), 전환 때 조합 확정, 설정 적용, 후보를 못 띄울 때 취소. `ToggleTracker`(한/영 키·오른쪽 Alt 탭 판정, Shift를 누른 채면 `Decision::Next`), `JapaneseDictionary`(한 번만 열어 공유), `language_glyph` | 완료 (2026-11-07 Wayland 쪽에서 옮겨 옴) |
 | `engine-hangul` | 두벌식, 겹모음·겹받침, 자모/글자 단위 백스페이스, 조합 중 한 글자 한자 변환 | 완료. 한자 변환은 실제 KDE 재검증 필요 |
 | `engine-japanese` | 로마자 → 히라가나/가타카나, Space로 단어 단위 사전 변환, 사전 로더 | 완료. 실제 데스크톱에서는 시험하지 않음 |

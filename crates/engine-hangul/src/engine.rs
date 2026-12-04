@@ -147,6 +147,35 @@ impl InputEngine for HangulEngine {
         !event.modifiers.any() && matches!(event.key, Key::Char(c) if dubeolsik(c).is_some())
     }
 
+    fn takes_key(&self, event: KeyEvent) -> bool {
+        if event.modifiers.any() {
+            return false;
+        }
+        let composing = !self.composer.preedit().is_empty();
+        if self.conversion.is_some()
+            && matches!(
+                event.key,
+                Key::Down
+                    | Key::Space
+                    | Key::Up
+                    | Key::PageDown
+                    | Key::PageUp
+                    | Key::Enter
+                    | Key::Escape
+                    | Key::Backspace
+                    | Key::Hanja
+                    | Key::Char('1'..='9')
+            )
+        {
+            return true;
+        }
+        match event.key {
+            Key::Hanja | Key::Backspace => composing,
+            Key::Char(c) => dubeolsik(c).is_some(),
+            _ => false,
+        }
+    }
+
     fn reset(&mut self) {
         self.conversion = None;
         self.composer.reset();

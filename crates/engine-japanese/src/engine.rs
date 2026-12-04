@@ -295,6 +295,36 @@ impl InputEngine for JapaneseEngine {
             && matches!(event.key, Key::Char(c) if c.is_ascii_alphabetic() || PUNCTUATION.contains(c))
     }
 
+    fn takes_key(&self, event: KeyEvent) -> bool {
+        if event.modifiers.any() {
+            return false;
+        }
+        let reading =
+            matches!(event.key, Key::Char(c) if c.is_ascii_alphabetic() || PUNCTUATION.contains(c));
+        if self.conversion.is_some() {
+            return reading
+                || matches!(
+                    event.key,
+                    Key::Space
+                        | Key::Down
+                        | Key::Up
+                        | Key::PageDown
+                        | Key::PageUp
+                        | Key::Left
+                        | Key::Right
+                        | Key::Enter
+                        | Key::Escape
+                        | Key::Backspace
+                        | Key::Char('1'..='9')
+                );
+        }
+        let composing = !self.romaji.is_empty();
+        match event.key {
+            Key::Space | Key::Backspace | Key::Enter | Key::Escape => composing,
+            _ => reading,
+        }
+    }
+
     fn reset(&mut self) {
         self.conversion = None;
         self.romaji.reset();

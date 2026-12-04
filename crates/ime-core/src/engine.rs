@@ -102,6 +102,16 @@ pub trait InputEngine {
     /// leaving the key to the application, after committing the finished text.
     fn wants_key(&self, key: KeyEvent) -> bool;
 
+    /// Whether `process_key` would keep this key from the application
+    /// (`handled == true`), answered without changing anything. Exact, unlike
+    /// [`InputEngine::wants_key`]: a key that is wanted but not taken finishes
+    /// the composition and then belongs to the application. A frontend that
+    /// must answer "will you take this key?" before it gets the key (Windows
+    /// TSF) says yes only to a key that is taken; a program reached through
+    /// Windows' bridge for the old input method interface loses a key that was
+    /// claimed first and passed on afterwards.
+    fn takes_key(&self, key: KeyEvent) -> bool;
+
     /// Drop the composition state without committing (e.g. on focus loss).
     fn reset(&mut self);
 

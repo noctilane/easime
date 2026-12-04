@@ -71,7 +71,7 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, IClassFactory, IClassFactory_Impl,
 };
 use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardState;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState};
 use windows::Win32::UI::TextServices::{
     CLSID_TF_InputProcessorProfiles, GUID_TFCAT_TIP_KEYBOARD, ITfInputProcessorProfileMgr,
     TF_INPUTPROCESSORPROFILE,
@@ -144,25 +144,93 @@ fn keyboard_state() -> KeyboardState {
     state
 }
 
+/// What became of a number in a compartment of the thread.
+struct Written {
+    /// What it was before (`None`: Windows did not say).
+    before: Option<i32>,
+    /// What it is after, read back (`None`: Windows did not say).
+    after: Option<i32>,
+    /// Whether it was written (it was not already the number wanted).
+    changed: bool,
+}
+
 /// Set a number in a compartment of the thread (the values Windows keeps for the
-/// keyboard of a thread). Returns whether it was another number before.
+/// keyboard of a thread), unless it already is that number.
 fn set_thread_number(
     thread_manager: &ITfThreadMgr,
     client_id: u32,
     which: &GUID,
     value: i32,
-) -> Result<bool> {
+) -> Result<Written> {
     let compartments: ITfCompartmentMgr = thread_manager.cast()?;
     // SAFETY: the manager is alive; the GUID and the value live for the calls.
     let compartment = unsafe { compartments.GetCompartment(which) }?;
-    let current = unsafe { compartment.GetValue() }
-        .ok()
-        .and_then(|value| i32::try_from(&value).ok());
-    if current == Some(value) {
-        return Ok(false);
+    let read = || {
+        // SAFETY: the compartment is alive for the call.
+        unsafe { compartment.GetValue() }
+            .ok()
+            .and_then(|value| i32::try_from(&value).ok())
+    };
+    let before = read();
+    if before == Some(value) {
+        return Ok(Written {
+            before,
+            after: before,
+            changed: false,
+        });
     }
+    // SAFETY: as above.
     unsafe { compartment.SetValue(client_id, &VARIANT::from(value)) }?;
-    Ok(true)
+    Ok(Written {
+        before,
+        after: read(),
+        changed: true,
+    })
+}
+
+/// A number of a compartment for the log: hexadecimal, or that Windows did not
+/// say.
+fn shown(value: Option<i32>) -> String {
+    value.map_or_else(|| "unread".to_owned(), |value| format!("{value:04X}"))
+}
+
+/// The Windows language the log and the tests may put in the place of the
+/// active keyboard's (`EASIME_DEBUG_KEYBOARD`, four hex digits such as `0411`):
+/// the automatic tests run where only an English keyboard exists, and what
+/// easime does under a Japanese keyboard is tested with it. Looked for once;
+/// read again on every use only if it was there, so a test can change it.
+fn debug_keyboard() -> Option<u16> {
+    static PRESENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*PRESENT.get_or_init(|| std::env::var_os("EASIME_DEBUG_KEYBOARD").is_some()) {
+        return None;
+    }
+    std::env::var("EASIME_DEBUG_KEYBOARD")
+        .ok()
+        .and_then(|text| u16::from_str_radix(text.trim(), 16).ok())
+        .filter(|&lang_id| lang_id != 0)
+}
+
+/// What the service is in the middle of when the application calls back into
+/// it (for the log line of a composition the application ended).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Doing {
+    /// Nothing: the call comes between two keys.
+    Nothing,
+    /// Handling a key, outside an edit of the document.
+    Key,
+    /// Editing the document.
+    Edit,
+}
+
+/// How many times a kind of line is written to the log before only every
+/// so-manyth is ([`worth_logging`]).
+const LOG_FIRST: u32 = 10;
+
+/// Whether the `count`th line of a kind is written: the first ones, then one
+/// each time the count doubles, so a program that ends a composition on every
+/// key does not fill the log.
+fn worth_logging(count: u32) -> bool {
+    count <= LOG_FIRST || count.is_power_of_two()
 }
 
 /// Whether the document of `context` is one Windows makes for a program that
@@ -294,8 +362,17 @@ pub struct TextService {
     /// ours: `None` = nothing yet, `Some(None)` = ours, `Some(Some(why))` = the
     /// application asked us to stay out of the way.
     told_keys: Cell<Option<Option<&'static str>>>,
-    /// How often the log said that the keyboard had been closed under easime.
-    told_reopened: Cell<u32>,
+    /// How many input mode changes the log has.
+    told_mode: Cell<u32>,
+    /// How often the kana lock was released.
+    released_kana: Cell<u32>,
+    /// How many compositions the application ended.
+    ended: Cell<u32>,
+    /// How often a key of the application's finished a composition while
+    /// easime was asked about it.
+    finished_asking: Cell<u32>,
+    /// What the service is in the middle of.
+    doing: Cell<Doing>,
     /// The Windows language of the active keyboard, last seen (0: not yet).
     keyboard: Cell<u16>,
     /// Shared with the edit sessions, which start and end compositions.
@@ -324,7 +401,11 @@ impl TextService {
             appearance: RefCell::new(Appearance::default()),
             told_no_caret: Cell::new(false),
             told_keys: Cell::new(None),
-            told_reopened: Cell::new(0),
+            told_mode: Cell::new(0),
+            released_kana: Cell::new(0),
+            ended: Cell::new(0),
+            finished_asking: Cell::new(0),
+            doing: Cell::new(Doing::Nothing),
             keyboard: Cell::new(0),
             composing: Rc::new(RefCell::new(None)),
             atoms: Cell::new(None),
@@ -474,7 +555,8 @@ impl TextService_Impl {
         });
         *self.self_sink.borrow_mut() = Some(self.to_interface());
         self.add_langbar(thread_manager);
-        self.publish_mode();
+        self.release_kana_lock();
+        self.publish_mode("start");
         Ok(())
     }
 
@@ -558,7 +640,7 @@ impl TextService {
             button.get().set(language, cycle);
         }
         // And Windows hears of the mode (see `mode`).
-        self.publish_mode();
+        self.publish_mode("switch");
     }
 
     /// Tell Windows the mode of the keyboard: open and native while easime
@@ -566,7 +648,11 @@ impl TextService {
     /// Returns whether Windows had it otherwise. Programs that use the old
     /// input method interface read these values, and Windows finishes a
     /// composition that goes on while the keyboard is closed.
-    fn publish_mode(&self) -> bool {
+    ///
+    /// A change is in the log with the numbers before and after (`why` says
+    /// what made easime look), so that a program and easime writing over each
+    /// other's values shows there.
+    fn publish_mode(&self, why: &str) -> bool {
         let keyboard = self.keyboard_language();
         let Some((thread_manager, client_id)) = self
             .activated
@@ -585,25 +671,79 @@ impl TextService {
             return false;
         };
         let wanted = mode::of(language, keyboard);
+        let mut said = Vec::new();
         let mut changed = false;
         for (which, value, name) in [
             (
                 GUID_COMPARTMENT_KEYBOARD_OPENCLOSE,
                 i32::from(wanted.open),
-                "open state",
+                "open",
             ),
             (
                 GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION,
                 wanted.conversion as i32,
-                "conversion mode",
+                "conversion",
             ),
         ] {
             match set_thread_number(&thread_manager, client_id, &which, value) {
-                Ok(was_different) => changed |= was_different,
-                Err(e) => diag::log(&format!("input mode: could not set the {name}: {e}")),
+                Ok(written) if written.changed => {
+                    changed = true;
+                    let mut line = format!("{name} {} -> {value:04X}", shown(written.before));
+                    if written.after != Some(value) {
+                        line.push_str(&format!(" (Windows now says {})", shown(written.after)));
+                    }
+                    said.push(line);
+                }
+                Ok(_) => {}
+                Err(e) => said.push(format!("{name} could not be set: {e}")),
+            }
+        }
+        if !said.is_empty() {
+            let told = self.told_mode.get() + 1;
+            self.told_mode.set(told);
+            if worth_logging(told) {
+                diag::log(&format!(
+                    "input mode ({why}, #{told}): {}; keyboard {keyboard:04X}, typing {language:?}",
+                    said.join(", ")
+                ));
             }
         }
         changed
+    }
+
+    /// Under a Japanese keyboard: turn the kana lock off if it is on
+    /// ([`mode::kana_locked`]), before the application translates a key that
+    /// easime leaves to it. The thread's own keyboard state, nothing of the
+    /// system's.
+    fn release_kana_lock(&self) {
+        let mut state = keyboard_state();
+        if !mode::kana_locked(self.keyboard_language(), state[mode::VK_KANA]) {
+            return;
+        }
+        state[mode::VK_KANA] &= !1;
+        // SAFETY: the buffer is the 256 bytes the call wants.
+        let set = unsafe { SetKeyboardState(&state) };
+        let count = self.released_kana.get() + 1;
+        self.released_kana.set(count);
+        if worth_logging(count) {
+            diag::log(&match set {
+                Ok(()) => format!(
+                    "input mode: the kana lock was on under the Japanese keyboard; turned off (#{count})"
+                ),
+                Err(e) => format!(
+                    "input mode: the kana lock is on under the Japanese keyboard and could not be turned off: {e}"
+                ),
+            });
+        }
+    }
+
+    /// Run `f` while the service is `doing` something, for the log line of a
+    /// composition the application ends meanwhile.
+    fn during<T>(&self, doing: Doing, f: impl FnOnce() -> T) -> T {
+        let before = self.doing.replace(doing);
+        let result = f();
+        self.doing.set(before);
+        result
     }
 
     /// The Windows language (LANGID) the active keyboard is listed under:
@@ -623,6 +763,7 @@ impl TextService {
                     .map(|()| profile.langid)
             })
             .filter(|&lang_id| lang_id != 0);
+        let found = debug_keyboard().or(found);
         let lang_id = found.unwrap_or(crate::profiles::KOREAN);
         if self.keyboard.replace(lang_id) != lang_id {
             diag::log(&format!(
@@ -640,19 +781,16 @@ impl TextService {
     /// Before a key is composed: the keyboard must be open and native, or
     /// Windows finishes the composition at once in programs that use the old
     /// input method interface. A program (or Windows, when the focus moves to
-    /// another input context) may have closed it since easime last said so.
+    /// another input context) may have changed it since easime last said so;
+    /// what it was is in the log (`publish_mode`).
     fn keep_open(&self) {
         let composing_language = self
             .typist
             .borrow()
             .as_ref()
             .is_some_and(|typist| typist.language() != ime_core::Language::English);
-        if composing_language && self.publish_mode() {
-            let told = self.told_reopened.get();
-            if told < 3 {
-                self.told_reopened.set(told + 1);
-                diag::log("input mode: the keyboard had been closed under easime; opened again");
-            }
+        if composing_language {
+            self.publish_mode("before a key");
         }
     }
 
@@ -686,6 +824,43 @@ impl TextService {
                 diag::log("keys: easime has the keys of this text field")
             }
         }
+    }
+
+    /// Say in the log that the application ended a composition, with what
+    /// tells the cases apart: when (while easime edited the document, while it
+    /// handled a key, or between keys), in what kind of document, under which
+    /// keyboard, typing which language, and how long the composition was. No
+    /// text and no key. The first ones are written, then one each time the
+    /// count doubles.
+    fn note_ended(&self, context: Option<&ITfContext>) {
+        let count = self.ended.get() + 1;
+        self.ended.set(count);
+        if !worth_logging(count) {
+            return;
+        }
+        let when = match self.doing.get() {
+            Doing::Edit => "while easime edited the document",
+            Doing::Key => "while easime handled a key",
+            Doing::Nothing => "between keys",
+        };
+        let document = match context.and_then(transitory) {
+            Some(true) => "transitory",
+            Some(false) => "the program's own",
+            None => "unknown",
+        };
+        let typing = self.typist.try_borrow().ok().and_then(|typist| {
+            typist
+                .as_ref()
+                .map(|typist| (typist.language(), typist.shown().encode_utf16().count()))
+        });
+        let (language, units) = match typing {
+            Some((language, units)) => (format!("{language:?}"), units.to_string()),
+            None => ("unknown".to_owned(), "unknown".to_owned()),
+        };
+        diag::log(&format!(
+            "the application ended the composition (#{count}: {when}; document: {document}; keyboard {:04X}; typing {language}; {units} units composed)",
+            self.keyboard.get()
+        ));
     }
 
     /// What the user asked of the button: another language (the text being
@@ -893,9 +1068,9 @@ impl TextService {
         };
         // SAFETY: the context and the session are alive for the call. The
         // session runs inside it (sync) or later (async), on this thread.
-        let mut result = unsafe {
+        let mut result = self.during(Doing::Edit, || unsafe {
             context.RequestEditSession(client_id, &session, TF_CONTEXT_EDIT_CONTEXT_FLAGS(first))
-        }?;
+        })?;
         if result == TF_E_SYNCHRONOUS {
             // The application could not grant the lock now: have the text put
             // in when it can.
@@ -951,6 +1126,40 @@ impl TextService {
         if elsewhere {
             self.end_composition();
         }
+    }
+
+    /// A key press: what `OnKeyDown` does, and `OnTestKeyDown` for a key that
+    /// is the application's but finishes the composition first. Returns
+    /// whether the key is eaten.
+    fn key_down(&self, context: &ITfContext, key: KeyInfo) -> bool {
+        // First the other field, then new settings (which may finish the
+        // composition of this one).
+        self.leave_other_context(context);
+        self.reload_settings(Some(context));
+        self.keep_open();
+        let outcome = match self.typist.borrow_mut().as_mut() {
+            Some(typist) => typist.key_down(key, &keyboard_state()),
+            None => return false,
+        };
+        diag::log_key(|| format!("key down {key:?} -> {outcome:?}"));
+        // The user has seen which language it is and goes on: the box next
+        // to the text cursor does not wait for its time. The switch keys
+        // and the modifiers do not count (`starts_typing`).
+        if keys::starts_typing(key) {
+            self.indicator.borrow_mut().hide();
+        }
+        if !self.perform(context, &outcome) && outcome.eaten {
+            // The document did not take the text (it may refuse
+            // compositions): give the key to the application rather than
+            // lose it, and start afresh.
+            if let Some(typist) = self.typist.borrow_mut().as_mut() {
+                typist.forget();
+            }
+            self.candidates.end(self.elements().as_ref());
+            return false;
+        }
+        self.show_candidates(context);
+        outcome.eaten
     }
 
     /// Settings changed on disk: use them. What is being composed is finished
@@ -1047,17 +1256,40 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         lparam: LPARAM,
     ) -> Result<BOOL> {
         guarded("OnTestKeyDown", Ok(false.into()), || {
+            // Before anything is left to the application, a password field
+            // included.
+            self.release_kana_lock();
             let why = why_not_ours(context.as_ref());
             self.note_keys(why, context.as_ref());
             if why.is_some() {
                 return Ok(false.into());
             }
             let key = KeyInfo::from_message(wparam.0 as u16, lparam.0);
-            let wanted = match self.typist.borrow().as_ref() {
-                Some(typist) => typist.test_key_down(key, &keyboard_state()),
-                None => false,
+            let state = keyboard_state();
+            let (wanted, finishes) = match self.typist.borrow().as_ref() {
+                Some(typist) => (
+                    typist.test_key_down(key, &state),
+                    typist.finishes_composition(key, &state),
+                ),
+                None => (false, false),
             };
-            diag::log_key(|| format!("test key down {key:?} -> {wanted}"));
+            diag::log_key(|| format!("test key down {key:?} -> {wanted} (finishes: {finishes})"));
+            if finishes && let Some(context) = context.as_ref() {
+                // The key is the application's, and what is being composed
+                // ends with it: end it now and say no. Said yes to and passed
+                // on in `OnKeyDown`, the key is lost in programs that use the
+                // old input method interface (`Typist::finishes_composition`).
+                // Asked again, there is nothing left to finish.
+                let count = self.finished_asking.get() + 1;
+                self.finished_asking.set(count);
+                if count <= 3 {
+                    diag::log(
+                        "keys: a key of the program's finished the composition while easime was asked about it; the key is left to the program",
+                    );
+                }
+                let eaten = self.during(Doing::Key, || self.key_down(context, key));
+                return Ok(eaten.into());
+            }
             Ok(wanted.into())
         })
     }
@@ -1086,38 +1318,14 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             let Some(context) = context.as_ref() else {
                 return Ok(false.into());
             };
+            // For a program that does not ask first.
+            self.release_kana_lock();
             if keys_not_ours(Some(context)) {
                 return Ok(false.into());
             }
             let key = KeyInfo::from_message(wparam.0 as u16, lparam.0);
-            // First the other field, then new settings (which may finish the
-            // composition of this one).
-            self.leave_other_context(context);
-            self.reload_settings(Some(context));
-            self.keep_open();
-            let outcome = match self.typist.borrow_mut().as_mut() {
-                Some(typist) => typist.key_down(key, &keyboard_state()),
-                None => return Ok(false.into()),
-            };
-            diag::log_key(|| format!("key down {key:?} -> {outcome:?}"));
-            // The user has seen which language it is and goes on: the box next
-            // to the text cursor does not wait for its time. The switch keys
-            // and the modifiers do not count (`starts_typing`).
-            if keys::starts_typing(key) {
-                self.indicator.borrow_mut().hide();
-            }
-            if !self.perform(context, &outcome) && outcome.eaten {
-                // The document did not take the text (it may refuse
-                // compositions): give the key to the application rather than
-                // lose it, and start afresh.
-                if let Some(typist) = self.typist.borrow_mut().as_mut() {
-                    typist.forget();
-                }
-                self.candidates.end(self.elements().as_ref());
-                return Ok(false.into());
-            }
-            self.show_candidates(context);
-            Ok(outcome.eaten.into())
+            let eaten = self.during(Doing::Key, || self.key_down(context, key));
+            Ok(eaten.into())
         })
     }
 
@@ -1136,9 +1344,11 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 None => return Ok(false.into()),
             };
             diag::log_key(|| format!("key up {key:?} -> {outcome:?}"));
-            self.perform(context, &outcome);
-            // A switch on the release finishes a conversion too.
-            self.show_candidates(context);
+            self.during(Doing::Key, || {
+                self.perform(context, &outcome);
+                // A switch on the release finishes a conversion too.
+                self.show_candidates(context);
+            });
             Ok(outcome.eaten.into())
         })
     }
@@ -1179,7 +1389,12 @@ impl ITfCompositionSink_Impl for TextService_Impl {
         guarded("OnCompositionTerminated", Ok(()), || {
             // Not by us (our own end of a composition does not come here): the
             // application did it, which loses the engine's copy of the syllable.
-            diag::log("the application ended the composition");
+            let ended_context = self
+                .composing
+                .try_borrow()
+                .ok()
+                .and_then(|composing| composing.as_ref().map(|c| c.context.clone()));
+            self.note_ended(ended_context.as_ref());
             if let Ok(mut composing) = self.composing.try_borrow_mut()
                 && let Some(ended) = composing.take()
             {

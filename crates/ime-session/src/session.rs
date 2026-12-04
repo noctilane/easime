@@ -96,6 +96,15 @@ impl Session {
             .is_some_and(|engine| engine.wants_key(event))
     }
 
+    /// Whether the active language's engine would keep this key from the
+    /// application (see [`InputEngine::takes_key`]), without changing
+    /// anything. English never does.
+    pub fn takes_key(&self, event: KeyEvent) -> bool {
+        self.engines
+            .get(&self.switcher.current())
+            .is_some_and(|engine| engine.takes_key(event))
+    }
+
     /// Give a key to the active language. `None` means English: nothing is
     /// composed and the application gets the key untouched.
     pub fn process_key(&mut self, event: KeyEvent) -> Option<EngineOutput> {

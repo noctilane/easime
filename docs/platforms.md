@@ -65,7 +65,7 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
 |---|---|---|---|
 | 1 | OS 키를 `KeyEvent`(+`Modifiers`)로 바꾼다 | `ime_core::Key` | `translate.rs` (X keysym) |
 | 2 | 각 키가 전환 키인지 분류한다 | `KeyRole` → `ToggleTracker` | `translate.rs`의 `toggle_role` |
-| 3 | 엔진이 소비한 키와 소비하지 않은 키를 OS에 알맞게 처리한다 (`handled == false`면 앱에 돌려준다. 소비한 키의 뗌 이벤트도 처리한다). 키를 가져갈지 **먼저 묻는** OS(Windows TSF)는 부작용 없이 답한다 | `EngineOutput::handled`, `Session::wants_key` | `app.rs`의 `on_key`, `Swallowed` (Windows: `frontend-tsf::typing`) |
+| 3 | 엔진이 소비한 키와 소비하지 않은 키를 OS에 알맞게 처리한다 (`handled == false`면 앱에 돌려준다. 소비한 키의 뗌 이벤트도 처리한다). 키를 가져갈지 **먼저 묻는** OS(Windows TSF)는 먹을 키에만 "가져간다"고 답하고, 조합을 끝내고 넘길 키는 물을 때 조합을 확정한다 | `EngineOutput::handled`, `Session::wants_key`, `Session::takes_key` | `app.rs`의 `on_key`, `Swallowed` (Windows: `frontend-tsf::typing`) |
 | 4 | 확정할 글자와 조합 중인 글자를 앱에 넣는다 | `EngineOutput::commit`, `preedit` | `app.rs`의 `apply` |
 | 5 | 포커스가 들어오면 `Session::reset`, 나가면 `Session::flush` 결과를 확정한다 | `Session` | `activate`, `release_focus` |
 | 6 | 후보 목록을 화면에 띄운다. **띄울 수 없으면 `Session::cancel_conversion`** | `CandidateList`, `Session` | `candidate.rs`, `panel.rs` |
@@ -106,7 +106,8 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
   - 오른쪽 Alt: 일부 자판에서는 AltGr(Ctrl+Alt)로 동작한다. 수정 키가 함께 눌린 오른쪽 Alt는 `Typist`가 `KeyRole::Other`로 분류해 전환을 막는다(실제 AltGr 자판 PC 시험은 아직 필요).
   - 키 반복은 OS가 한다(예상, 실제 PC 미확인). 한/영 키를 누르고 있을 때 Windows가 보내는 반복은 전환이 아니다(`Typist`가 막는다).
   - TSF는 먹은 키를 나중에 다시 보낼 수 없다. 그래서 오른쪽 Alt 누름은 응용 프로그램에 그대로 가고 탭의 뗌에서만 전환한다(Wayland와 다름).
-  - TSF는 키를 가져갈지 먼저 묻는다(`OnTestKeyDown`). 가져가겠다고 하고 `OnKeyDown`에서 통과시키는 키(조합을 확정하고 Space·Enter·숫자를 응용 프로그램에 넘기는 경우)가 모든 응용 프로그램에서 키를 잃지 않는지는 실제 PC에서 확인해야 한다.
+  - TSF는 키를 가져갈지 먼저 묻는다(`OnTestKeyDown`). 가져가겠다고 하고 `OnKeyDown`에서 통과시키면 옛 입력기 인터페이스를 쓰는 프로그램(Excel)에서 그 키가 사라지므로(2026-12-04 보고), 조합을 확정하고 넘길 키는 물을 때 확정하고 "안 가져간다"고 답한다. 실제 Excel 확인은 [W24](testing/windows.md).
+  - easime가 Windows의 **어느 언어 아래에서 선택되었는지**에 따라 옛 인터페이스의 다리가 다르게 움직인다(가나 잠금, 조합이 끝나는 조건). 무엇을 고쳤고 무엇이 남았는지는 [implementation/windows.md](implementation/windows.md)의 "Excel과 Windows 키보드 언어".
 - **응용 프로그램이 정한 것을 따른다**: 비밀번호 칸(`GUID_COMPARTMENT_KEYBOARD_DISABLED`)이나 글을 받지 않는 곳(`GUID_COMPARTMENT_EMPTYCONTEXT`)에서는 전환 키를 포함해 모든 키를 응용 프로그램에 넘기고, `VK_PACKET`은 키 위치로 읽지 않는다.
 - **등록 방식**(사용자 결정, 2026-11-08): 프로필은 **하나**이고 한국어 아래에 등록하며, 그 안에서 한/영 키가 Linux와 같은 순환(영어 → 켠 언어 → 영어)을 돈다. 순환에는 타자가 되는 언어(`profiles::TYPEABLE`: 한국어, 일본어)만 넣는다. 모든 언어 아래 등록은 시험해 적용했다가 되돌렸고, 사용자 언어 아래에서 찾게 하는 다른 방법은 실제 PC 시험 뒤에 다시 정한다([decisions.md](decisions.md) "Windows 등록 방식").
 - 코어 바깥(OS 고유): WinUI 3 설정 앱(`settings/windows`), MSI와 `setup.exe`(`packaging/windows`, WiX 5). 설치 동작과 한계는 [implementation/windows.md](implementation/windows.md)의 "설치 프로그램".
@@ -161,7 +162,7 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
 | 프로세스 구조(데몬 하나 / 앱마다 DLL) | 전체 공통 상태를 OS에 맞는 방법으로 지킨다. 코어는 프로세스 하나가 `Session` 하나를 가진다고만 가정한다 |
 | 키 반복 | OS가 해 주면 어댑터는 반복하지 않는다. 코어는 반복을 알지 못한다. 단, 한/영 키를 누르고 있을 때 Windows가 보내는 반복은 전환이 아니다(`Typist`가 막는다) |
 | 먹은 키를 나중에 다시 보내기 | Wayland는 오른쪽 Alt 누름을 붙들었다가 다른 키가 오면 응용 프로그램에 다시 보낸다. TSF는 그럴 수 없으므로 Windows는 누름을 그대로 통과시키고 탭의 뗌만 먹는다 |
-| 키를 가져갈지 먼저 묻는 OS (Windows `OnTestKeyDown`) | 엔진은 부작용 없이 답하는 `InputEngine::wants_key`를 갖고, `false`는 "이 키로 `process_key`는 아무것도 하지 않는다"는 약속이다(`ime_core::contract`가 모든 엔진을 시험). `true`는 넉넉해도 된다 |
+| 키를 가져갈지 먼저 묻는 OS (Windows `OnTestKeyDown`) | 엔진은 부작용 없이 답하는 `InputEngine::wants_key`를 갖고, `false`는 "이 키로 `process_key`는 아무것도 하지 않는다"는 약속이다(`ime_core::contract`가 모든 엔진을 시험). `true`는 넉넉해도 된다. `InputEngine::takes_key`는 `process_key`가 키를 먹는지를 정확히 답한다. `wants_key`이면서 `takes_key`가 아닌 키(음절 뒤의 Space 등)는 Windows 프런트엔드가 물을 때 조합을 확정하고 넘긴다 |
 | 후보창을 띄울 수 없을 때 | 변환을 되돌려 보이지 않는 선택이 일어나지 않게 한다(Wayland와 같은 규칙. Windows는 `Typist::candidates_not_shown`) |
 | 전환 키로 쓸 수 있는 키 | `KeyRole`로 추상화했다. 키가 없는 OS는 설정 선택지와 기본값을 제품 결정으로 정한다 |
 | 상태 표시 방법 | 정보(현재 언어)는 같고 표현(박스, 트레이, 메뉴 막대)은 OS를 따른다 |

@@ -62,7 +62,7 @@ data/                .desktop 파일, 아이콘, 제3자 사전 데이터와 LIC
 ```
 
 ### 핵심 trait (`ime-core`)
-- `trait InputEngine { fn process_key(&mut self, key: KeyEvent) -> EngineOutput; fn wants_key(&self, key: KeyEvent) -> bool; fn reset(&mut self); fn flush(&mut self) -> String; }`
+- `trait InputEngine { fn process_key(&mut self, key: KeyEvent) -> EngineOutput; fn wants_key(&self, key: KeyEvent) -> bool; fn takes_key(&self, key: KeyEvent) -> bool; fn reset(&mut self); fn flush(&mut self) -> String; }`
 - `EngineOutput { commit: String, preedit: Preedit, candidates: Option<CandidateList>, handled: bool }`
 - **후보 목록을 처음부터 API에 포함한다** (일본어/중국어 필수, 한국어 한자 변환에도 사용).
 - preedit는 하이라이트 구간(segment)과 커서 위치를 표현할 수 있게 한다 (일본어 문절 변환 대비).

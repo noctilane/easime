@@ -22,6 +22,17 @@
 //! Japanese keyboard easime says what the Japanese input methods say (Mozc:
 //! hiragana is native, full shape and roman; English is roman alone).
 //!
+//! **Kana lock.** A Japanese keyboard layout types half-width katakana for the
+//! letter keys while the toggle of the virtual key 0x15 (`VK_KANA`) is on. The
+//! same number is `VK_HANGUL`, and under a Korean keyboard Windows turns that
+//! toggle on while the conversion mode is native (it is how programs ask
+//! "Hangul mode?"). The toggle belongs to the thread, not to the keyboard: a
+//! user who typed Korean under the Korean keyboard and then chose easime under
+//! Japanese kept it, and every key easime passed on in English came out as
+//! half-width katakana (Excel, 2026-12-04). easime never types kana through
+//! the layout, so under a Japanese keyboard it turns the toggle off before a
+//! key ([`kana_locked`]), as Mozc does on every key.
+//!
 //! The values are plain numbers, so the mapping is tested on every OS; the
 //! service writes them (`service.rs`).
 
@@ -86,6 +97,16 @@ pub fn of(language: Language, keyboard: u16) -> InputMode {
             conversion: NATIVE,
         }
     }
+}
+
+/// The virtual key whose toggle is the kana lock (`VK_KANA`, also `VK_HANGUL`).
+pub const VK_KANA: usize = 0x15;
+
+/// Whether the kana lock is on and in the way: `toggle` is the byte of
+/// [`VK_KANA`] in the thread's keyboard state (its lowest bit is the toggle),
+/// under a keyboard listed under Japanese. See the module docs.
+pub fn kana_locked(keyboard: u16, toggle: u8) -> bool {
+    primary(keyboard) == LANG_JAPANESE && toggle & 1 != 0
 }
 
 /// Whether the text being composed is shown the Korean way: one syllable that
@@ -155,6 +176,20 @@ mod tests {
         }
         // The sub-language does not matter.
         assert_eq!(of(Language::English, 0x0811).conversion, ROMAN);
+    }
+
+    #[test]
+    fn the_kana_lock_is_in_the_way_under_a_japanese_keyboard_only() {
+        assert!(kana_locked(JAPANESE_KEYBOARD, 0x01));
+        assert!(kana_locked(JAPANESE_KEYBOARD, 0x81), "toggled and held");
+        assert!(!kana_locked(JAPANESE_KEYBOARD, 0x00));
+        assert!(
+            !kana_locked(JAPANESE_KEYBOARD, 0x80),
+            "held down is not toggled"
+        );
+        // Under Korean the same toggle is Windows' own Hangul mode.
+        assert!(!kana_locked(KOREAN_KEYBOARD, 0x01));
+        assert!(!kana_locked(0x0409, 0x01));
     }
 
     #[test]

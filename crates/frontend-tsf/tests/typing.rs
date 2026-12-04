@@ -28,7 +28,9 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Input::KeyboardAndMouse::{HKL, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyboardState, HKL, SetFocus, SetKeyboardState,
+};
 use windows::Win32::UI::TextServices::{
     CLSID_TF_CategoryMgr, CLSID_TF_DisplayAttributeMgr, CLSID_TF_InputProcessorProfiles,
     CLSID_TF_ThreadMgr, GUID_COMPARTMENT_EMPTYCONTEXT, GUID_COMPARTMENT_KEYBOARD_DISABLED,
@@ -639,6 +641,25 @@ impl Application {
         taken
     }
 
+    /// Only ask whether a key press would be taken (`TestKeyDown`), as a
+    /// program does before it decides what to do with the key.
+    fn asked(&self, vk: u16, scan: u8) -> bool {
+        let down = LPARAM(((scan as isize) << 16) | 1);
+        // SAFETY: the keystroke manager is alive; the values are plain numbers.
+        unsafe { self.keystrokes.TestKeyDown(WPARAM(usize::from(vk)), down) }
+            .expect("TestKeyDown")
+            .as_bool()
+    }
+
+    /// A key press given without asking first (`KeyDown` alone).
+    fn given(&self, vk: u16, scan: u8) -> bool {
+        let down = LPARAM(((scan as isize) << 16) | 1);
+        // SAFETY: as above.
+        unsafe { self.keystrokes.KeyDown(WPARAM(usize::from(vk)), down) }
+            .expect("KeyDown")
+            .as_bool()
+    }
+
     fn letters(&self, text: &str) {
         for c in text.chars() {
             let (scan, vk) = letter(c);
@@ -962,6 +983,10 @@ fn hangul_is_typed_through_tsf_into_a_document() {
     // SAFETY: nothing else reads the environment at the same time in this test.
     unsafe {
         std::env::set_var("EASIME_LOG_KEYS", "1");
+        // The keyboard the service takes itself to be listed under: the one
+        // it is (US English, the only one a CI machine has) until the test
+        // says Japanese (`the_japanese_keyboard`).
+        std::env::set_var("EASIME_DEBUG_KEYBOARD", "0409");
         std::env::set_var("APPDATA", &appdata);
     }
     registration::unregister().unwrap();
@@ -1123,8 +1148,12 @@ fn type_through_tsf() {
             "keys: the application asks easime to stay out of the way here (empty context)",
             "keys: easime has the keys of this text field",
             "(document: the program's own)",
-            "input mode: the keyboard had been closed under easime; opened again",
-            "the application ended the composition",
+            "input mode (start, #1): open ",
+            "input mode (before a key, ",
+            "the application ended the composition (#",
+            "between keys; document: the program's own; keyboard 0409; typing Korean; 1 units composed)",
+            "keys: a key of the program's finished the composition while easime was asked about it",
+            "input mode: the kana lock was on under the Japanese keyboard; turned off (#1)",
         ] {
             assert!(
                 outcome.is_err() || text.contains(wanted),
@@ -1399,6 +1428,130 @@ fn scenario(app: &Application, context: &ITfContext, client: u32) {
     language_bar(app, context);
     options_entry();
     composition_ended_by_the_application(app, context);
+    a_key_of_the_applications_finishes_while_asked(app, context);
+    the_japanese_keyboard(app);
+}
+
+/// Space, Enter and the like after a syllable are the application's, and the
+/// syllable is finished first. easime must say no when it is *asked* about
+/// such a key and have finished the syllable by then: a program on the old
+/// input method interface turns a key easime said yes to into "the input
+/// method has it", and a key that is then passed on is gone (the first Space
+/// after a syllable in Excel under a Japanese keyboard, 2026-12-04).
+fn a_key_of_the_applications_finishes_while_asked(app: &Application, context: &ITfContext) {
+    assert!(app.press(VK_HANGUL, 0x72, None), "English to Korean");
+    let before = app.text();
+    for (vk, scan) in [(VK_SPACE, 0x39), (VK_RETURN, 0x1C), (0x31, 0x02)] {
+        app.letters("gk");
+        assert_eq!(compositions(context), 1);
+        assert!(!app.asked(vk, scan), "{vk:#x} is not easime's");
+        assert_eq!(
+            compositions(context),
+            0,
+            "the syllable is finished by the time easime has answered"
+        );
+        assert!(!app.asked(vk, scan), "asked again: still no");
+        assert!(
+            !app.given(vk, scan),
+            "given all the same: nothing left to do"
+        );
+    }
+    assert_eq!(
+        app.text(),
+        format!("{before}하하하"),
+        "nothing lost or doubled"
+    );
+    // A program that does not ask first: the key finishes and is passed on.
+    app.letters("gk");
+    assert!(!app.given(VK_SPACE, 0x39));
+    assert_eq!(compositions(context), 0);
+    assert_eq!(app.text(), format!("{before}하하하하"));
+    // A key easime takes is taken both times.
+    app.letters("gk");
+    assert!(app.asked(VK_BACK, 0x0E), "Backspace edits the syllable");
+    assert_eq!(
+        app.text(),
+        format!("{before}하하하하하"),
+        "asking changed nothing"
+    );
+    assert!(app.press(VK_BACK, 0x0E, Some("\u{8}")));
+    assert!(app.press(VK_BACK, 0x0E, Some("\u{8}")));
+    assert_eq!(app.text(), format!("{before}하하하하"));
+    assert!(app.press(VK_HANGUL, 0x72, None), "Korean to Japanese");
+    assert!(app.press(VK_HANGUL, 0x72, None), "Japanese to English");
+}
+
+/// Whether the kana lock of this thread is on (the toggle of the key 0x15).
+fn kana_lock() -> bool {
+    let mut state = [0u8; 256];
+    // SAFETY: the buffer is the 256 bytes the call wants.
+    unsafe { GetKeyboardState(&mut state) }.expect("the keyboard state");
+    state[0x15] & 1 != 0
+}
+
+fn set_kana_lock(on: bool) {
+    let mut state = [0u8; 256];
+    // SAFETY: the buffers are the 256 bytes the calls want.
+    unsafe { GetKeyboardState(&mut state) }.expect("the keyboard state");
+    state[0x15] = u8::from(on);
+    unsafe { SetKeyboardState(&state) }.expect("setting the keyboard state");
+    assert_eq!(kana_lock(), on);
+}
+
+/// easime chosen under the Japanese keyboard of Windows. The input modes are
+/// the Japanese ones, and the kana lock is turned off before a key is left to
+/// the application: with it on, a Japanese keyboard layout types half-width
+/// katakana for the letters easime passes on in English. The lock is the
+/// toggle of the key 0x15, which under a Korean keyboard is Windows' own
+/// Hangul mode and is left alone there.
+fn the_japanese_keyboard(app: &Application) {
+    let keyboard = |lang_id: &str| {
+        // SAFETY: nothing else reads the environment at the same time.
+        unsafe { std::env::set_var("EASIME_DEBUG_KEYBOARD", lang_id) }
+    };
+    keyboard("0411");
+    assert!(app.press(VK_HANGUL, 0x72, None), "English to Korean");
+    assert_eq!(
+        app.input_mode(),
+        (Some(1), Some(0x19)),
+        "open; native, full shape and roman"
+    );
+    // Typing Korean is the same under any keyboard.
+    let before = app.text();
+    app.letters("gk");
+    set_kana_lock(true);
+    assert!(!app.press(VK_SPACE, 0x39, Some(" ")));
+    assert_eq!(app.text(), format!("{before}하 "), "one space, once");
+    assert!(!kana_lock(), "turned off before the space went on");
+    assert!(app.press(VK_HANGUL, 0x72, None), "Korean to Japanese");
+    assert!(app.press(VK_HANGUL, 0x72, None), "Japanese to English");
+    assert_eq!(app.input_mode(), (Some(0), Some(0x10)), "closed; roman");
+
+    set_kana_lock(true);
+    assert!(
+        !app.asked(0x41, 0x1E),
+        "English: the letter is the program's"
+    );
+    assert!(
+        !kana_lock(),
+        "the kana lock is off before the program makes a character of the key"
+    );
+    set_kana_lock(true);
+    assert!(
+        !app.given(0x41, 0x1E),
+        "and for a program that does not ask"
+    );
+    assert!(!kana_lock());
+
+    keyboard("0412");
+    set_kana_lock(true);
+    assert!(!app.asked(0x41, 0x1E));
+    assert!(
+        kana_lock(),
+        "under a Korean keyboard it is Windows' Hangul mode"
+    );
+    set_kana_lock(false);
+    keyboard("0409");
 }
 
 /// An application that ends the composition after every key. What it ended is

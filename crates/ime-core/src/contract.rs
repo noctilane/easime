@@ -56,7 +56,9 @@ fn replay(
 
 /// The promise of [`InputEngine::wants_key`]: asking changes nothing, and a
 /// key it says no to is a key `process_key` would leave alone (nothing
-/// committed, the composition and candidates unchanged, not handled).
+/// committed, the composition and candidates unchanged, not handled). And the
+/// promise of [`InputEngine::takes_key`]: it says exactly whether
+/// `process_key` reports the key as handled.
 ///
 /// `make` builds a fresh engine; `prefixes` are key sequences that bring it to
 /// the states worth checking (idle, composing, converting, ...). Every key of
@@ -69,6 +71,7 @@ pub fn check_wants_key(make: &dyn Fn() -> Box<dyn InputEngine>, prefixes: &[Vec<
         for key in keys_worth_trying() {
             let (mut asked, before) = replay(make, prefix);
             let wants = asked.wants_key(key);
+            let takes = asked.takes_key(key);
             // Asking again, and asking about other keys, must not matter.
             for other in keys_worth_trying().into_iter().step_by(7) {
                 let _ = asked.wants_key(other);
@@ -89,6 +92,10 @@ pub fn check_wants_key(make: &dyn Fn() -> Box<dyn InputEngine>, prefixes: &[Vec<
                     "wants_key said no to {key:?} after {prefix:?}, but process_key gave {actual:?} (before: {before:?})"
                 );
             }
+            assert_eq!(
+                takes, expected.handled,
+                "takes_key is wrong about {key:?} after {prefix:?}: process_key gave {expected:?}"
+            );
         }
     }
 }
@@ -104,6 +111,8 @@ mod tests {
         text: String,
         /// What `wants_key` answers for a letter while idle (the lie under test).
         honest: bool,
+        /// Whether `takes_key` claims every key (the other lie under test).
+        greedy: bool,
     }
 
     impl InputEngine for Toy {
@@ -121,6 +130,10 @@ mod tests {
 
         fn wants_key(&self, key: KeyEvent) -> bool {
             self.honest && matches!(key.key, Key::Char('a')) && !key.modifiers.any()
+        }
+
+        fn takes_key(&self, key: KeyEvent) -> bool {
+            self.greedy || matches!(key.key, Key::Char('a')) && !key.modifiers.any()
         }
 
         fn reset(&mut self) {
@@ -149,6 +162,21 @@ mod tests {
     #[should_panic(expected = "wants_key said no")]
     fn an_engine_that_hides_a_key_it_takes_is_caught() {
         check_wants_key(&|| Box::<Toy>::default(), &[vec![]]);
+    }
+
+    #[test]
+    #[should_panic(expected = "takes_key is wrong")]
+    fn an_engine_that_claims_a_key_it_passes_on_is_caught() {
+        check_wants_key(
+            &|| {
+                Box::new(Toy {
+                    honest: true,
+                    greedy: true,
+                    ..Toy::default()
+                })
+            },
+            &[vec![]],
+        );
     }
 
     #[test]
