@@ -59,4 +59,4 @@ Host verification limitation: native Mac cargo test --workspace cannot compile t
 
 Verification: Linux-target workspace/all-test-target clippy passed. The focused native test attempt could not compile the existing Linux-only memfd_create/timerfd/inotify calls on macOS; the subsequent remote Linux workspace suite passed, including the focus regression test.
 
-Remote verification: [CI run 42342646904](https://github.com/byeonggonlee/easime/actions/runs/42342646904) passed Linux, macOS, Windows and Linux packaging before the main push.
+Remote verification: [CI run 42342646904](https://github.com/noctilane/easime/actions/runs/42342646904) passed Linux, macOS, Windows and Linux packaging before the main push.

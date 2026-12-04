@@ -34,7 +34,7 @@ zbus = { version = "5", default-features = false, features = ["async-io", "block
 
 [package.metadata.deb]
 name = "easime"
-maintainer = "Byeonggon Lee <byeonggonlee@gmail.com>"
+maintainer = "Noctilane <1645053+noctilane@users.noreply.github.com>"
 section = "utils"
 priority = "optional"
 depends = """\

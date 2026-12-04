@@ -55,13 +55,13 @@
   setup.rs, the exports in lib.rs).
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
-  <Package Name="easime" Manufacturer="Byeonggon Lee" Version="$(Version)"
+  <Package Name="easime" Manufacturer="Noctilane" Version="$(Version)"
            UpgradeCode="FEE90A7B-20AC-4B9B-8D9E-DDDAFE8C7866" Scope="perMachine">
     <SummaryInformation Description="easime: Easy Eastern Asian IME (early test build of the Windows input method)" />
     <Icon Id="EasimeIcon" SourceFile="$(Root)/data/icons/easime.ico" />
     <Property Id="ARPPRODUCTICON" Value="EasimeIcon" />
     <Property Id="ARPCOMMENTS" Value="Early test build of the Windows input method (Korean). Switched on for the user who installed it, under Korean." />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/byeonggonlee/easime" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/noctilane/easime" />
 
     <!-- A newer version replaces an older one (the old one is removed first,
          with its custom actions); installing an older one over a newer one is

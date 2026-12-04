@@ -4,7 +4,7 @@ description = "easime settings app for Windows (WinUI 3 through windows-reactor)
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/byeonggonlee/easime"
+repository = "https://github.com/noctilane/easime"
 publish = false
 
 # Its own workspace, like settings/kde: WinUI 3 and the Windows App Runtime

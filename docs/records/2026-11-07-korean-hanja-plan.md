@@ -62,6 +62,6 @@ Host verification limitation: native Mac cargo test --workspace cannot compile t
 
 ## Remote verification (2026-11-07)
 
-[CI run 42342646904](https://github.com/byeonggonlee/easime/actions/runs/42342646904) passed for commit `e0a3cd7` before fast-forwarding the four work-unit commits to main.
+[CI run 42342646904](https://github.com/noctilane/easime/actions/runs/42342646904) passed for commit `e0a3cd7` before fast-forwarding the four work-unit commits to main.
 Linux fmt, clippy and all 294 workspace tests passed, including six Wayland Hanja integration tests and 18 indicator tests.
 The portable macOS and Windows jobs and the .deb/.rpm build also passed. Real KDE validation of the newly installed Hanja and focus behavior remains pending; the fake compositor suite does not establish that result.

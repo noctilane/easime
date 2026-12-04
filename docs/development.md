@@ -12,7 +12,7 @@
 
 ## 참고
 - Rust 툴체인: `rustup` stable (cargo 1.99.1 확인)
-- Git: 기본 브랜치 `main`, 원격 `origin` = GitHub 공개 저장소 `byeonggonlee/easime` (`gh` 로그인됨)
+- Git: 기본 브랜치 `main`, 원격 `origin` = GitHub 공개 저장소 `noctilane/easime` (`gh` 로그인됨)
 - Linux 빌드 의존성(Fedora): `libxkbcommon-devel`, `wayland-devel`, `libxcb-devel`, `dbus-devel`,
   설정 GUI용 `qt6-qtbase-devel`, `qt6-qtdeclarative-devel`, `kf6-kirigami-devel`
 - 유니코드: 한글 음절 U+AC00–U+D7A3, 호환 자모 U+3131–U+318E, 히라가나 U+3040–U+309F, 가타카나 U+30A0–U+30FF

@@ -4,7 +4,7 @@ description = "easime settings window for KDE Plasma (Qt 6 and Kirigami)"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/byeonggonlee/easime"
+repository = "https://github.com/noctilane/easime"
 publish = false
 
 # Its own workspace: this needs Qt 6 and Kirigami, which the main workspace

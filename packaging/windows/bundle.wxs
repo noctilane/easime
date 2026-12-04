@@ -33,10 +33,10 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-  <Bundle Name="easime" Manufacturer="Byeonggon Lee" Version="$(Version)"
+  <Bundle Name="easime" Manufacturer="Noctilane" Version="$(Version)"
           UpgradeCode="BE41B07C-BC3F-4ACD-A89C-D17D612B041E"
           IconSourceFile="$(Root)/data/icons/easime.ico"
-          AboutUrl="https://github.com/byeonggonlee/easime">
+          AboutUrl="https://github.com/noctilane/easime">
     <BootstrapperApplication>
       <bal:WixStandardBootstrapperApplication LicenseFile="$(Root)/packaging/windows/license.rtf"
                                               Theme="rtfLicense" />
