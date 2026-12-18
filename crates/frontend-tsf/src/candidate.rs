@@ -15,6 +15,7 @@ use crate::page::Page;
 use crate::placement::{self, Rect};
 use ime_core::Language;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -65,9 +66,14 @@ struct Shown {
 
 type ClickHandler = Rc<dyn Fn(usize)>;
 
+#[derive(Default)]
+struct WindowState {
+    shown: Option<Shown>,
+    on_click: Option<ClickHandler>,
+}
+
 thread_local! {
-    static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
-    static CLICK_HANDLER: RefCell<Option<ClickHandler>> = const { RefCell::new(None) };
+    static WINDOWS: RefCell<HashMap<usize, WindowState>> = RefCell::new(HashMap::new());
 }
 
 fn scaled(value: i32, scale: f32) -> i32 {
@@ -233,8 +239,12 @@ unsafe extern "system" fn procedure(
             // SAFETY: the standard paint sequence on this window.
             unsafe {
                 let dc = BeginPaint(window, &mut paint_info);
-                SHOWN.with(|shown| {
-                    if let Some(shown) = shown.borrow().as_ref() {
+                WINDOWS.with(|windows| {
+                    if let Some(shown) = windows
+                        .borrow()
+                        .get(&(window.0 as usize))
+                        .and_then(|state| state.shown.as_ref())
+                    {
                         paint(dc, window, shown);
                     }
                 });
@@ -255,27 +265,28 @@ unsafe extern "system" fn procedure(
                 && x < client.right
                 && y >= client.top
                 && y < client.bottom;
-            let index = if inside {
-                SHOWN.with(|shown| {
-                    shown.borrow().as_ref().and_then(|shown| {
-                        crate::page::row_at(
-                            y,
-                            scaled(HEADER, shown.scale),
-                            scaled(ROW, shown.scale),
-                            shown.page.rows.len(),
-                        )
-                        .and_then(|row| shown.page.rows.get(row))
-                        .map(|row| row.index)
-                    })
+            let hit = if inside {
+                WINDOWS.with(|windows| {
+                    windows
+                        .borrow()
+                        .get(&(window.0 as usize))
+                        .and_then(|state| {
+                            let shown = state.shown.as_ref()?;
+                            let row = crate::page::row_at(
+                                y,
+                                scaled(HEADER, shown.scale),
+                                scaled(ROW, shown.scale),
+                                shown.page.rows.len(),
+                            )?;
+                            let index = shown.page.rows.get(row)?.index;
+                            Some((index, state.on_click.clone()?))
+                        })
                 })
             } else {
                 None
             };
-            if let Some(index) = index {
-                let handler = CLICK_HANDLER.with(|handler| handler.borrow().clone());
-                if let Some(handler) = handler {
-                    handler(index);
-                }
+            if let Some((index, handler)) = hit {
+                handler(index);
             }
             LRESULT(0)
         }
@@ -309,6 +320,7 @@ pub fn fallback_anchor() -> Option<Rect> {
 #[derive(Default)]
 pub struct CandidateWindow {
     window: Option<HWND>,
+    on_click: Option<ClickHandler>,
 }
 
 impl CandidateWindow {
@@ -347,12 +359,15 @@ impl CandidateWindow {
         let width = (widest + 2 * s(MARGIN)).clamp(s(MIN_WIDTH), s(MAX_WIDTH));
         let height = s(HEADER) + page.rows.len() as i32 * s(ROW) + s(FOOTER);
 
-        SHOWN.with(|shown| {
-            *shown.borrow_mut() = Some(Shown {
+        WINDOWS.with(|windows| {
+            let mut windows = windows.borrow_mut();
+            let state = windows.entry(window.0 as usize).or_default();
+            state.shown = Some(Shown {
                 page: page.clone(),
                 language,
                 scale,
             });
+            state.on_click = self.on_click.clone();
         });
         let (x, y) = placement::window_position(caret, width, height, work_area_of(caret));
         // SAFETY: our own window; plain numbers.
@@ -385,26 +400,39 @@ impl CandidateWindow {
             unsafe {
                 let _ = ShowWindow(window, SW_HIDE);
             }
+            WINDOWS.with(|windows| {
+                if let Some(state) = windows.borrow_mut().get_mut(&(window.0 as usize)) {
+                    state.shown = None;
+                }
+            });
         }
-        SHOWN.with(|shown| shown.borrow_mut().take());
     }
 
     /// Set the callback run when a candidate row is clicked (with its
     /// zero-based index in the active candidate list).
     pub fn set_click_handler(&mut self, handler: Option<ClickHandler>) {
-        CLICK_HANDLER.with(|slot| *slot.borrow_mut() = handler);
+        self.on_click = handler.clone();
+        if let Some(window) = self.window {
+            WINDOWS.with(|windows| {
+                windows
+                    .borrow_mut()
+                    .entry(window.0 as usize)
+                    .or_default()
+                    .on_click = handler;
+            });
+        }
     }
 
     /// Destroy the window on the thread that made it (TSF `Deactivate`, drop).
     pub fn destroy(&mut self) {
+        self.on_click = None;
         if let Some(window) = self.window.take() {
+            WINDOWS.with(|windows| windows.borrow_mut().remove(&(window.0 as usize)));
             // SAFETY: our own window, on the thread that made it.
             unsafe {
                 let _ = DestroyWindow(window);
             }
         }
-        SHOWN.with(|shown| shown.borrow_mut().take());
-        CLICK_HANDLER.with(|handler| handler.borrow_mut().take());
     }
 
     fn window(&mut self) -> Option<HWND> {

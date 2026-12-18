@@ -1085,6 +1085,7 @@ impl TextService {
                     CandidateAction::Abort => typist.abort_candidates(),
                 }
             };
+            diag::log_key(|| format!("candidates {action:?} -> {outcome:?}"));
             if !outcome.eaten {
                 return;
             }
