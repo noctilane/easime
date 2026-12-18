@@ -49,7 +49,7 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
 | 크레이트 | 맡은 일 | OS 이음새 |
 |---|---|---|
 | `ime-core` | `KeyEvent`, `InputEngine`, `EngineOutput`, `CandidateList`(페이지 9개, 번호 1–9, 페이지·선택 계산), `Language`, `LanguageSwitcher`, `Os` | `Os` enum 정의 |
-| `ime-session` | `Session`(활성 언어의 엔진에 키 전달, 설정을 바꾸거나 언어를 전환하거나 포커스를 잃어도 글자를 잃지 않는 규칙, 보이지 않는 후보 선택 금지), `ToggleTracker`(전환 키 판정), `JapaneseDictionary`(한 번만 열어 공유), `language_glyph`(언어를 나타내는 한 글자) | 키 식별은 어댑터가 `KeyRole`로 알려 준다. 로그는 어댑터가 `LogFn`으로 준다 |
+| `ime-session` | `Session`(활성 언어의 엔진에 키 전달, 설정을 바꾸거나 언어를 전환하거나 포커스를 잃어도 글자를 잃지 않는 규칙, 보이지 않는 후보 선택 금지), `ToggleTracker`(전환 키 판정), `JapaneseDictionary`(한 번만 열어 공유), `language_glyph`(언어를 나타내는 한 글자), `theme`(`Palette`, 4.5:1 대비 보정, OS별 테마 파서) | 키 식별은 어댑터가 `KeyRole`로 알려 준다. 로그는 어댑터가 `LogFn`으로 준다. `kdeglobals` 경로는 `Os`를 인자로 받는다 |
 | `engine-hangul` | 두벌식 조합, 한자 변환(조합 중 한 글자) | 없음 |
 | `engine-japanese` | 로마자 → 가나, 사전 변환, 사전 로더 | **사전 폴더**가 OS별이다(`loader.rs`, `ime-core::Os` 사용) |
 | `easime-config` | 설정 스키마, TOML 읽기·쓰기, 언어 기본값(영어 + 시스템 언어) | **설정 파일 위치**(`store.rs`)와 **시스템 언어 읽기**(`locale.rs`)가 OS별이다 |
@@ -84,7 +84,7 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
 
 - 프로세스: 데몬 하나(`easime`)를 KWin이 가상 키보드로 실행한다. 모든 창이 이 프로세스 하나를 공유하므로 "전체 공통 입력 상태"가 자연스럽게 지켜지고, 일본어 사전도 한 번만 열린다.
 - 코어: 전부 쓴다. 어댑터는 `frontend-wayland`다.
-- 어댑터가 하는 일: `zwp_input_method_v1` 프로토콜, 키보드 grab과 xkb 키맵, **우리 쪽 키 반복**(키를 grab하면 반복도 직접 해야 한다), 입력 패널 창(상태 박스와 후보창), inotify 설정 감시, timerfd.
+- 어댑터가 하는 일: `zwp_input_method_v1` 프로토콜, 키보드 grab과 xkb 키맵, **우리 쪽 키 반복**(키를 grab하면 반복도 직접 해야 한다), 입력 패널 창(상태 박스와 후보창, `kdeglobals` 시스템 테마 연동), inotify 설정 감시, timerfd.
 - 확인한 범위: 한·영 입력은 사용자가 Fedora KDE에서 확인했다. 한자·일본어 변환은 가짜 KWin 테스트로만 확인했다([status.md](status.md)).
 
 ### Linux — GNOME (IBus 호환): 계획
@@ -97,7 +97,7 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
 
 구현 현황과 CI가 확인하는 것, 실제 PC에서 확인하지 않은 것은 **[implementation/windows.md](implementation/windows.md)**에 있다. 여기서는 코어와 어댑터를 나누는 관점에서 Windows만의 차이를 적는다.
 
-- 코어: 전부 쓴다. 코어는 `frontend-tsf`(`cdylib` DLL)에 정적으로 링크된다. 어댑터가 하는 일: TSF 텍스트 서비스 등록, 키 이벤트 싱크(가상 키 코드), 조합 중인 글자는 TSF composition, 후보창, 모드 상자, 표시 속성(밑줄).
+- 코어: 전부 쓴다. 코어는 `frontend-tsf`(`cdylib` DLL)에 정적으로 링크된다. 어댑터가 하는 일: TSF 텍스트 서비스 등록, 키 이벤트 싱크(가상 키 코드), 조합 중인 글자는 TSF composition, 후보창·모드 상자(`theme::system_palette()`로 OS 밝은/어두운·강조색·고대비 연동), 표시 속성(밑줄).
 - 키가 하는 일은 TSF 없이 되는 `frontend-tsf::typing`(`Typist`)에 있어 모든 OS의 CI가 시험하고, TSF 쪽(`service.rs`)은 그 결과를 편집 세션 안에서 문서에 쓴다. 키 코드 해석(`keys`), 프로필·순환 설정(`profiles`), 밑줄 구간(`marks`), 후보 내용(`page`), 상자 위치 규칙(`placement`), DLL 옆 경로(`install`)도 Windows API 없이 모든 OS에서 시험한다.
 - **Windows에서만 생기는 문제** (구조 때문에 코어 바깥에서 풀어야 한다):
   - DLL은 **응용 프로그램마다** 로드된다. 프로세스마다 `Session`이 하나씩 생기므로 "전체 공통 입력 상태"(현재 언어)는 프로세스 사이에 공유되지 않는다(공유 메모리나 named pipe 서비스가 필요하며 아직 없다). 설정은 파일이라 모든 프로세스가 같은 것을 따른다.

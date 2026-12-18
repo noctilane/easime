@@ -10,6 +10,7 @@
 //! (`ime_session::indicator`); this module only draws it.
 
 use ab_glyph::{Font, PxScale, point};
+use ime_session::Palette;
 
 /// Edge length of the box in logical pixels.
 pub const BOX_SIZE: u32 = 48;
@@ -138,6 +139,62 @@ pub fn render<F: Font>(glyph: char, font: Option<&F>, size: u32) -> Bitmap {
     if let Some(font) = font {
         let scale = PxScale::from(size as f32 * GLYPH_SIZE);
         draw_glyph(&mut data, size, glyph, font, scale, FOREGROUND);
+    }
+    Bitmap {
+        width: size,
+        height: size,
+        stride,
+        data,
+    }
+}
+
+/// Draw the indicator box with colors and border contrast from `palette`.
+pub fn render_with_palette<F: Font>(
+    glyph: char,
+    font: Option<&F>,
+    size: u32,
+    palette: &Palette,
+) -> Bitmap {
+    let size = size.max(8);
+    let stride = size * 4;
+    let mut data = vec![0u8; (stride * size) as usize];
+
+    let alpha = if palette.high_contrast {
+        0xFF
+    } else {
+        BACKGROUND[3]
+    };
+    let alpha_f = alpha as f32 / 255.0;
+    let radius = size as f32 * RADIUS;
+    let stroke = ((size / BOX_SIZE).max(1) * if palette.high_contrast { 2 } else { 1 }) as f32;
+
+    for y in 0..size {
+        for x in 0..size {
+            let sdf = box_sdf(x as f32 + 0.5, y as f32 + 0.5, size as f32, radius);
+            let outer = (0.5 - sdf).clamp(0.0, 1.0);
+            let inner = (0.5 - (sdf + stroke)).clamp(0.0, 1.0);
+            let border = (outer - inner).clamp(0.0, 1.0);
+
+            let bg_a = alpha_f * inner;
+            let bd_a = alpha_f * border;
+            let a = (bg_a + bd_a).clamp(0.0, 1.0);
+            let a_u8 = (a * 255.0).round().clamp(0.0, 255.0) as u8;
+            let max_rgb = f32::from(a_u8);
+            let r = f32::from(palette.surface.r) * bg_a + f32::from(palette.border.r) * bd_a;
+            let g = f32::from(palette.surface.g) * bg_a + f32::from(palette.border.g) * bd_a;
+            let b = f32::from(palette.surface.b) * bg_a + f32::from(palette.border.b) * bd_a;
+
+            let i = (y * stride + x * 4) as usize;
+            data[i] = b.round().clamp(0.0, max_rgb) as u8;
+            data[i + 1] = g.round().clamp(0.0, max_rgb) as u8;
+            data[i + 2] = r.round().clamp(0.0, max_rgb) as u8;
+            data[i + 3] = a_u8;
+        }
+    }
+
+    if let Some(font) = font {
+        let scale = PxScale::from(size as f32 * GLYPH_SIZE);
+        draw_glyph(&mut data, size, glyph, font, scale, palette.text.to_array());
     }
     Bitmap {
         width: size,
@@ -447,5 +504,34 @@ mod tests {
             (cx - mid).abs() < 4.0 && (cy - mid).abs() < 4.0,
             "ink centre {cx},{cy}"
         );
+    }
+
+    #[test]
+    fn render_with_palette_supports_light_dark_and_high_contrast() {
+        let light = Palette::light();
+        let light_bmp = render_with_palette::<FontVec>('A', None, BOX_SIZE, &light);
+        let [a, r, g, b] = light_bmp.argb(BOX_SIZE / 2, BOX_SIZE / 2);
+        assert_eq!(a, BACKGROUND[3]);
+        assert!(
+            r > 0x90 && g > 0x90 && b > 0x90,
+            "light surface: {r},{g},{b}"
+        );
+        for p in light_bmp.data.as_chunks::<4>().0.iter() {
+            assert!(p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]);
+        }
+
+        let hc = Palette::from_system(true, None, true);
+        let hc_bmp = render_with_palette::<FontVec>('A', None, BOX_SIZE, &hc);
+        let [hc_a, hc_r, hc_g, hc_b] = hc_bmp.argb(BOX_SIZE / 2, BOX_SIZE / 2);
+        assert_eq!(hc_a, 0xFF, "high contrast box is opaque");
+        assert_eq!((hc_r, hc_g, hc_b), (0, 0, 0));
+        // Outer edge inside rounded box has high-contrast border color.
+        assert_eq!(hc_bmp.argb(BOX_SIZE / 2, 1), [0xFF, 0xFF, 0xFF, 0xFF]);
+
+        if let Some(font) = any_system_font('A') {
+            let empty = render_with_palette('A', None::<&FontVec>, BOX_SIZE, &light);
+            let drawn = render_with_palette('A', Some(&font), BOX_SIZE, &light);
+            assert_ne!(empty.data, drawn.data, "dark glyph drawn on light box");
+        }
     }
 }

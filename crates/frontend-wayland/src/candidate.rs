@@ -9,6 +9,7 @@ use crate::font::Fonts;
 use crate::indicator::Bitmap;
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
 use ime_core::{CandidateList, Language};
+use ime_session::Palette;
 
 /// The narrowest window, and the widest: a long candidate or annotation makes
 /// the window wider up to the limit, past which the text ends in an ellipsis,
@@ -20,8 +21,9 @@ const MARGIN: f32 = 12.0;
 const ROW: u32 = 34;
 const HEADER: u32 = 34;
 const FOOTER: u32 = 30;
+#[cfg(test)]
 const BACKGROUND: [u8; 3] = [0x20, 0x22, 0x26];
-const TEXT: [u8; 3] = [0xf2, 0xf2, 0xf2];
+#[cfg(test)]
 const SELECTED: [u8; 3] = [0x35, 0x55, 0x75];
 
 pub struct Painter {
@@ -74,12 +76,24 @@ impl Painter {
         self.render_scaled(list, reading, language, 1)
     }
 
+    #[cfg(test)]
     pub fn render_scaled(
         &self,
         list: &CandidateList,
         reading: &str,
         language: Language,
         scale: u32,
+    ) -> Option<Bitmap> {
+        self.render_scaled_with_palette(list, reading, language, scale, &Palette::dark())
+    }
+
+    pub fn render_scaled_with_palette(
+        &self,
+        list: &CandidateList,
+        reading: &str,
+        language: Language,
+        scale: u32,
+        palette: &Palette,
     ) -> Option<Bitmap> {
         let fonts = self.chain(language);
         if font_in(&fonts, 'A').is_none()
@@ -105,13 +119,39 @@ impl Painter {
             list.page_count()
         );
         let width = Self::width_for(&fonts, list, reading, &labels, &footer, su);
+        let surface = palette.surface.to_array();
+        let border = palette.border.to_array();
+        let text_color = palette.text.to_array();
+        let muted_color = if palette.high_contrast {
+            text_color
+        } else {
+            palette.muted.to_array()
+        };
+        let selected_bg = palette.selected_bg.to_array();
+        let selected_text = palette.selected_text.to_array();
+        let selected_muted = if palette.high_contrast {
+            selected_text
+        } else {
+            palette.selected_muted.to_array()
+        };
+
         let mut bitmap = Bitmap {
             width,
             height,
             stride: width * 4,
-            data: [BACKGROUND[2], BACKGROUND[1], BACKGROUND[0], 255]
-                .repeat((width * height) as usize),
+            data: [surface[2], surface[1], surface[0], 255].repeat((width * height) as usize),
         };
+        let border_px = su * if palette.high_contrast { 2 } else { 1 };
+        let border_bgr = [border[2], border[1], border[0], 255];
+        for y in 0..height {
+            let y_edge = y < border_px || y >= height - border_px;
+            for x in 0..width {
+                if y_edge || x < border_px || x >= width - border_px {
+                    let offset = ((y * width + x) * 4) as usize;
+                    bitmap.data[offset..offset + 4].copy_from_slice(&border_bgr);
+                }
+            }
+        }
         self.text(
             &fonts,
             &mut bitmap,
@@ -120,24 +160,35 @@ impl Painter {
             24.0 * s,
             17.0 * s,
             margin,
-            TEXT,
+            muted_color,
         );
-        let pad = 4 * su;
+        let pad = (4 * su).max(border_px);
         for (row, index) in (start..end).enumerate() {
             let top = header + row as u32 * row_h;
-            if index == list.selected {
+            let is_selected = index == list.selected;
+            if is_selected {
                 for y in top..top + row_h {
                     for x in pad..width - pad {
                         let offset = ((y * width + x) * 4) as usize;
                         bitmap.data[offset..offset + 3].copy_from_slice(&[
-                            SELECTED[2],
-                            SELECTED[1],
-                            SELECTED[0],
+                            selected_bg[2],
+                            selected_bg[1],
+                            selected_bg[0],
                         ]);
                     }
                 }
             }
-            let number = if index == list.selected {
+            let row_text = if is_selected {
+                selected_text
+            } else {
+                text_color
+            };
+            let row_muted = if is_selected {
+                selected_muted
+            } else {
+                muted_color
+            };
+            let number = if is_selected {
                 format!("> {}", row + 1)
             } else {
                 format!("  {}", row + 1)
@@ -150,7 +201,7 @@ impl Painter {
                 (top + 24 * su) as f32,
                 17.0 * s,
                 margin,
-                TEXT,
+                row_text,
             );
             let label = &labels[row];
             let candidate_end = self.text(
@@ -161,7 +212,7 @@ impl Painter {
                 (top + 25 * su) as f32,
                 23.0 * s,
                 margin,
-                TEXT,
+                row_text,
             );
             if let Some(annotation) = list.annotations.get(index) {
                 self.text(
@@ -172,7 +223,7 @@ impl Painter {
                     (top + 24 * su) as f32,
                     17.0 * s,
                     margin,
-                    TEXT,
+                    row_muted,
                 );
             }
         }
@@ -184,7 +235,7 @@ impl Painter {
             (height - 10 * su) as f32,
             14.0 * s,
             margin,
-            TEXT,
+            muted_color,
         );
         Some(bitmap)
     }
@@ -389,8 +440,8 @@ mod tests {
             "text is drawn beyond the usual width"
         );
         assert!(
-            (bitmap.width - 12..bitmap.width).all(background),
-            "the right margin is empty"
+            (bitmap.width - 12..bitmap.width - 1).all(background),
+            "the right margin inside the border is empty"
         );
     }
 
@@ -415,12 +466,17 @@ mod tests {
         let offset = |x: u32, y: u32| (y * bitmap.stride + x * 4) as usize;
         let middle = HEADER + ROW / 2;
         assert!(
-            (bitmap.width - 12..bitmap.width).all(|x| {
+            (bitmap.width - 12..bitmap.width - 1).all(|x| {
                 let pixel = &bitmap.data[offset(x, middle)..offset(x, middle) + 3];
                 pixel == [SELECTED[2], SELECTED[1], SELECTED[0]]
                     || pixel == [BACKGROUND[2], BACKGROUND[1], BACKGROUND[0]]
             }),
-            "nothing is drawn in the right margin"
+            "nothing is drawn in the right margin inside the border"
+        );
+        let border = Palette::dark().border;
+        assert_eq!(
+            &bitmap.data[offset(bitmap.width - 1, middle)..offset(bitmap.width - 1, middle) + 3],
+            &[border.b, border.g, border.r]
         );
         // How much is shown does not depend on how much was cut off.
         let other = painter.render(&longer, "", Language::Korean).unwrap();
@@ -553,5 +609,49 @@ mod tests {
         assert_eq!(s2.stride, s2.width * 4);
         assert_eq!(s2.data.len(), (s2.stride * s2.height) as usize);
         assert!(s2.glyph_pixels() > s1.glyph_pixels());
+    }
+
+    #[test]
+    fn themed_rendering_applies_light_accent_and_high_contrast_borders() {
+        let painter = Painter::new();
+        assert!(painter.available(), "candidate tests require a system font");
+        let list = CandidateList {
+            items: vec!["一".into(), "二".into()],
+            selected: 0,
+            ..CandidateList::default()
+        };
+        let accent = ime_session::Rgb::new(0xE9, 0x54, 0x20);
+        let light = Palette::from_system(false, Some(accent), false);
+        let bmp = painter
+            .render_scaled_with_palette(&list, "한", Language::Korean, 1, &light)
+            .unwrap();
+        let pixel_at = |x: u32, y: u32| -> [u8; 3] {
+            let offset = (y * bmp.stride + x * 4) as usize;
+            [bmp.data[offset + 2], bmp.data[offset + 1], bmp.data[offset]]
+        };
+        assert_eq!(
+            pixel_at(bmp.width - 1, HEADER + ROW / 2),
+            light.border.to_array()
+        );
+        assert_eq!(
+            pixel_at(bmp.width - 2, HEADER + ROW / 2),
+            light.surface.to_array()
+        );
+        assert_eq!(pixel_at(6, HEADER + ROW / 2), accent.to_array());
+
+        let hc = Palette::from_system(true, None, true);
+        let hc_bmp = painter
+            .render_scaled_with_palette(&list, "한", Language::Korean, 1, &hc)
+            .unwrap();
+        let hc_offset = ((HEADER + ROW / 2) * hc_bmp.stride + (hc_bmp.width - 2) * 4) as usize;
+        assert_eq!(
+            [
+                hc_bmp.data[hc_offset + 2],
+                hc_bmp.data[hc_offset + 1],
+                hc_bmp.data[hc_offset],
+            ],
+            hc.border.to_array(),
+            "high contrast draws a 2px outer border"
+        );
     }
 }

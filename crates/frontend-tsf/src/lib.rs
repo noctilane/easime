@@ -58,6 +58,8 @@ pub mod registration;
 pub mod service;
 #[cfg(windows)]
 pub mod setup;
+#[cfg(windows)]
+pub mod theme;
 
 /// The DLL's entry points. Windows loads the DLL, asks it to register itself
 /// (`regsvr32`, the installer) and later to unregister, and asks for the text

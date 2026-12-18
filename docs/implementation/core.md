@@ -9,7 +9,7 @@
 | 크레이트 | 하는 일 | 상태 |
 |---|---|---|
 | `ime-core` | 키 이벤트(`LanguageSwitcher`의 `toggle`/`advance`, `SwitchMode`), `InputEngine`(`wants_key`, `takes_key` 포함), `EngineOutput`, `CandidateList`(9개 쪽, 번호 1–9), `Language`/`LanguageSwitcher`, `Os` | 완료. `ime_core::contract`가 모든 엔진이 같은 약속을 지키는지 시험 |
-| `ime-session` | `Session`: 엔진 구성, 언어 전환, 후보 선택·확정 도우미(`candidates`, `move_candidate_to`, `choose_candidate`, `commit_candidate`), 설정 재적용(언어·엔진 옵션 불변 시 조합 유지), `ToggleTracker`, `JapaneseDictionary`, `language_glyph` | 완료 |
+| `ime-session` | `Session`: 엔진 구성, 언어 전환, 후보 선택·확정 도우미(`candidates`, `move_candidate_to`, `choose_candidate`, `commit_candidate`), 설정 재적용(언어·엔진 옵션 불변 시 조합 유지), `ToggleTracker`, `JapaneseDictionary`, `language_glyph`, `theme`(`Palette`, 4.5:1 대비 보정, KDE·Windows 테마 파서) | 완료 |
 | `engine-hangul` | 두벌식, 겹모음·겹받침, 자모/글자 단위 백스페이스, 조합 중 한 글자 한자 변환 | 완료. 한자 변환은 실제 KDE 재검증 필요 |
 | `engine-japanese` | 로마자 → 히라가나/가타카나, Space로 단어 단위 사전 변환, 사전 로더 | 완료. 실제 데스크톱에서는 시험하지 않음 |
 | `easime-dict-tool` | Mozc OSS 사전 → easime 이진 사전 변환기 | 완료 |

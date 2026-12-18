@@ -13,16 +13,18 @@
 use crate::indicator::{dpi_at, face_name, own_module, work_area_of};
 use crate::page::Page;
 use crate::placement::{self, Rect};
+use crate::theme::{colorref, system_palette};
 use ime_core::Language;
+use ime_session::Palette;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush,
     DEFAULT_CHARSET, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteObject,
-    DrawTextW, EndPaint, FF_DONTCARE, FW_NORMAL, FillRect, GetDC, GetTextExtentPoint32W, HDC,
-    HFONT, HGDIOBJ, InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, SelectObject,
+    DrawTextW, EndPaint, FF_DONTCARE, FW_NORMAL, FillRect, FrameRect, GetDC, GetTextExtentPoint32W,
+    HDC, HFONT, HGDIOBJ, InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, SelectObject,
     SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -53,15 +55,12 @@ const TEXT_SIZE: i32 = 14;
 const CANDIDATE_SIZE: i32 = 18;
 const FOOTER_SIZE: i32 = 12;
 
-const BACKGROUND: COLORREF = COLORREF(0x0026_2220);
-const TEXT: COLORREF = COLORREF(0x00F2_F2F2);
-const SELECTED: COLORREF = COLORREF(0x0075_5535);
-
 /// What the window procedure draws.
 struct Shown {
     page: Page,
     language: Language,
     scale: f32,
+    palette: Palette,
 }
 
 type ClickHandler = Rc<dyn Fn(usize)>;
@@ -147,15 +146,38 @@ fn draw(dc: HDC, font: HFONT, text: &str, mut area: RECT) {
 
 fn paint(dc: HDC, window: HWND, shown: &Shown) {
     let s = |value: i32| scaled(value, shown.scale);
+    let palette = &shown.palette;
+    let muted = if palette.high_contrast {
+        palette.text
+    } else {
+        palette.muted
+    };
+    let selected_muted = if palette.high_contrast {
+        palette.selected_text
+    } else {
+        palette.selected_muted
+    };
     let mut client = RECT::default();
     // SAFETY: our own window and device context.
     unsafe {
         let _ = GetClientRect(window, &mut client);
-        let background = CreateSolidBrush(BACKGROUND);
+        let background = CreateSolidBrush(colorref(palette.surface));
         FillRect(dc, &client, background);
         let _ = DeleteObject(HGDIOBJ(background.0));
+        let border = CreateSolidBrush(colorref(palette.border));
+        let border_w = scaled(1, shown.scale).max(1) * if palette.high_contrast { 2 } else { 1 };
+        for inset in 0..border_w {
+            let frame = RECT {
+                left: client.left + inset,
+                top: client.top + inset,
+                right: client.right - inset,
+                bottom: client.bottom - inset,
+            };
+            let _ = FrameRect(dc, &frame, border);
+        }
+        let _ = DeleteObject(HGDIOBJ(border.0));
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, TEXT);
+        SetTextColor(dc, colorref(muted));
     }
     let width = client.right;
     let text_font = font(shown.language, s(TEXT_SIZE));
@@ -179,10 +201,20 @@ fn paint(dc: HDC, window: HWND, shown: &Shown) {
         if row.selected {
             // SAFETY: as above.
             unsafe {
-                let brush = CreateSolidBrush(SELECTED);
+                let brush = CreateSolidBrush(colorref(palette.selected_bg));
                 FillRect(dc, &line(top, s(ROW), s(4), width - s(4)), brush);
                 let _ = DeleteObject(HGDIOBJ(brush.0));
             }
+        }
+        let row_text = if row.selected {
+            palette.selected_text
+        } else {
+            palette.text
+        };
+        let row_muted = if row.selected { selected_muted } else { muted };
+        // SAFETY: setting GDI text color on our own device context.
+        unsafe {
+            SetTextColor(dc, colorref(row_text));
         }
         draw(
             dc,
@@ -204,6 +236,10 @@ fn paint(dc: HDC, window: HWND, shown: &Shown) {
         );
         if let Some(annotation) = &row.annotation {
             let left = (candidate_right + s(MARGIN)).max(s(80));
+            // SAFETY: setting GDI text color on our own device context.
+            unsafe {
+                SetTextColor(dc, colorref(row_muted));
+            }
             draw(
                 dc,
                 text_font,
@@ -213,6 +249,10 @@ fn paint(dc: HDC, window: HWND, shown: &Shown) {
         }
     }
     let footer_top = s(HEADER) + shown.page.rows.len() as i32 * s(ROW);
+    // SAFETY: setting GDI text color on our own device context.
+    unsafe {
+        SetTextColor(dc, colorref(muted));
+    }
     draw(
         dc,
         footer_font,
@@ -358,6 +398,7 @@ impl CandidateWindow {
         }
         let width = (widest + 2 * s(MARGIN)).clamp(s(MIN_WIDTH), s(MAX_WIDTH));
         let height = s(HEADER) + page.rows.len() as i32 * s(ROW) + s(FOOTER);
+        let palette = system_palette();
 
         WINDOWS.with(|windows| {
             let mut windows = windows.borrow_mut();
@@ -366,6 +407,7 @@ impl CandidateWindow {
                 page: page.clone(),
                 language,
                 scale,
+                palette,
             });
             state.on_click = self.on_click.clone();
         });

@@ -10,16 +10,18 @@
 //! message loop runs both. Where the box goes is [`crate::placement`].
 
 use crate::placement::{self, Rect};
+use crate::theme::{colorref, system_palette};
 use ime_core::Language;
+use ime_session::Palette;
 use ime_session::indicator::language_glyph;
 use std::cell::RefCell;
 use windows::Win32::Foundation::{COLORREF, HMODULE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, ClientToScreen, CreateFontW, CreateRoundRectRgn, CreateSolidBrush, DT_CENTER,
-    DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint, FF_DONTCARE, FW_BOLD, FillRect,
+    BeginPaint, ClientToScreen, CreateFontW, CreatePen, CreateRoundRectRgn, CreateSolidBrush,
+    DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint, FF_DONTCARE, FW_BOLD,
     GET_DEVICE_CAPS_INDEX, GetDC, GetDeviceCaps, GetMonitorInfoW, HGDIOBJ,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, PAINTSTRUCT, ReleaseDC, SelectObject,
-    SetBkMode, SetTextColor, SetWindowRgn, TRANSPARENT,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, PAINTSTRUCT, PS_SOLID, ReleaseDC,
+    RoundRect, SelectObject, SetBkMode, SetTextColor, SetWindowRgn, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -45,8 +47,6 @@ pub const CLASS_NAME: &str = "EasimeIndicator";
 /// because this one is then multiplied by the display scale (a 150% display
 /// made 48 px into 72 px, too big next to the text; real-PC feedback).
 const SIZE: i32 = 32;
-const BACKGROUND: COLORREF = COLORREF(0x0026_2220);
-const FOREGROUND: COLORREF = COLORREF(0x00F2_F2F2);
 /// Slightly see-through, like the Linux box (0xE0 of 0xFF).
 const ALPHA: u8 = 0xE0;
 const TIMER: usize = 1;
@@ -57,16 +57,12 @@ struct Face {
     language: Language,
     /// Pixel height of the glyph.
     glyph_height: i32,
+    corner: i32,
+    palette: Palette,
 }
 
 thread_local! {
-    static FACE: RefCell<Face> = const {
-        RefCell::new(Face {
-            glyph: String::new(),
-            language: Language::English,
-            glyph_height: 24,
-        })
-    };
+    static FACE: RefCell<Option<Face>> = const { RefCell::new(None) };
 }
 
 /// A font that has the glyph of the language, by the names Windows ships with.
@@ -92,13 +88,34 @@ unsafe extern "system" fn procedure(
             // SAFETY: the standard paint sequence on this window.
             unsafe {
                 let dc = BeginPaint(window, &mut paint);
-                let brush = CreateSolidBrush(BACKGROUND);
-                FillRect(dc, &paint.rcPaint, brush);
-                let _ = DeleteObject(HGDIOBJ(brush.0));
                 FACE.with(|face| {
-                    let face = face.borrow();
+                    let face_ref = face.borrow();
+                    let (glyph, language, glyph_height, corner, palette) = match face_ref.as_ref() {
+                        Some(face) => (
+                            face.glyph.as_str(),
+                            face.language,
+                            face.glyph_height,
+                            face.corner,
+                            face.palette,
+                        ),
+                        None => ("", Language::English, 24, 8, Palette::dark()),
+                    };
+                    let mut area = RECT::default();
+                    let _ =
+                        windows::Win32::UI::WindowsAndMessaging::GetClientRect(window, &mut area);
+                    let border_w = if palette.high_contrast { 2 } else { 1 };
+                    let brush = CreateSolidBrush(colorref(palette.surface));
+                    let pen = CreatePen(PS_SOLID, border_w, colorref(palette.border));
+                    let prev_brush = SelectObject(dc, HGDIOBJ(brush.0));
+                    let prev_pen = SelectObject(dc, HGDIOBJ(pen.0));
+                    let _ = RoundRect(dc, 0, 0, area.right, area.bottom, corner, corner);
+                    SelectObject(dc, prev_brush);
+                    SelectObject(dc, prev_pen);
+                    let _ = DeleteObject(HGDIOBJ(brush.0));
+                    let _ = DeleteObject(HGDIOBJ(pen.0));
+
                     let font = CreateFontW(
-                        -face.glyph_height,
+                        -glyph_height,
                         0,
                         0,
                         0,
@@ -111,21 +128,20 @@ unsafe extern "system" fn procedure(
                         windows::Win32::Graphics::Gdi::CLIP_DEFAULT_PRECIS,
                         windows::Win32::Graphics::Gdi::CLEARTYPE_QUALITY,
                         FF_DONTCARE.0 as u32,
-                        face_name(face.language),
+                        face_name(language),
                     );
                     let previous = SelectObject(dc, HGDIOBJ(font.0));
                     SetBkMode(dc, TRANSPARENT);
-                    SetTextColor(dc, FOREGROUND);
-                    let mut text: Vec<u16> = face.glyph.encode_utf16().collect();
-                    let mut area = RECT::default();
-                    let _ =
-                        windows::Win32::UI::WindowsAndMessaging::GetClientRect(window, &mut area);
-                    DrawTextW(
-                        dc,
-                        &mut text,
-                        &mut area,
-                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                    );
+                    SetTextColor(dc, colorref(palette.text));
+                    let mut text: Vec<u16> = glyph.encode_utf16().collect();
+                    if !text.is_empty() {
+                        DrawTextW(
+                            dc,
+                            &mut text,
+                            &mut area,
+                            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                        );
+                    }
                     SelectObject(dc, previous);
                     let _ = DeleteObject(HGDIOBJ(font.0));
                 });
@@ -157,20 +173,29 @@ impl Indicator {
     /// Returns where the box went, or `None` if no window could be made.
     pub fn show(&mut self, language: Language, caret: Rect, milliseconds: u32) -> Option<Rect> {
         let window = self.window()?;
+        let palette = system_palette();
         let scale = dpi_at(caret) as f32 / 96.0;
         let size = (SIZE as f32 * scale).round() as i32;
+        let corner = (size as f32 * 0.25).round() as i32;
         FACE.with(|face| {
-            *face.borrow_mut() = Face {
+            *face.borrow_mut() = Some(Face {
                 glyph: language_glyph(language).to_string(),
                 language,
                 glyph_height: (size as f32 * 0.52).round() as i32,
-            };
+                corner,
+                palette,
+            });
         });
         let work = work_area_of(caret);
         let (x, y) = placement::box_position(caret, size, work);
         // SAFETY: our own window; plain numbers.
         unsafe {
-            let corner = (size as f32 * 0.25).round() as i32;
+            let _ = SetLayeredWindowAttributes(
+                window,
+                COLORREF(0),
+                if palette.high_contrast { 0xFF } else { ALPHA },
+                LWA_ALPHA,
+            );
             let _ = SetWindowRgn(
                 window,
                 Some(CreateRoundRectRgn(0, 0, size + 1, size + 1, corner, corner)),

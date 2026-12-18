@@ -41,14 +41,18 @@
 
 use crate::app::App;
 use crate::font::Fonts;
-use crate::indicator::{BOX_SIZE, Bitmap, glyph_for, render};
-use ime_core::{CandidateList, Language};
+use crate::indicator::{BOX_SIZE, Bitmap, glyph_for, render_with_palette};
+use ime_core::{CandidateList, Language, Os};
+use ime_session::Palette;
+use ime_session::theme::{kdeglobals_path_for, parse_kdeglobals};
 use rustix::fs::{MemfdFlags, ftruncate, memfd_create};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::AsFd;
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 use wayland_client::backend::ObjectId;
 use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_compositor::WlCompositor;
@@ -67,19 +71,62 @@ const LANGUAGES: [Language; 5] = [
     Language::ChineseTraditional,
 ];
 
+struct SystemTheme {
+    path: Option<PathBuf>,
+    stamp: Option<(SystemTime, u64)>,
+    palette: Palette,
+}
+
+impl SystemTheme {
+    fn new() -> Self {
+        let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let mut theme = Self {
+            path: kdeglobals_path_for(Os::Linux, xdg.as_deref(), home.as_deref()),
+            stamp: None,
+            palette: Palette::dark(),
+        };
+        let _ = theme.current();
+        theme
+    }
+
+    fn current(&mut self) -> Palette {
+        let Some(path) = &self.path else {
+            return self.palette;
+        };
+        let Ok(meta) = std::fs::metadata(path) else {
+            self.stamp = None;
+            self.palette = Palette::dark();
+            return self.palette;
+        };
+        let stamp = meta.modified().ok().map(|modified| (modified, meta.len()));
+        if stamp.is_none() || stamp != self.stamp {
+            if let Ok(contents) = std::fs::read_to_string(path) {
+                self.palette = parse_kdeglobals(&contents).unwrap_or_else(Palette::dark);
+            } else {
+                self.palette = Palette::dark();
+            }
+            self.stamp = stamp;
+        }
+        self.palette
+    }
+}
+
 fn fonts() -> &'static Fonts {
     static FONTS: OnceLock<Fonts> = OnceLock::new();
     FONTS.get_or_init(Fonts::load_system)
 }
 
-fn indicator_bitmaps() -> &'static Mutex<HashMap<(char, i32), Bitmap>> {
-    static BITMAPS: OnceLock<Mutex<HashMap<(char, i32), Bitmap>>> = OnceLock::new();
+type IndicatorCache = Mutex<HashMap<(char, i32, Palette), Bitmap>>;
+
+fn indicator_bitmaps() -> &'static IndicatorCache {
+    static BITMAPS: OnceLock<IndicatorCache> = OnceLock::new();
     BITMAPS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn indicator_bitmap(glyph: char, scale: i32) -> Bitmap {
+fn indicator_bitmap(glyph: char, scale: i32, palette: &Palette) -> Bitmap {
     let scale = scale.max(1);
-    let key = (glyph, scale);
+    let key = (glyph, scale, *palette);
     if let Some(cached) = indicator_bitmaps().lock().unwrap().get(&key).cloned() {
         return cached;
     }
@@ -91,7 +138,7 @@ fn indicator_bitmap(glyph: char, scale: i32) -> Bitmap {
             crate::log!("no font has {glyph:?}; its indicator box will be empty");
         }
     }
-    let bitmap = render(glyph, font.as_ref(), BOX_SIZE * scale as u32);
+    let bitmap = render_with_palette(glyph, font.as_ref(), BOX_SIZE * scale as u32, palette);
     indicator_bitmaps()
         .lock()
         .unwrap()
@@ -158,6 +205,8 @@ pub struct Panel {
     entered_outputs: Vec<ObjectId>,
     painter: crate::candidate::Painter,
     candidate_buffer: Option<WlBuffer>,
+    theme: SystemTheme,
+    buffer_palette: Palette,
 }
 
 impl Panel {
@@ -167,6 +216,8 @@ impl Panel {
         input_panel: ZwpInputPanelV1,
         qh: QueueHandle<App>,
     ) -> Self {
+        let theme = SystemTheme::new();
+        let buffer_palette = theme.palette;
         Self {
             compositor,
             shm,
@@ -181,6 +232,8 @@ impl Panel {
             entered_outputs: Vec::new(),
             painter: crate::candidate::Painter::new(),
             candidate_buffer: None,
+            theme,
+            buffer_palette,
         }
     }
 
@@ -190,7 +243,7 @@ impl Panel {
         let _ = fonts();
         let scale = self.effective_scale();
         for language in LANGUAGES {
-            let _ = indicator_bitmap(glyph_for(language), scale);
+            let _ = indicator_bitmap(glyph_for(language), scale, &self.theme.palette);
         }
     }
 
@@ -288,7 +341,14 @@ impl Panel {
     pub fn show(&mut self, language: Language) {
         let glyph = glyph_for(language);
         let scale = self.effective_scale();
-        let bitmap = indicator_bitmap(glyph, scale);
+        let palette = self.theme.current();
+        if palette != self.buffer_palette {
+            for (_, buffer) in self.buffers.drain() {
+                buffer.destroy();
+            }
+            self.buffer_palette = palette;
+        }
+        let bitmap = indicator_bitmap(glyph, scale, &palette);
         if !self.buffers.contains_key(&(glyph, scale)) {
             match make_buffer(&self.shm, &bitmap, &self.qh) {
                 Ok(buffer) => {
@@ -336,10 +396,14 @@ impl Panel {
         language: Language,
     ) -> bool {
         let scale = self.effective_scale();
-        let Some(bitmap) = self
-            .painter
-            .render_scaled(list, reading, language, scale as u32)
-        else {
+        let palette = self.theme.current();
+        let Some(bitmap) = self.painter.render_scaled_with_palette(
+            list,
+            reading,
+            language,
+            scale as u32,
+            &palette,
+        ) else {
             return false;
         };
         let buffer = match make_buffer(&self.shm, &bitmap, &self.qh) {

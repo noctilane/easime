@@ -25,9 +25,11 @@ pub mod dictionary;
 pub mod indicator;
 pub mod reload;
 pub mod session;
+pub mod theme;
 pub mod toggle;
 
 pub use dictionary::JapaneseDictionary;
 pub use reload::ConfigReloader;
 pub use session::{LogFn, Session};
+pub use theme::{Palette, Rgb};
 pub use toggle::{Decision, Held, KeyRole, ToggleTracker};
