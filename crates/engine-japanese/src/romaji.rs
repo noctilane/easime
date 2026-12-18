@@ -30,6 +30,11 @@ impl Romaji {
         self.kana.is_empty() && self.pending.is_empty()
     }
 
+    /// Whether the buffered romaji ends in a lone waiting `'n'`.
+    pub fn pending_is_n(&self) -> bool {
+        self.pending == "n"
+    }
+
     /// Feed one character (letters are case-insensitive).
     pub fn push(&mut self, c: char) {
         let c = c.to_ascii_lowercase();

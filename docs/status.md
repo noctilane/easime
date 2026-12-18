@@ -1,6 +1,6 @@
 # easime 진행 상황
 
-기준: 2026-11-10, `main` 381e664 (CI 전체 초록). 코드가 바뀌면 이 문서를 같이 고친다.
+기준: 2026-12-18. 코드가 바뀌면 이 문서를 같이 고친다.
 이 문서는 한눈에 보는 현황판이다. 세부 구현과 검증 범위는 아래 구현 현황에 있다.
 
 - 구현 현황: [공통 코어·엔진](implementation/core.md), [Linux KDE](implementation/linux-kde.md), [Windows](implementation/windows.md)

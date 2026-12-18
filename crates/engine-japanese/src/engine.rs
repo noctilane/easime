@@ -242,6 +242,11 @@ impl JapaneseEngine {
             }
         }
     }
+    fn accepts_reading_char(&self, c: char) -> bool {
+        c.is_ascii_alphabetic()
+            || PUNCTUATION.contains(c)
+            || (c == '\'' && self.conversion.is_none() && self.romaji.pending_is_n())
+    }
 }
 
 impl InputEngine for JapaneseEngine {
@@ -262,7 +267,7 @@ impl InputEngine for JapaneseEngine {
                 self.start_conversion();
                 self.output(String::new(), true)
             }
-            Key::Char(c) if c.is_ascii_alphabetic() || PUNCTUATION.contains(c) => {
+            Key::Char(c) if self.accepts_reading_char(c) => {
                 self.romaji.push(c);
                 self.output(String::new(), true)
             }
@@ -299,10 +304,13 @@ impl InputEngine for JapaneseEngine {
         if event.modifiers.any() {
             return false;
         }
-        let reading =
-            matches!(event.key, Key::Char(c) if c.is_ascii_alphabetic() || PUNCTUATION.contains(c));
+        let reading = matches!(event.key, Key::Char(c) if self.accepts_reading_char(c));
         if self.conversion.is_some() {
-            return reading
+            let converting_reading = matches!(
+                event.key,
+                Key::Char(c) if c.is_ascii_alphabetic() || PUNCTUATION.contains(c)
+            );
+            return converting_reading
                 || matches!(
                     event.key,
                     Key::Space
@@ -804,6 +812,8 @@ mod tests {
                 vec![],
                 keys("n"),
                 keys("ni"),
+                keys("kan"),
+                keys("kan'"),
                 keys("nihon"),
                 keys("nihongo"),
                 converting,
@@ -818,6 +828,7 @@ mod tests {
         let e = JapaneseEngine::new();
         assert!(e.wants_key(KeyEvent::ch('n')));
         assert!(e.wants_key(KeyEvent::ch(',')));
+        assert!(!e.wants_key(KeyEvent::ch('\'')));
         assert!(!e.wants_key(KeyEvent::ch('1')));
         assert!(!e.wants_key(KeyEvent::new(Key::Space)));
         assert!(!e.wants_key(KeyEvent::new(Key::Enter)));
@@ -825,6 +836,54 @@ mod tests {
         composing.process_key(KeyEvent::ch('n'));
         assert!(composing.wants_key(KeyEvent::new(Key::Space)));
         assert!(composing.wants_key(KeyEvent::new(Key::Enter)));
+    }
+
+    #[test]
+    fn apostrophe_disambiguates_pending_n_only() {
+        let mut e = JapaneseEngine::new();
+        assert_eq!(type_keys(&mut e, "kan'i"), ("".into(), "かんい".into()));
+        assert_eq!(e.flush(), "かんい");
+
+        assert_eq!(type_keys(&mut e, "ken'ya"), ("".into(), "けんや".into()));
+        assert_eq!(e.flush(), "けんや");
+
+        assert_eq!(type_keys(&mut e, "on'na"), ("".into(), "おんな".into()));
+        assert_eq!(e.flush(), "おんな");
+
+        assert_eq!(
+            type_keys(&mut e, "kon'nichiha"),
+            ("".into(), "こんにちは".into())
+        );
+        assert_eq!(e.flush(), "こんにちは");
+
+        // Lone apostrophe is passed straight to the app.
+        let out = e.process_key(KeyEvent::ch('\''));
+        assert!(!out.handled);
+        assert_eq!(out.commit, "");
+        assert!(out.preedit.is_empty());
+
+        // Apostrophe when not waiting on 'n' finishes the syllable and passes through.
+        type_keys(&mut e, "ka");
+        let out = e.process_key(KeyEvent::ch('\''));
+        assert_eq!(out.commit, "か");
+        assert!(!out.handled);
+        assert!(out.preedit.is_empty());
+
+        // A second apostrophe after n' passes through after flushing ん.
+        type_keys(&mut e, "kan'");
+        let out = e.process_key(KeyEvent::ch('\''));
+        assert_eq!(out.commit, "かん");
+        assert!(!out.handled);
+        assert!(out.preedit.is_empty());
+
+        // Apostrophe while converting commits the selected candidate and passes through.
+        let mut e = engine_with_dictionary();
+        type_keys(&mut e, "nihon");
+        key(&mut e, Key::Space);
+        let out = e.process_key(KeyEvent::ch('\''));
+        assert_eq!(out.commit, "日本");
+        assert!(!out.handled);
+        assert!(out.preedit.is_empty());
     }
 
     #[test]

@@ -87,6 +87,12 @@ impl LanguageSwitcher {
         self.mode
     }
 
+    /// Change what the plain switch key does without changing the current or
+    /// remembered language.
+    pub fn set_mode(&mut self, mode: SwitchMode) {
+        self.mode = mode;
+    }
+
     /// The language the plain key would go to from English: the last one that
     /// was active, or `None` when only English is on.
     pub fn last(&self) -> Option<Language> {
@@ -299,5 +305,17 @@ mod tests {
     fn toggling_the_last_language_is_the_default() {
         assert!(SwitchMode::default().is_default());
         assert!(!SwitchMode::Cycle.is_default());
+    }
+
+    #[test]
+    fn changing_switch_mode_keeps_current_and_last_language() {
+        let mut s = LanguageSwitcher::new(&[Korean, Japanese]);
+        assert_eq!(s.advance(), Japanese);
+        assert_eq!(s.toggle(), English);
+        s.set_mode(SwitchMode::Cycle);
+        assert_eq!(s.mode(), SwitchMode::Cycle);
+        assert_eq!(s.current(), English);
+        assert_eq!(s.last(), Some(Japanese));
+        assert_eq!(s.toggle(), Korean);
     }
 }

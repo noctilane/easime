@@ -24,6 +24,10 @@ pub struct Session {
     /// The languages that match the system language, read once: it cannot
     /// change while the process runs.
     system: Vec<Language>,
+    /// The engine-relevant choices currently active, so reloading appearance or
+    /// shortcut settings keeps text in progress untouched.
+    applied_languages: Vec<Language>,
+    applied_backspace: BackspaceUnit,
     log: LogFn,
 }
 
@@ -42,33 +46,46 @@ impl Session {
         log: LogFn,
         system: &[Language],
     ) -> Self {
-        let (engines, switcher) = build_engines(config, &mut dictionary, &*log, system);
+        let applied_languages = config.languages.resolved(system);
+        let applied_backspace = config.korean.backspace;
+        let (engines, switcher) = build_engines(config, &mut dictionary, &*log, &applied_languages);
         Self {
             engines,
             switcher,
             dictionary,
             system: system.to_vec(),
+            applied_languages,
+            applied_backspace,
             log,
         }
     }
 
-    /// Switch to new settings while running. Text in progress is committed
-    /// first (the returned text, to be inserted), and the current language is
-    /// kept if it is still enabled.
+    /// Switch to new settings while running. If only non-engine settings
+    /// (such as appearance or shortcuts) or the switch mode changed, returns
+    /// `None` without disturbing any composition in progress. Otherwise the
+    /// text in progress is finished first (returned as `Some(...)`) and the
+    /// current language is kept if it is still enabled.
     #[must_use = "the text in progress has to be committed"]
-    pub fn apply_config(&mut self, config: &Config) -> String {
+    pub fn apply_config(&mut self, config: &Config) -> Option<String> {
+        let resolved = config.languages.resolved(&self.system);
+        if resolved == self.applied_languages && config.korean.backspace == self.applied_backspace {
+            self.switcher.set_mode(config.languages.switch);
+            return None;
+        }
         let leftover = self.flush();
         let previous = self.switcher.current();
         let last = self.switcher.last();
         let (engines, mut switcher) =
-            build_engines(config, &mut self.dictionary, &*self.log, &self.system);
+            build_engines(config, &mut self.dictionary, &*self.log, &resolved);
         if let Some(last) = last {
             switcher.remember(last);
         }
         switcher.select(previous);
         self.engines = engines;
         self.switcher = switcher;
-        leftover
+        self.applied_languages = resolved;
+        self.applied_backspace = config.korean.backspace;
+        Some(leftover)
     }
 
     /// The active language.
@@ -175,14 +192,13 @@ fn build_engines(
     config: &Config,
     dictionary: &mut JapaneseDictionary,
     log: &dyn Fn(&str),
-    system: &[Language],
+    enabled: &[Language],
 ) -> (HashMap<Language, Box<dyn InputEngine>>, LanguageSwitcher) {
     let backspace = match config.korean.backspace {
         BackspaceUnit::Jamo => BackspaceMode::Jamo,
         BackspaceUnit::Syllable => BackspaceMode::Syllable,
     };
     let mut engines: HashMap<Language, Box<dyn InputEngine>> = HashMap::new();
-    let enabled = config.languages.resolved(system);
     if config.languages.follows_system() {
         log(&format!(
             "languages not chosen in the settings; following the system language: {enabled:?}"
@@ -190,7 +206,7 @@ fn build_engines(
     } else {
         log(&format!("languages chosen in the settings: {enabled:?}"));
     }
-    for &language in &enabled {
+    for &language in enabled {
         match language {
             Language::Korean => {
                 engines.insert(
@@ -206,7 +222,10 @@ fn build_engines(
                     ))),
                 );
             }
-            Language::English | Language::ChineseSimplified | Language::ChineseTraditional => {
+            // English is always present first in LanguageSwitcher::new; ignore
+            // explicit entries silently instead of reporting it unavailable.
+            Language::English => {}
+            Language::ChineseSimplified | Language::ChineseTraditional => {
                 log(&format!(
                     "language {language:?} is not available yet, ignoring"
                 ));
@@ -400,7 +419,7 @@ mod tests {
         press(&mut session, "gk");
         let leftover =
             session.apply_config(&config(Some(vec![Language::Japanese, Language::Korean])));
-        assert_eq!(leftover, "하");
+        assert_eq!(leftover.as_deref(), Some("하"));
         assert_eq!(session.language(), Language::Korean, "still Korean");
         assert_eq!(
             session.cycle(),
@@ -412,8 +431,69 @@ mod tests {
     fn new_settings_fall_back_when_the_language_is_gone() {
         let (mut session, _) = start(&config(Some(vec![Language::Korean])), &[]);
         let leftover = session.apply_config(&config(Some(vec![Language::Japanese])));
-        assert_eq!(leftover, "");
+        assert_eq!(leftover.as_deref(), Some(""));
         assert_eq!(session.language(), Language::Japanese);
+    }
+
+    #[test]
+    fn appearance_or_shortcut_reload_keeps_korean_composition() {
+        let base = config(Some(vec![Language::Korean, Language::Japanese]));
+        let (mut session, _) = start(&base, &[]);
+        press(&mut session, "gk"); // 하
+
+        let mut updated = base;
+        updated.appearance.indicator_ms = 250;
+        updated.appearance.indicator_box = false;
+        updated.shortcuts.toggle_key = easime_config::ToggleKey::RightAlt;
+        updated.languages.switch = ime_core::SwitchMode::Cycle;
+        assert_eq!(session.apply_config(&updated), None);
+
+        let output = press(&mut session, "s").unwrap();
+        assert_eq!(output.preedit.text, "한");
+        assert_eq!(session.flush(), "한");
+    }
+
+    #[test]
+    fn appearance_or_shortcut_reload_keeps_japanese_reading_and_conversion() {
+        let base = config(Some(vec![Language::Japanese]));
+        let (mut session, _) = start(&base, &[]);
+        press(&mut session, "nihon");
+        let _ = session.process_key(KeyEvent::new(Key::Space));
+
+        let mut updated = base;
+        updated.appearance.indicator_ms = 300;
+        updated.shortcuts.toggle_key = easime_config::ToggleKey::Hangul;
+        assert_eq!(session.apply_config(&updated), None);
+
+        let out = session.process_key(KeyEvent::new(Key::Enter)).unwrap();
+        assert_eq!(out.commit, "日本");
+    }
+
+    #[test]
+    fn engine_change_commits_active_japanese_conversion() {
+        let base = config(Some(vec![Language::Japanese]));
+        let (mut session, _) = start(&base, &[]);
+        press(&mut session, "nihon");
+        let _ = session.process_key(KeyEvent::new(Key::Space));
+
+        let leftover =
+            session.apply_config(&config(Some(vec![Language::Japanese, Language::Korean])));
+        assert_eq!(leftover.as_deref(), Some("日本"));
+    }
+
+    #[test]
+    fn explicit_english_in_enabled_does_not_log_unavailable() {
+        let chosen = config(Some(vec![Language::English, Language::Korean]));
+        let (session, log) = start(&chosen, &[]);
+        assert_eq!(session.cycle(), [Language::English, Language::Korean]);
+        assert!(
+            !log.lock()
+                .unwrap()
+                .iter()
+                .any(|m| m.contains("English") && m.contains("not available")),
+            "{:?}",
+            *log.lock().unwrap()
+        );
     }
 
     #[test]
@@ -444,7 +524,7 @@ mod tests {
         syllable.korean.backspace = easime_config::BackspaceUnit::Syllable;
         let (mut session, _) = start(&config(Some(vec![Language::Korean])), &[]);
         press(&mut session, "gks");
-        let _ = session.apply_config(&syllable);
+        assert_eq!(session.apply_config(&syllable).as_deref(), Some("한"));
         press(&mut session, "gks");
         let output = session.process_key(KeyEvent::new(Key::Backspace)).unwrap();
         assert_eq!(output.preedit.text, "", "a syllable at a time now");

@@ -201,19 +201,20 @@ impl App {
     }
 
     /// Switch to new settings while running. Text in progress is committed
-    /// first, and the current language is kept if it is still enabled.
+    /// first only when engines rebuild, and the current language is kept if it
+    /// is still enabled.
     fn apply_config(&mut self, config: &Config) {
         log!("applying new settings");
-        self.stop_repeat();
-        let leftover = self.session.apply_config(config);
         self.toggle.set_setting(config.shortcuts.toggle_key);
         self.set_indicator(IndicatorSettings::from_config(config));
+        if let Some(leftover) = self.session.apply_config(config) {
+            self.stop_repeat();
+            self.apply(EngineOutput {
+                commit: leftover,
+                ..EngineOutput::default()
+            });
+        }
         notify_language(&self.session);
-
-        self.apply(EngineOutput {
-            commit: leftover,
-            ..EngineOutput::default()
-        });
     }
 
     /// Take new indicator settings: turning it off hides a visible box.

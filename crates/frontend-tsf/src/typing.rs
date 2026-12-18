@@ -368,11 +368,12 @@ impl Typist {
     }
 
     /// New settings while running: what is being composed is finished first
-    /// (the edit to make in the document, if any).
+    /// (the edit to make in the document, if any) only when engine-relevant
+    /// settings changed.
     pub fn apply_config(&mut self, config: &easime_config::Config) -> Option<Edit> {
-        let leftover = self.session.apply_config(config);
         self.toggle_key = config.shortcuts.toggle_key;
         self.toggle.set_setting(self.toggle_key);
+        let leftover = self.session.apply_config(config)?;
         self.finished(leftover)
     }
 }
@@ -1100,16 +1101,30 @@ mod tests {
     }
 
     #[test]
-    fn new_settings_finish_the_composition() {
+    fn new_settings_with_same_engines_keep_the_composition() {
         let mut field = Field::new(korean());
         field.type_letters("gk");
-        let edit = field.typist.apply_config(&config(Language::Korean));
+        let mut updated = config(Language::Korean);
+        updated.shortcuts.toggle_key = ToggleKey::RightAlt;
+        updated.languages.switch = ime_core::SwitchMode::Cycle;
+        updated.appearance.indicator_ms = 250;
+        let edit = field.typist.apply_config(&updated);
+        assert_eq!(edit, None);
+        field.type_letters("s");
+        assert_eq!(field.text, "한");
+    }
+
+    #[test]
+    fn new_settings_that_change_engines_finish_the_composition() {
+        let mut field = Field::new(korean());
+        field.type_letters("gk");
+        let edit = field.typist.apply_config(&config(Language::Japanese));
         assert!(edit.is_some());
         field.apply(&edit);
         assert_eq!(field.text, "하");
         assert_eq!(field.composing, 0);
         field.type_letters("gk");
-        assert_eq!(field.text, "하하");
+        assert_eq!(field.text, "하gk");
     }
 
     #[test]

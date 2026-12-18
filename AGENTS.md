@@ -2,7 +2,7 @@
 
 Easy Eastern Asian IME: a Korean (then Japanese, Chinese) input method written from scratch in Rust, without ibus/fcitx.
 Platforms: Linux (KDE Plasma 6 Wayland first, then GNOME), then Windows, then macOS. License: MIT OR Apache-2.0.
-Status: early; a user confirmed basic Korean/English input on Fedora KDE. The Windows text service, installer and settings app are tested in CI; on a real PC the typing, Hanja and Japanese conversion tests (W1-W14 in `docs/testing/windows.md`) were run with no problems reported, while the settings app, `setup.exe` without the runtime and uninstalling are untried. Broader testing is pending (see `docs/status.md`).
+Status: early; a user confirmed basic Korean/English input on Fedora KDE. The Windows text service, installer and settings app are tested in CI; on a real PC the typing, Hanja, Japanese conversion and settings-app tests (W1-W14, W16 in `docs/testing/windows.md`) were run with no problems reported, while `setup.exe` without the runtime and uninstalling are untried. Broader testing is pending (see `docs/status.md`).
 
 ## Required reading for every agent and role
 - At the start of every task, read [DESIGN.md](DESIGN.md) in full and [CLAUDE.md](CLAUDE.md). This applies to implementers, reviewers, and delegated agents, regardless of tool name.

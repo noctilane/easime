@@ -870,3 +870,28 @@ fn an_unreadable_settings_file_is_ignored() {
     assert_eq!(last_preedit(&fake.settle()), Some("하"));
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+#[test]
+fn saving_appearance_or_shortcut_settings_keeps_composition_in_progress() {
+    let path = settings_file("keep-composition");
+    let config = korean_only();
+    config.save_to(&path).unwrap();
+    let mut fake = Fake::start_watching(config.clone(), Some(path.clone()));
+    fake.activate();
+
+    fake.tap_all(&[KEY_G, KEY_K]); // 하
+    fake.barrier();
+    fake.take_requests();
+
+    let mut updated = config;
+    updated.appearance.indicator_ms = 250;
+    updated.shortcuts.toggle_key = easime_config::ToggleKey::RightAlt;
+    updated.save_to(&path).unwrap();
+    fake.barrier();
+    let requests = fake.take_requests();
+    assert_eq!(commits(&requests), Vec::<&str>::new(), "{requests:#?}");
+
+    fake.tap_all(&[KEY_S]);
+    assert_eq!(last_preedit(&fake.settle()), Some("한"));
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
