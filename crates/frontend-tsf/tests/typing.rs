@@ -10,7 +10,7 @@
 
 #![cfg(windows)]
 
-use frontend_tsf::{profiles, registration};
+use frontend_tsf::{mode, profiles, registration, service::document_kind};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::process::Command;
@@ -35,20 +35,21 @@ use windows::Win32::UI::TextServices::{
     CLSID_TF_CategoryMgr, CLSID_TF_DisplayAttributeMgr, CLSID_TF_InputProcessorProfiles,
     CLSID_TF_ThreadMgr, GUID_COMPARTMENT_EMPTYCONTEXT, GUID_COMPARTMENT_KEYBOARD_DISABLED,
     GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE,
-    GUID_LBI_INPUTMODE, GUID_PROP_ATTRIBUTE, GUID_TFCAT_TIP_KEYBOARD, IEnumITfCompositionView,
-    ITextStoreACP, ITextStoreACP_Impl, ITextStoreACPSink, ITfCandidateListUIElement,
-    ITfCategoryMgr, ITfCompartmentMgr, ITfCompositionView, ITfContext, ITfContextComposition,
-    ITfContextOwnerCompositionServices, ITfDisplayAttributeMgr, ITfDocumentMgr, ITfEditSession,
-    ITfEditSession_Impl, ITfFnConfigure, ITfFunction, ITfInputProcessorProfileMgr, ITfKeystrokeMgr,
-    ITfLangBarItemButton, ITfLangBarItemMgr, ITfMenu, ITfMenu_Impl, ITfRange, ITfSource,
-    ITfThreadMgr, ITfUIElementMgr, ITfUIElementSink, ITfUIElementSink_Impl, TEXT_STORE_LOCK_FLAGS,
-    TF_ATTR_TARGET_CONVERTED, TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_DISPLAYATTRIBUTE, TF_ES_READ,
-    TF_ES_SYNC, TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
-    TF_IPPMF_ENABLEPROFILE, TF_IPPMF_FORPROCESS, TF_LANGBARITEMINFO, TF_LBI_CLK_LEFT,
-    TF_LBI_CLK_RIGHT, TF_LBI_STYLE_SHOWNINTRAY, TF_LBMENUF_RADIOCHECKED, TF_LBMENUF_SEPARATOR,
-    TF_LS_DOT, TF_PROFILETYPE_INPUTPROCESSOR, TF_SS_TRANSITORY, TS_AE_END, TS_ATTRVAL,
-    TS_E_SYNCHRONOUS, TS_LF_SYNC, TS_RT_PLAIN, TS_RUNINFO, TS_S_ASYNC, TS_SELECTION_ACP,
-    TS_SELECTIONSTYLE, TS_SS_NOHIDDENTEXT, TS_SS_TRANSITORY, TS_STATUS, TS_TEXTCHANGE,
+    GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT, GUID_LBI_INPUTMODE, GUID_PROP_ATTRIBUTE,
+    GUID_TFCAT_TIP_KEYBOARD, IEnumITfCompositionView, ITextStoreACP, ITextStoreACP_Impl,
+    ITextStoreACPSink, ITfCandidateListUIElement, ITfCategoryMgr, ITfCompartmentMgr,
+    ITfCompositionView, ITfContext, ITfContextComposition, ITfContextOwnerCompositionServices,
+    ITfDisplayAttributeMgr, ITfDocumentMgr, ITfEditSession, ITfEditSession_Impl, ITfFnConfigure,
+    ITfFunction, ITfInputProcessorProfileMgr, ITfKeystrokeMgr, ITfLangBarItemButton,
+    ITfLangBarItemMgr, ITfMenu, ITfMenu_Impl, ITfRange, ITfSource, ITfThreadMgr, ITfUIElementMgr,
+    ITfUIElementSink, ITfUIElementSink_Impl, TEXT_STORE_LOCK_FLAGS, TF_ATTR_TARGET_CONVERTED,
+    TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_DISPLAYATTRIBUTE, TF_ES_READ, TF_ES_SYNC,
+    TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_ENABLEPROFILE,
+    TF_IPPMF_FORPROCESS, TF_LANGBARITEMINFO, TF_LBI_CLK_LEFT, TF_LBI_CLK_RIGHT,
+    TF_LBI_STYLE_SHOWNINTRAY, TF_LBMENUF_RADIOCHECKED, TF_LBMENUF_SEPARATOR, TF_LS_DOT,
+    TF_PROFILETYPE_INPUTPROCESSOR, TF_SS_TRANSITORY, TS_AE_END, TS_ATTRVAL, TS_E_SYNCHRONOUS,
+    TS_LF_SYNC, TS_RT_PLAIN, TS_RUNINFO, TS_S_ASYNC, TS_SELECTION_ACP, TS_SELECTIONSTYLE,
+    TS_SS_NOHIDDENTEXT, TS_SS_TRANSITORY, TS_STATUS, TS_TEXTCHANGE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyIcon, DestroyWindow, DispatchMessageW, FindWindowW, GetWindowRect,
@@ -618,7 +619,6 @@ struct Application {
     keystrokes: ITfKeystrokeMgr,
     field: Rc<RefCell<Field>>,
     static_flags: Rc<Cell<u32>>,
-    document: ITfDocumentMgr,
     thread_manager: ITfThreadMgr,
     elements: Rc<Elements>,
     /// Set to make the application end every composition right after each key
@@ -1146,7 +1146,6 @@ fn type_through_tsf() {
         keystrokes,
         field: field.clone(),
         static_flags,
-        document: document.clone(),
         thread_manager: thread_manager.clone(),
         elements,
         ends: RefCell::new(None),
@@ -1472,16 +1471,17 @@ fn scenario(app: &Application, context: &ITfContext, client: u32) {
 /// Real Windows apps using TSF (Chrome, Edge, Electron/VS Code, Windows
 /// Terminal) also set `TF_SS_TRANSITORY` on their text store, whereas only
 /// legacy IMM32 bridges (CUAS, e.g. Excel) also set the CUAS emulated
-/// compartment on the `ITfDocumentMgr`. Under a Korean keyboard, TSF-native
-/// `TF_SS_TRANSITORY` apps must compose Japanese inline, while real CUAS
-/// documents use the outside reading window and commit via `ShiftStart` +
-/// `EndComposition`.
+/// compartment on the `ITfDocumentMgr`, and Edit/RichEdit controls point
+/// `GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT` to a full parent document.
+/// Under a Korean keyboard, TSF-native `TF_SS_TRANSITORY` apps must compose
+/// Japanese inline, while `document_kind` classifies real TSF compartments.
 fn transitory_tsf_app_and_cuas_distinction(app: &Application, context: &ITfContext, client: u32) {
     const GUID_CUAS_EMULATED: GUID = GUID::from_u128(0xa94c5fd2_c471_4031_9546_709c17300cb9);
     let pretend = |name: &str, value: &str| {
         // SAFETY: nothing else reads the environment at the same time.
         unsafe { std::env::set_var(name, value) }
     };
+    assert_eq!(document_kind(context), Some(mode::Document::Native));
     pretend("EASIME_DEBUG_KEYBOARD", "0412");
     pretend("EASIME_DEBUG_TRANSITORY", "0");
 
@@ -1493,6 +1493,10 @@ fn transitory_tsf_app_and_cuas_distinction(app: &Application, context: &ITfConte
         status.dwStaticFlags & TF_SS_TRANSITORY,
         0,
         "TSF forwards TS_SS_TRANSITORY"
+    );
+    assert_eq!(
+        document_kind(context),
+        Some(mode::Document::TransitoryNative)
     );
 
     assert!(app.press(VK_HANGUL, 0x72, None), "English to Korean");
@@ -1517,39 +1521,73 @@ fn transitory_tsf_app_and_cuas_distinction(app: &Application, context: &ITfConte
     assert_eq!(compositions(context), 0);
     assert!(candidate_box().is_none());
 
-    // Part B: Real CUAS emulated document compartment on ITfDocumentMgr.
-    app.static_flags.set(TS_SS_TRANSITORY);
-    let doc_compartments: ITfCompartmentMgr = app.document.cast().unwrap();
-    // SAFETY: the compartment manager is alive; GUID and VARIANT live for the call.
-    let cuas = unsafe { doc_compartments.GetCompartment(&GUID_CUAS_EMULATED) }.unwrap();
-    unsafe { cuas.SetValue(client, &VARIANT::from(1i32)) }.expect("setting CUAS flag");
-
-    let before = app.text();
-    app.letters("nihon");
-    assert_eq!(
-        app.text(),
-        before,
-        "CUAS bridge keeps the reading out of the document"
-    );
-    assert_eq!(compositions(context), 0);
-    assert!(candidate_box().is_some());
-    assert!(app.press(VK_SPACE, 0x39, Some(" ")));
-    assert!(candidate_box().is_some());
-    assert!(app.press(VK_RETURN, 0x1C, Some("\n")));
-    assert_eq!(
-        app.text(),
-        format!("{before}日本"),
-        "committed text lands in a CUAS document"
-    );
-    assert_eq!(compositions(context), 0);
-    assert!(candidate_box().is_none());
-
-    // Restore clean state and return cycle to English.
-    // SAFETY: as above.
-    unsafe { cuas.SetValue(client, &VARIANT::from(0i32)) }.expect("clearing CUAS flag");
     app.static_flags.set(0);
     pretend("EASIME_DEBUG_KEYBOARD", "0409");
     assert!(app.press(VK_HANGUL, 0x72, None), "Japanese to English");
+
+    // Part B: Real `ITfDocumentMgr` compartment classification on throwaway
+    // documents. Setting `msctf.dll`'s internal `GUID_COMPARTMENT_CTFIME_DIMFLAGS`
+    // (`GUID_CUAS_EMULATED`) on the focused document causes `ITfKeystrokeMgr::TestKeyDown`
+    // to skip direct TSF key routing; end-to-end outside reading typing and
+    // `ShiftStart` commits are verified in `a_reading_kept_out_of_the_document`.
+    let make_doc = |flags: u32| -> (ITfDocumentMgr, ITfContext) {
+        let store: ITextStoreACP = TextStore {
+            field: Rc::new(RefCell::new(Field::default())),
+            static_flags: Rc::new(Cell::new(flags)),
+            sink: RefCell::new(None),
+            locked: Cell::new(false),
+        }
+        .into();
+        // SAFETY: the thread manager is alive; out pointers live for the call.
+        let doc = unsafe { app.thread_manager.CreateDocumentMgr() }.expect("document manager");
+        let mut ctx = None;
+        let mut cookie = 0;
+        let store_unknown: IUnknown = store.cast().unwrap();
+        // SAFETY: as above.
+        unsafe { doc.CreateContext(client, 0, &store_unknown, &mut ctx, &mut cookie) }
+            .expect("context over probe text store");
+        let ctx = ctx.expect("probe context");
+        // SAFETY: the document manager and context are alive for the call.
+        unsafe { doc.Push(&ctx) }.expect("pushing probe context");
+        (doc, ctx)
+    };
+
+    let (probe_doc, probe_ctx) = make_doc(TS_SS_TRANSITORY);
+    assert_eq!(
+        document_kind(&probe_ctx),
+        Some(mode::Document::TransitoryNative)
+    );
+
+    let doc_compartments: ITfCompartmentMgr = probe_doc.cast().unwrap();
+    // SAFETY: the compartment manager is alive; GUID and VARIANT live for the call.
+    let cuas = unsafe { doc_compartments.GetCompartment(&GUID_CUAS_EMULATED) }.unwrap();
+    // SAFETY: as above.
+    unsafe { cuas.SetValue(client, &VARIANT::from(1i32)) }.expect("setting CUAS flag");
+    assert_eq!(
+        document_kind(&probe_ctx),
+        Some(mode::Document::LegacyBridge)
+    );
+
+    let (parent_doc, _parent_ctx) = make_doc(0);
+    // SAFETY: as above.
+    let parent_comp =
+        unsafe { doc_compartments.GetCompartment(&GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT) }
+            .unwrap();
+    let parent_unknown: IUnknown = parent_doc.cast().unwrap();
+    // SAFETY: as above.
+    unsafe { parent_comp.SetValue(client, &VARIANT::from(parent_unknown)) }
+        .expect("setting transitory extension parent");
+    assert_eq!(
+        document_kind(&probe_ctx),
+        Some(mode::Document::TransitoryExtension),
+        "a full parent takes precedence over CUAS"
+    );
+
+    // SAFETY: probe documents are alive for cleanup.
+    let _ = unsafe { probe_doc.Pop(0) };
+    // SAFETY: as above.
+    let _ = unsafe { parent_doc.Pop(0) };
+    assert_eq!(document_kind(context), Some(mode::Document::Native));
 }
 
 /// A program on the old input method interface, easime chosen under the Korean

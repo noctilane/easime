@@ -257,7 +257,7 @@ fn worth_logging(count: u32) -> bool {
 /// What kind of document `context` belongs to, separating full TSF
 /// contexts (including Chromium/Terminal `TF_SS_TRANSITORY` stores and
 /// Edit/RichEdit transitory extensions) from legacy IMM32 CUAS bridges.
-fn document_kind(context: &ITfContext) -> Option<mode::Document> {
+pub fn document_kind(context: &ITfContext) -> Option<mode::Document> {
     // SAFETY: the context is alive for the call.
     let status = unsafe { context.GetStatus() }.ok()?;
     let transitory = status.dwStaticFlags & TF_SS_TRANSITORY != 0;
