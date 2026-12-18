@@ -42,7 +42,7 @@
 use crate::candidate;
 use crate::diag;
 use crate::display;
-use crate::element::Candidates;
+use crate::element::{CandidateAction, Candidates};
 use crate::indicator::{self, Indicator};
 use crate::install;
 use crate::keys::{self, KeyInfo, KeyboardState};
@@ -676,6 +676,10 @@ impl TextService_Impl {
         });
         *self.self_sink.borrow_mut() = Some(self.to_interface());
         self.add_langbar(thread_manager);
+        let service = self.to_object();
+        self.candidates.set_handler(Some(Rc::new(move |action| {
+            service.get().candidate_request(action);
+        })));
         self.release_kana_lock();
         self.publish_mode("start");
         Ok(())
@@ -1061,6 +1065,42 @@ impl TextService {
                     }
                     self.update_langbar();
                 }
+            }
+        });
+    }
+
+    /// What the user clicked in the candidate window, or what an application
+    /// drawing candidates asked through `ITfCandidateListUIElementBehavior`.
+    fn candidate_request(&self, action: CandidateAction) {
+        guarded("candidates", (), || {
+            let outcome = {
+                let mut typist = self.typist.borrow_mut();
+                let Some(typist) = typist.as_mut() else {
+                    return;
+                };
+                match action {
+                    CandidateAction::Select(index) => typist.select_candidate(index),
+                    CandidateAction::Choose(index) => typist.choose_candidate(index),
+                    CandidateAction::Finalize => typist.finalize_candidates(),
+                    CandidateAction::Abort => typist.abort_candidates(),
+                }
+            };
+            if !outcome.eaten {
+                return;
+            }
+            let context = self
+                .composing
+                .borrow()
+                .as_ref()
+                .map(|composing| composing.context.clone())
+                .or_else(|| self.outside.borrow().as_ref().cloned())
+                .or_else(|| self.focused_context());
+            match context {
+                Some(context) => {
+                    self.perform(&context, &outcome);
+                    self.show_candidates(&context);
+                }
+                None => self.candidates.end(self.elements().as_ref()),
             }
         });
     }

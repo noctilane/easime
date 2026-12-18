@@ -30,7 +30,7 @@
 use crate::keys::{self, KeyInfo, KeyboardState};
 use crate::marks::{Mark, marks};
 use easime_config::ToggleKey;
-use ime_core::{CandidateList, Key, Language};
+use ime_core::{CandidateList, EngineOutput, Key, Language};
 use ime_session::{Decision, KeyRole, Session, ToggleTracker};
 use std::collections::HashSet;
 use std::ops::Range;
@@ -259,13 +259,17 @@ impl Typist {
             // English: the application gets the key untouched.
             return Outcome::passed();
         };
-        let handled = output.handled;
         if output.candidates.is_some() && !self.candidate_window {
             // Never allow a selection that the user could not see.
             if let Some(taken_back) = self.session.cancel_conversion() {
                 output = taken_back;
             }
         }
+        self.apply_output(output)
+    }
+
+    fn apply_output(&mut self, output: EngineOutput) -> Outcome {
+        let handled = output.handled;
         self.candidates = output.candidates.clone();
         let was_showing = !self.shown.is_empty();
         self.shown = output.preedit.text.clone();
@@ -280,6 +284,39 @@ impl Typist {
             edit: (was_showing || !edit.is_empty()).then_some(edit),
             switched_to: None,
         }
+    }
+
+    /// Move candidate selection to zero-based `index` without committing
+    /// (such as `ITfCandidateListUIElementBehavior::SetSelection`).
+    pub fn select_candidate(&mut self, index: usize) -> Outcome {
+        self.session
+            .move_candidate_to(index)
+            .map_or_else(Outcome::passed, |output| self.apply_output(output))
+    }
+
+    /// Commit the candidate at zero-based `index` (mouse click in the
+    /// candidate window).
+    pub fn choose_candidate(&mut self, index: usize) -> Outcome {
+        self.session
+            .choose_candidate(index)
+            .map_or_else(Outcome::passed, |output| self.apply_output(output))
+    }
+
+    /// Commit the currently selected candidate (`Finalize`).
+    pub fn finalize_candidates(&mut self) -> Outcome {
+        self.session
+            .commit_candidate()
+            .map_or_else(Outcome::passed, |output| self.apply_output(output))
+    }
+
+    /// Cancel the open conversion back to its reading (`Abort`).
+    pub fn abort_candidates(&mut self) -> Outcome {
+        if self.candidates.is_none() {
+            return Outcome::passed();
+        }
+        self.session
+            .cancel_conversion()
+            .map_or_else(Outcome::passed, |output| self.apply_output(output))
     }
 
     /// `OnTestKeyUp`: would the release be taken? Changes nothing.
@@ -386,6 +423,7 @@ mod tests {
     use crate::profiles::effective_config;
     use easime_config::{Config, Languages};
     use ime_session::JapaneseDictionary;
+    use std::sync::Arc;
 
     const NO_KEYS: KeyboardState = [0; 256];
 
@@ -1191,5 +1229,115 @@ mod tests {
             plan(true, &edit("한", "글")),
             [text("한"), Step::End, text("글")]
         );
+    }
+
+    fn japanese() -> Typist {
+        let mut dict_text = String::new();
+        for i in 1..=12 {
+            dict_text.push_str(&format!("こうしょう\t候補{i}\n"));
+        }
+        let words: Arc<dyn engine_japanese::Dictionary> =
+            Arc::new(engine_japanese::dictionary::MemoryDictionary::parse(&dict_text).0);
+        let session = Session::new(
+            &config(Language::Japanese),
+            JapaneseDictionary::fixed(words),
+            Box::new(|_| {}),
+        );
+        let mut typist = Typist::new(session, ToggleKey::Both);
+        typist.set_candidate_window(true);
+        typist
+    }
+
+    #[test]
+    fn typist_candidate_helpers_handle_korean_hanja() {
+        let mut field = Field::new(korean());
+        field.typist.set_candidate_window(true);
+        // Idle / plain composition: candidate helpers do nothing.
+        assert_eq!(field.typist.select_candidate(0), Outcome::passed());
+        assert_eq!(field.typist.choose_candidate(0), Outcome::passed());
+        assert_eq!(field.typist.finalize_candidates(), Outcome::passed());
+        assert_eq!(field.typist.abort_candidates(), Outcome::passed());
+
+        field.type_letters("gks");
+        assert_eq!(field.typist.abort_candidates(), Outcome::passed());
+        assert!(field.press(named(VK_HANJA, 0x71), &NO_KEYS, None));
+        let list = field.typist.candidates().unwrap().clone();
+        assert!(list.items.len() > CandidateList::PAGE_SIZE);
+
+        // Out-of-bounds does nothing.
+        assert_eq!(
+            field.typist.select_candidate(list.items.len()),
+            Outcome::passed()
+        );
+        assert_eq!(
+            field.typist.choose_candidate(list.items.len()),
+            Outcome::passed()
+        );
+
+        // Move selection without committing, then finalize.
+        let outcome = field.typist.select_candidate(10);
+        assert!(outcome.eaten);
+        field.apply(&outcome.edit);
+        assert_eq!(field.typist.candidates().unwrap().selected, 10);
+        assert_eq!(field.composing, 1);
+
+        let committed = field.typist.finalize_candidates();
+        assert!(committed.eaten);
+        field.apply(&committed.edit);
+        assert_eq!(field.text, list.items[10]);
+        assert_eq!(field.composing, 0);
+        assert!(field.typist.candidates().is_none());
+
+        // Choose directly commits the clicked row on page 1.
+        field.type_letters("gks");
+        assert!(field.press(named(VK_HANJA, 0x71), &NO_KEYS, None));
+        let chosen = field.typist.choose_candidate(2);
+        assert!(chosen.eaten);
+        field.apply(&chosen.edit);
+        assert_eq!(field.text, format!("{}{}", list.items[10], list.items[2]));
+        assert_eq!(field.composing, 0);
+
+        // Abort returns to Hangul composition without losing the syllable.
+        field.type_letters("gks");
+        assert!(field.press(named(VK_HANJA, 0x71), &NO_KEYS, None));
+        let aborted = field.typist.abort_candidates();
+        assert!(aborted.eaten);
+        field.apply(&aborted.edit);
+        assert!(field.typist.candidates().is_none());
+        assert_eq!(field.composing, 1);
+        assert!(field.text.ends_with('한'));
+    }
+
+    #[test]
+    fn typist_candidate_helpers_handle_japanese() {
+        let mut field = Field::new(japanese());
+        field.type_letters("koushou");
+        assert!(field.press(named(VK_SPACE, 0x39), &NO_KEYS, Some(' ')));
+        let list = field.typist.candidates().unwrap().clone();
+        assert!(list.items.len() >= 12);
+
+        // Select across page boundary updates preedit in the document.
+        let sel = field.typist.select_candidate(10);
+        assert!(sel.eaten);
+        field.apply(&sel.edit);
+        assert_eq!(field.text, list.items[10]);
+        assert_eq!(field.composing, list.items[10].chars().count());
+
+        // Abort reverts conversion to hiragana reading without committing.
+        let abort = field.typist.abort_candidates();
+        assert!(abort.eaten);
+        field.apply(&abort.edit);
+        assert_eq!(field.text, "こうしょう");
+        assert!(field.composing > 0);
+        assert!(field.typist.candidates().is_none());
+
+        // Space again and choose index 1 directly commits it.
+        assert!(field.press(named(VK_SPACE, 0x39), &NO_KEYS, Some(' ')));
+        let chosen = field.typist.choose_candidate(1);
+        assert!(chosen.eaten);
+        field.apply(&chosen.edit);
+        assert_eq!(field.text, list.items[1]);
+        assert_eq!(field.composing, 0);
+        assert!(field.typist.candidates().is_none());
     }
 }

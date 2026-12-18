@@ -10,9 +10,9 @@
 //! application may also ask for the window later (`Show`).
 //!
 //! The pages are the ones the number keys pick from (nine, on every OS), so an
-//! application cannot set its own (`SetPageIndex`). Choosing with the mouse in
-//! such an application (`ITfCandidateListUIElementBehavior`) is not offered
-//! yet: the keys choose.
+//! application cannot set its own (`SetPageIndex`). Applications that draw
+//! candidates themselves can drive selection, commit, or cancellation through
+//! `ITfCandidateListUIElementBehavior`.
 //!
 //! Everything runs on the service's thread. No cell is borrowed while TSF is
 //! called, because the application reads the element during those calls.
@@ -27,14 +27,25 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, E_NOTIMPL};
 use windows::Win32::UI::TextServices::{
-    ITfCandidateListUIElement, ITfCandidateListUIElement_Impl, ITfDocumentMgr, ITfUIElement_Impl,
-    ITfUIElementMgr, TF_CLUIE_COUNT, TF_CLUIE_CURRENTPAGE, TF_CLUIE_DOCUMENTMGR,
-    TF_CLUIE_PAGEINDEX, TF_CLUIE_SELECTION, TF_CLUIE_STRING,
+    ITfCandidateListUIElement, ITfCandidateListUIElement_Impl, ITfCandidateListUIElementBehavior,
+    ITfCandidateListUIElementBehavior_Impl, ITfDocumentMgr, ITfUIElement_Impl, ITfUIElementMgr,
+    TF_CLUIE_COUNT, TF_CLUIE_CURRENTPAGE, TF_CLUIE_DOCUMENTMGR, TF_CLUIE_PAGEINDEX,
+    TF_CLUIE_SELECTION, TF_CLUIE_STRING,
 };
 use windows::core::{BOOL, BSTR, Error, GUID, Result, implement};
 
 /// Names easime's candidate list among an application's UI elements.
 pub const ELEMENT_GUID: GUID = GUID::from_u128(0xB7D99758_921F_4B1F_B963_ACB42AD0FD9A);
+
+/// An interaction requested on the active candidates (from a mouse click in
+/// easime's window or an application calling `ITfCandidateListUIElementBehavior`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CandidateAction {
+    Select(usize),
+    Choose(usize),
+    Finalize,
+    Abort,
+}
 
 /// What the element tells the application, and the window easime may show.
 #[derive(Default)]
@@ -49,6 +60,7 @@ struct Shared {
     /// What the window shows, to show it again if the application asks.
     last: Option<(Page, Language, Rect)>,
     window: CandidateWindow,
+    handler: Option<Rc<dyn Fn(CandidateAction)>>,
 }
 
 /// The candidates of one text service: its window, and the UI element that
@@ -63,14 +75,14 @@ pub struct Candidates {
 impl Default for Candidates {
     fn default() -> Self {
         let shared = Rc::new(RefCell::new(Shared::default()));
-        let element = Element {
+        let behavior: ITfCandidateListUIElementBehavior = Element {
             shared: shared.clone(),
             _alive: Alive::new(),
         }
         .into();
         Self {
             shared,
-            element,
+            element: behavior.into(),
             id: Cell::new(None),
         }
     }
@@ -207,10 +219,21 @@ impl Candidates {
         }
     }
 
+    /// Set the callback run when a candidate row is clicked or when an
+    /// application drives `ITfCandidateListUIElementBehavior`.
+    pub fn set_handler(&self, handler: Option<Rc<dyn Fn(CandidateAction)>>) {
+        let mut shared = self.shared.borrow_mut();
+        shared.handler = handler.clone();
+        shared.window.set_click_handler(handler.map(|handler| {
+            Rc::new(move |index| handler(CandidateAction::Choose(index))) as Rc<dyn Fn(usize)>
+        }));
+    }
+
     /// The service stops: as [`Candidates::end`], and the window is destroyed.
     pub fn destroy(&self, manager: Option<&ITfUIElementMgr>) {
         self.end(manager);
         if let Ok(mut shared) = self.shared.try_borrow_mut() {
+            shared.handler = None;
             shared.window.destroy();
         }
     }
@@ -231,7 +254,7 @@ fn flags(changes: Changes) -> u32 {
 }
 
 /// The candidate list as TSF hands it to the application.
-#[implement(ITfCandidateListUIElement)]
+#[implement(ITfCandidateListUIElementBehavior)]
 struct Element {
     shared: Rc<RefCell<Shared>>,
     _alive: Alive,
@@ -328,5 +351,48 @@ impl ITfCandidateListUIElement_Impl for Element_Impl {
 
     fn GetCurrentPage(&self) -> Result<u32> {
         self.with(|shared| Ok(shared.list.as_ref().map_or(0, page::current_page)))
+    }
+}
+
+impl ITfCandidateListUIElementBehavior_Impl for Element_Impl {
+    fn SetSelection(&self, nindex: u32) -> Result<()> {
+        let index = nindex as usize;
+        let handler = self.with(|shared| {
+            let list = shared.list.as_ref().ok_or_else(|| Error::from(E_FAIL))?;
+            if index >= list.items.len() {
+                return Err(E_INVALIDARG.into());
+            }
+            Ok(shared.handler.clone())
+        })?;
+        if let Some(handler) = handler {
+            handler(CandidateAction::Select(index));
+        }
+        Ok(())
+    }
+
+    fn Finalize(&self) -> Result<()> {
+        let handler = self.with(|shared| {
+            if shared.list.is_none() {
+                return Err(E_FAIL.into());
+            }
+            Ok(shared.handler.clone())
+        })?;
+        if let Some(handler) = handler {
+            handler(CandidateAction::Finalize);
+        }
+        Ok(())
+    }
+
+    fn Abort(&self) -> Result<()> {
+        let handler = self.with(|shared| {
+            if shared.list.is_none() {
+                return Err(E_FAIL.into());
+            }
+            Ok(shared.handler.clone())
+        })?;
+        if let Some(handler) = handler {
+            handler(CandidateAction::Abort);
+        }
+        Ok(())
     }
 }

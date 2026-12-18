@@ -9,7 +9,9 @@ use crate::dictionary::JapaneseDictionary;
 use easime_config::{BackspaceUnit, Config};
 use engine_hangul::{BackspaceMode, HangulEngine};
 use engine_japanese::JapaneseEngine;
-use ime_core::{EngineOutput, InputEngine, Key, KeyEvent, Language, LanguageSwitcher};
+use ime_core::{
+    CandidateList, EngineOutput, InputEngine, Key, KeyEvent, Language, LanguageSwitcher,
+};
 use std::collections::HashMap;
 
 /// Where a session reports what it did (the frontend's own log).
@@ -28,6 +30,8 @@ pub struct Session {
     /// shortcut settings keeps text in progress untouched.
     applied_languages: Vec<Language>,
     applied_backspace: BackspaceUnit,
+    /// Candidate list from the active engine's latest output, if any.
+    candidates: Option<CandidateList>,
     log: LogFn,
 }
 
@@ -56,6 +60,7 @@ impl Session {
             system: system.to_vec(),
             applied_languages,
             applied_backspace,
+            candidates: None,
             log,
         }
     }
@@ -125,20 +130,86 @@ impl Session {
     /// Give a key to the active language. `None` means English: nothing is
     /// composed and the application gets the key untouched.
     pub fn process_key(&mut self, event: KeyEvent) -> Option<EngineOutput> {
-        self.engine().map(|engine| engine.process_key(event))
+        let output = self.engine().map(|engine| engine.process_key(event));
+        self.candidates = output.as_ref().and_then(|o| o.candidates.clone());
+        output
     }
 
     /// Finish the text in progress and return it for committing.
     pub fn flush(&mut self) -> String {
+        self.candidates = None;
         self.engine().map(|e| e.flush()).unwrap_or_default()
     }
 
     /// Forget everything in progress, in every language (a new text field got
     /// focus).
     pub fn reset(&mut self) {
+        self.candidates = None;
         for engine in self.engines.values_mut() {
             engine.reset();
         }
+    }
+
+    /// The active candidate list, if the current engine is offering choices.
+    pub fn candidates(&self) -> Option<&CandidateList> {
+        self.candidates.as_ref()
+    }
+
+    /// Move the active candidate selection to zero-based `index` without
+    /// committing, keeping engine and session state synchronized via synthesized
+    /// navigation keys. Returns `None` when no candidates are active, `index`
+    /// is out of range, or `index` is already selected.
+    pub fn move_candidate_to(&mut self, index: usize) -> Option<EngineOutput> {
+        let (selected, count) = self
+            .candidates
+            .as_ref()
+            .map(|list| (list.selected, list.items.len()))?;
+        if index >= count || index == selected {
+            return None;
+        }
+        let forward = (index + count - selected) % count;
+        let backward = (selected + count - index) % count;
+        let key = if forward <= backward {
+            Key::Down
+        } else {
+            Key::Up
+        };
+        let mut last = None;
+        for _ in 0..(count + 2) {
+            let output = self.process_key(KeyEvent::new(key))?;
+            let current = output.candidates.as_ref()?.selected;
+            last = Some(output);
+            if current == index {
+                return last;
+            }
+        }
+        last
+    }
+
+    /// Commit the candidate at zero-based `index` (moving selection first if
+    /// needed). Returns `None` when no candidates are active or `index` is
+    /// out of range.
+    pub fn choose_candidate(&mut self, index: usize) -> Option<EngineOutput> {
+        let count = self.candidates.as_ref().map(|list| list.items.len())?;
+        if index >= count {
+            return None;
+        }
+        let _ = self.move_candidate_to(index);
+        if self
+            .candidates
+            .as_ref()
+            .is_some_and(|list| list.selected == index)
+        {
+            self.commit_candidate()
+        } else {
+            None
+        }
+    }
+
+    /// Commit the currently selected candidate (as if Enter were pressed).
+    pub fn commit_candidate(&mut self) -> Option<EngineOutput> {
+        self.candidates.as_ref()?;
+        self.process_key(KeyEvent::new(Key::Enter))
     }
 
     /// What the plain switch key does: go between English and the language
@@ -537,5 +608,115 @@ mod tests {
         let output = session.process_key(KeyEvent::new(Key::Space)).unwrap();
         let list = output.candidates.expect("conversion opens candidates");
         assert!(list.items.contains(&"日本".to_string()), "{:?}", list.items);
+    }
+
+    #[test]
+    fn candidate_helpers_return_none_when_idle() {
+        let (mut session, _) = start(&config(Some(vec![Language::Korean])), &[]);
+        assert!(session.candidates().is_none());
+        assert_eq!(session.move_candidate_to(0), None);
+        assert_eq!(session.choose_candidate(0), None);
+        assert_eq!(session.commit_candidate(), None);
+        press(&mut session, "gks");
+        assert!(session.candidates().is_none());
+        assert_eq!(session.move_candidate_to(0), None);
+        assert_eq!(session.choose_candidate(0), None);
+        assert_eq!(session.commit_candidate(), None);
+    }
+
+    #[test]
+    fn hangul_hanja_candidate_navigation_and_choice_across_pages() {
+        let (mut session, _) = start(&config(Some(vec![Language::Korean])), &[]);
+        press(&mut session, "gks"); // 한
+        let opened = session.process_key(KeyEvent::new(Key::Hanja)).unwrap();
+        let list = opened.candidates.expect("Hanja candidates");
+        assert!(
+            list.items.len() > CandidateList::PAGE_SIZE,
+            "{:?}",
+            list.items
+        );
+        let page1_choice = list.items[3].clone();
+        let page2_choice = list.items[10].clone();
+        let count = list.items.len();
+
+        // Out of range leaves the active candidates untouched.
+        assert_eq!(session.move_candidate_to(count), None);
+        assert_eq!(session.choose_candidate(count), None);
+        assert_eq!(session.candidates().unwrap().selected, 0);
+
+        // Move within page 1 and check commit_candidate.
+        let moved1 = session.move_candidate_to(3).unwrap();
+        assert_eq!(moved1.candidates.as_ref().unwrap().selected, 3);
+        assert_eq!(session.candidates().unwrap().selected, 3);
+
+        // Move to page 2 (backward/forward shortest path).
+        let moved2 = session.move_candidate_to(10).unwrap();
+        assert_eq!(moved2.candidates.as_ref().unwrap().selected, 10);
+        assert_eq!(session.candidates().unwrap().selected, 10);
+
+        // Moving to the already selected index is a no-op.
+        assert_eq!(session.move_candidate_to(10), None);
+
+        // Choose directly across pages commits and clears candidates.
+        let committed = session.choose_candidate(3).unwrap();
+        assert_eq!(committed.commit, page1_choice);
+        assert!(committed.candidates.is_none());
+        assert!(session.candidates().is_none());
+
+        // Re-open, move to page 2, and commit with commit_candidate.
+        press(&mut session, "gks");
+        let _ = session.process_key(KeyEvent::new(Key::Hanja)).unwrap();
+        let _ = session.move_candidate_to(10).unwrap();
+        let committed2 = session.commit_candidate().unwrap();
+        assert_eq!(committed2.commit, page2_choice);
+        assert!(session.candidates().is_none());
+    }
+
+    #[test]
+    fn japanese_candidate_navigation_and_choice_across_pages() {
+        let mut dict_text = String::new();
+        for i in 1..=12 {
+            dict_text.push_str(&format!("こうしょう\t候補{i}\n"));
+        }
+        let words: Arc<dyn Dictionary> = Arc::new(MemoryDictionary::parse(&dict_text).0);
+        let log: LogFn = Box::new(|_| {});
+        let mut session = Session::with_system_languages(
+            &config(Some(vec![Language::Japanese])),
+            JapaneseDictionary::fixed(words),
+            log,
+            &[],
+        );
+
+        press(&mut session, "koushou");
+        let opened = session.process_key(KeyEvent::new(Key::Space)).unwrap();
+        let list = opened.candidates.expect("Japanese candidates");
+        assert!(list.items.len() >= 12, "{:?}", list.items);
+        let page1_item = list.items[2].clone();
+        let page2_item = list.items[11].clone();
+        let count = list.items.len();
+
+        assert_eq!(session.move_candidate_to(count + 1), None);
+        assert_eq!(session.choose_candidate(count + 1), None);
+
+        let moved_p2 = session.move_candidate_to(11).unwrap();
+        assert_eq!(moved_p2.candidates.as_ref().unwrap().selected, 11);
+        assert_eq!(moved_p2.preedit.text, page2_item);
+        assert_eq!(session.candidates().unwrap().selected, 11);
+
+        let moved_p1 = session.move_candidate_to(2).unwrap();
+        assert_eq!(moved_p1.candidates.as_ref().unwrap().selected, 2);
+        assert_eq!(moved_p1.preedit.text, page1_item);
+
+        // Selecting index 0 (or current index 2) directly commits that item.
+        let chosen = session.choose_candidate(2).unwrap();
+        assert_eq!(chosen.commit, page1_item);
+        assert!(session.candidates().is_none());
+
+        // Reset clears active candidates cleanly.
+        press(&mut session, "koushou");
+        let _ = session.process_key(KeyEvent::new(Key::Space)).unwrap();
+        assert!(session.candidates().is_some());
+        session.reset();
+        assert!(session.candidates().is_none());
     }
 }

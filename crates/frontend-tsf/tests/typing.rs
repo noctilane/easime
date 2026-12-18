@@ -37,25 +37,25 @@ use windows::Win32::UI::TextServices::{
     GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE,
     GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT, GUID_LBI_INPUTMODE, GUID_PROP_ATTRIBUTE,
     GUID_TFCAT_TIP_KEYBOARD, IEnumITfCompositionView, ITextStoreACP, ITextStoreACP_Impl,
-    ITextStoreACPSink, ITfCandidateListUIElement, ITfCategoryMgr, ITfCompartmentMgr,
-    ITfCompositionView, ITfContext, ITfContextComposition, ITfContextOwnerCompositionServices,
-    ITfDisplayAttributeMgr, ITfDocumentMgr, ITfEditSession, ITfEditSession_Impl, ITfFnConfigure,
-    ITfFunction, ITfInputProcessorProfileMgr, ITfKeystrokeMgr, ITfLangBarItemButton,
-    ITfLangBarItemMgr, ITfMenu, ITfMenu_Impl, ITfRange, ITfSource, ITfThreadMgr, ITfUIElementMgr,
-    ITfUIElementSink, ITfUIElementSink_Impl, TEXT_STORE_LOCK_FLAGS, TF_ATTR_TARGET_CONVERTED,
-    TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_DISPLAYATTRIBUTE, TF_ES_READ, TF_ES_SYNC,
-    TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_ENABLEPROFILE,
-    TF_IPPMF_FORPROCESS, TF_LANGBARITEMINFO, TF_LBI_CLK_LEFT, TF_LBI_CLK_RIGHT,
-    TF_LBI_STYLE_SHOWNINTRAY, TF_LBMENUF_RADIOCHECKED, TF_LBMENUF_SEPARATOR, TF_LS_DOT,
-    TF_PROFILETYPE_INPUTPROCESSOR, TF_SS_TRANSITORY, TS_AE_END, TS_ATTRVAL, TS_E_SYNCHRONOUS,
-    TS_LF_SYNC, TS_RT_PLAIN, TS_RUNINFO, TS_S_ASYNC, TS_SELECTION_ACP, TS_SELECTIONSTYLE,
-    TS_SS_NOHIDDENTEXT, TS_SS_TRANSITORY, TS_STATUS, TS_TEXTCHANGE,
+    ITextStoreACPSink, ITfCandidateListUIElement, ITfCandidateListUIElementBehavior,
+    ITfCategoryMgr, ITfCompartmentMgr, ITfCompositionView, ITfContext, ITfContextComposition,
+    ITfContextOwnerCompositionServices, ITfDisplayAttributeMgr, ITfDocumentMgr, ITfEditSession,
+    ITfEditSession_Impl, ITfFnConfigure, ITfFunction, ITfInputProcessorProfileMgr, ITfKeystrokeMgr,
+    ITfLangBarItemButton, ITfLangBarItemMgr, ITfMenu, ITfMenu_Impl, ITfRange, ITfSource,
+    ITfThreadMgr, ITfUIElementMgr, ITfUIElementSink, ITfUIElementSink_Impl, TEXT_STORE_LOCK_FLAGS,
+    TF_ATTR_TARGET_CONVERTED, TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_DISPLAYATTRIBUTE, TF_ES_READ,
+    TF_ES_SYNC, TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+    TF_IPPMF_ENABLEPROFILE, TF_IPPMF_FORPROCESS, TF_LANGBARITEMINFO, TF_LBI_CLK_LEFT,
+    TF_LBI_CLK_RIGHT, TF_LBI_STYLE_SHOWNINTRAY, TF_LBMENUF_RADIOCHECKED, TF_LBMENUF_SEPARATOR,
+    TF_LS_DOT, TF_PROFILETYPE_INPUTPROCESSOR, TF_SS_TRANSITORY, TS_AE_END, TS_ATTRVAL,
+    TS_E_SYNCHRONOUS, TS_LF_SYNC, TS_RT_PLAIN, TS_RUNINFO, TS_S_ASYNC, TS_SELECTION_ACP,
+    TS_SELECTIONSTYLE, TS_SS_NOHIDDENTEXT, TS_SS_TRANSITORY, TS_STATUS, TS_TEXTCHANGE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyIcon, DestroyWindow, DispatchMessageW, FindWindowW, GetWindowRect,
-    IsWindowVisible, MSG, PM_REMOVE, PeekMessageW, PostMessageW, SetForegroundWindow,
-    TranslateMessage, WINDOW_EX_STYLE, WM_CANCELMODE, WM_KEYDOWN, WM_KEYUP, WS_OVERLAPPEDWINDOW,
-    WS_VISIBLE,
+    CreateWindowExW, DestroyIcon, DestroyWindow, DispatchMessageW, FindWindowW, GetClientRect,
+    GetWindowRect, IsWindowVisible, MSG, PM_REMOVE, PeekMessageW, PostMessageW, SendMessageW,
+    SetForegroundWindow, TranslateMessage, WINDOW_EX_STYLE, WM_CANCELMODE, WM_KEYDOWN, WM_KEYUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 use windows::core::{
     BOOL, ComObject, GUID, HRESULT, IUnknown, Interface, OutRef, PCWSTR, PWSTR, Ref, Result,
@@ -1466,6 +1466,98 @@ fn scenario(app: &Application, context: &ITfContext, client: u32) {
     the_japanese_keyboard(app);
     a_reading_kept_out_of_the_document(app, context);
     transitory_tsf_app_and_cuas_distinction(app, context, client);
+    candidate_mouse_and_behavior(app, context);
+}
+
+fn candidate_mouse_and_behavior(app: &Application, context: &ITfContext) {
+    // 1. Clicking a row in easime's own candidate window commits immediately
+    // without moving focus away from the document.
+    assert!(app.press(VK_HANGUL, 0x72, None), "English to Korean");
+    let before = app.text();
+    app.letters("gks");
+    assert!(app.press(VK_HANJA, 0x71, None), "open Hanja candidates");
+    assert!(candidate_box().is_some(), "candidate window is shown");
+    let listed = app.candidate_list().expect("candidate list is up");
+    assert!(listed.items.len() >= 2, "{listed:?}");
+    let expected = listed.items[1].clone();
+    let rows = listed.items.len().min(9) as i32;
+
+    // SAFETY: our own thread's visible candidate window.
+    let hwnd = unsafe { FindWindowW(w!("EasimeCandidates"), None) }.expect("candidate HWND");
+    let mut client = RECT::default();
+    // SAFETY: valid window and client RECT pointer.
+    unsafe { GetClientRect(hwnd, &mut client) }.expect("candidate client rect");
+    let scale = client.bottom as f32 / (26 + rows * 28 + 24) as f32;
+    let x = client.right / 2;
+    let y = ((26.0 + 28.0 * 1.5) * scale).round() as i32;
+    let lparam = LPARAM((((y as u32 & 0xffff) << 16) | (x as u32 & 0xffff)) as isize);
+    // SAFETY: synchronous mouse click inside row 1 of our own window.
+    unsafe {
+        let _ = SendMessageW(hwnd, WM_LBUTTONDOWN, Some(WPARAM(1)), Some(lparam));
+        let _ = SendMessageW(hwnd, WM_LBUTTONUP, Some(WPARAM(0)), Some(lparam));
+    }
+    assert_eq!(app.text(), format!("{before}{expected}"));
+    assert_eq!(compositions(context), 0);
+    assert!(candidate_box().is_none(), "window closes on commit");
+    assert!(app.candidate_list().is_none());
+
+    // 2. Self-drawing apps use ITfCandidateListUIElementBehavior to select,
+    // finalize, or abort candidates.
+    app.elements.draws_itself.set(true);
+    assert!(app.press(VK_HANGUL, 0x72, None), "Korean to Japanese");
+    let before = app.text();
+    app.letters("nihon");
+    assert!(app.press(VK_SPACE, 0x39, Some(" ")), "Space converts");
+    let behavior = || -> ITfCandidateListUIElementBehavior {
+        let id = app.elements.up.get().expect("UI element id");
+        let manager: ITfUIElementMgr = app.thread_manager.cast().unwrap();
+        // SAFETY: manager and element are alive for the calls.
+        unsafe {
+            manager
+                .GetUIElement(id)
+                .expect("TSF knows the UI element")
+                .cast()
+                .expect("element implements ITfCandidateListUIElementBehavior")
+        }
+    };
+    let elem = behavior();
+    // SAFETY: out-of-range check on a live element.
+    assert!(unsafe { elem.SetSelection(99) }.is_err());
+
+    let updates = app.elements.updates.get();
+    // SAFETY: live element on the service's thread.
+    unsafe { elem.SetSelection(2) }.expect("SetSelection(2)");
+    assert_eq!(app.candidate_list().unwrap().selection, 2);
+    assert_eq!(app.text(), format!("{before}ニホン"));
+    assert!(app.elements.updates.get() > updates);
+
+    // SAFETY: live element on the service's thread.
+    unsafe { elem.Finalize() }.expect("Finalize");
+    assert_eq!(app.text(), format!("{before}ニホン"));
+    assert_eq!(compositions(context), 0);
+    assert!(app.candidate_list().is_none());
+
+    let before = app.text();
+    app.letters("nihon");
+    assert!(app.press(VK_SPACE, 0x39, Some(" ")), "Space converts again");
+    let elem = behavior();
+    // SAFETY: live element on the service's thread.
+    unsafe { elem.SetSelection(1) }.expect("SetSelection(1)");
+    assert_eq!(app.text(), format!("{before}にほん"));
+    // SAFETY: live element on the service's thread.
+    unsafe { elem.Abort() }.expect("Abort");
+    assert_eq!(app.text(), format!("{before}にほん"));
+    assert_eq!(compositions(context), 1, "reading stays in composition");
+    assert!(app.candidate_list().is_none());
+    assert!(
+        app.press(VK_RETURN, 0x1C, Some("\n")),
+        "Enter commits restored reading"
+    );
+    assert_eq!(app.text(), format!("{before}にほん"));
+    assert_eq!(compositions(context), 0);
+
+    app.elements.draws_itself.set(false);
+    assert!(app.press(VK_HANGUL, 0x72, None), "Japanese to English");
 }
 
 /// Real Windows apps using TSF (Chrome, Edge, Electron/VS Code, Windows

@@ -15,6 +15,7 @@ use crate::page::Page;
 use crate::placement::{self, Rect};
 use ime_core::Language;
 use std::cell::RefCell;
+use std::rc::Rc;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush,
@@ -26,8 +27,9 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetForegroundWindow,
     GetWindowRect, HWND_TOPMOST, MA_NOACTIVATE, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE,
-    SWP_SHOWWINDOW, SetWindowPos, ShowWindow, UnregisterClassW, WM_MOUSEACTIVATE, WM_PAINT,
-    WNDCLASSEXW, WS_BORDER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    SWP_SHOWWINDOW, SetWindowPos, ShowWindow, UnregisterClassW, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEACTIVATE, WM_PAINT, WNDCLASSEXW, WS_BORDER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -61,8 +63,11 @@ struct Shown {
     scale: f32,
 }
 
+type ClickHandler = Rc<dyn Fn(usize)>;
+
 thread_local! {
     static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
+    static CLICK_HANDLER: RefCell<Option<ClickHandler>> = const { RefCell::new(None) };
 }
 
 fn scaled(value: i32, scale: f32) -> i32 {
@@ -239,6 +244,41 @@ unsafe extern "system" fn procedure(
         }
         // A click must not take the focus from the text being converted.
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_LBUTTONDOWN => LRESULT(0),
+        WM_LBUTTONUP => {
+            let x = (lparam.0 & 0xffff) as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xffff) as i16 as i32;
+            let mut client = RECT::default();
+            // SAFETY: our own window.
+            let inside = unsafe { GetClientRect(window, &mut client) }.is_ok()
+                && x >= client.left
+                && x < client.right
+                && y >= client.top
+                && y < client.bottom;
+            let index = if inside {
+                SHOWN.with(|shown| {
+                    shown.borrow().as_ref().and_then(|shown| {
+                        crate::page::row_at(
+                            y,
+                            scaled(HEADER, shown.scale),
+                            scaled(ROW, shown.scale),
+                            shown.page.rows.len(),
+                        )
+                        .and_then(|row| shown.page.rows.get(row))
+                        .map(|row| row.index)
+                    })
+                })
+            } else {
+                None
+            };
+            if let Some(index) = index {
+                let handler = CLICK_HANDLER.with(|handler| handler.borrow().clone());
+                if let Some(handler) = handler {
+                    handler(index);
+                }
+            }
+            LRESULT(0)
+        }
         // SAFETY: the default processing of a window of ours.
         _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
     }
@@ -349,6 +389,12 @@ impl CandidateWindow {
         SHOWN.with(|shown| shown.borrow_mut().take());
     }
 
+    /// Set the callback run when a candidate row is clicked (with its
+    /// zero-based index in the active candidate list).
+    pub fn set_click_handler(&mut self, handler: Option<ClickHandler>) {
+        CLICK_HANDLER.with(|slot| *slot.borrow_mut() = handler);
+    }
+
     /// Destroy the window on the thread that made it (TSF `Deactivate`, drop).
     pub fn destroy(&mut self) {
         if let Some(window) = self.window.take() {
@@ -358,6 +404,7 @@ impl CandidateWindow {
             }
         }
         SHOWN.with(|shown| shown.borrow_mut().take());
+        CLICK_HANDLER.with(|handler| handler.borrow_mut().take());
     }
 
     fn window(&mut self) -> Option<HWND> {

@@ -10,6 +10,8 @@ use ime_core::CandidateList;
 /// One line of the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
+    /// Zero-based index into the [`CandidateList`].
+    pub index: usize,
     /// What to press to choose it, 1 to 9 on every page.
     pub number: usize,
     pub text: String,
@@ -54,6 +56,7 @@ pub fn page(list: &CandidateList, composition: &str) -> Option<Page> {
     let rows = (list.page_start()..list.page_end())
         .enumerate()
         .map(|(row, index)| Row {
+            index,
             number: row + 1,
             text: list.items[index].clone(),
             annotation: list
@@ -74,6 +77,16 @@ pub fn page(list: &CandidateList, composition: &str) -> Option<Page> {
         rows,
         footer,
     })
+}
+
+/// The row on the current page at client `y` coordinate, given `header_height`
+/// and `row_height` in pixels (`row_count` rows below the header).
+pub fn row_at(y: i32, header_height: i32, row_height: i32, row_count: usize) -> Option<usize> {
+    if row_height <= 0 || row_count == 0 || y < header_height {
+        return None;
+    }
+    let row = ((y - header_height) / row_height) as usize;
+    (row < row_count).then_some(row)
 }
 
 /// Where each page of `list` starts: what an application that draws the
@@ -214,5 +227,34 @@ mod tests {
     fn nothing_to_choose_shows_no_page() {
         assert_eq!(page(&list(0, 0), ""), None);
         assert_eq!(page(&list(2, 5), ""), None);
+    }
+
+    #[test]
+    fn page_rows_preserve_zero_based_candidate_index() {
+        let p1 = page(&list(12, 2), "").unwrap();
+        assert_eq!(p1.rows[0].index, 0);
+        assert_eq!(p1.rows[0].number, 1);
+        assert_eq!(p1.rows[8].index, 8);
+        assert_eq!(p1.rows[8].number, 9);
+
+        let p2 = page(&list(12, 10), "").unwrap();
+        let indices: Vec<(usize, usize)> =
+            p2.rows.iter().map(|row| (row.index, row.number)).collect();
+        assert_eq!(indices, [(9, 1), (10, 2), (11, 3)]);
+    }
+
+    #[test]
+    fn row_at_maps_y_within_header_rows_and_footer() {
+        assert_eq!(row_at(-1, 26, 28, 3), None);
+        assert_eq!(row_at(0, 26, 28, 3), None);
+        assert_eq!(row_at(25, 26, 28, 3), None);
+        assert_eq!(row_at(26, 26, 28, 3), Some(0));
+        assert_eq!(row_at(53, 26, 28, 3), Some(0));
+        assert_eq!(row_at(54, 26, 28, 3), Some(1));
+        assert_eq!(row_at(82, 26, 28, 3), Some(2));
+        assert_eq!(row_at(109, 26, 28, 3), Some(2));
+        assert_eq!(row_at(110, 26, 28, 3), None);
+        assert_eq!(row_at(30, 26, 0, 3), None);
+        assert_eq!(row_at(30, 26, 28, 0), None);
     }
 }
