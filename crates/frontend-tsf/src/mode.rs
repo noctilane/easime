@@ -42,6 +42,12 @@
 //! document ([`composes_outside`]): the reading is shown in easime's window
 //! next to the cursor and only finished text is written.
 //!
+//! Modern TSF programs (browsers, Electron apps, Windows Terminal) and
+//! Windows' Edit/RichEdit controls also mark their contexts `TF_SS_TRANSITORY`,
+//! so that flag alone does not mean a program uses the old IMM32 bridge:
+//! [`Document`] and [`classify_document`] separate true legacy bridge
+//! documents ([`Document::LegacyBridge`]) from TSF-capable documents.
+//!
 //! The values are plain numbers, so the mapping is tested on every OS; the
 //! service writes them (`service.rs`).
 
@@ -108,12 +114,47 @@ pub fn of(language: Language, keyboard: u16) -> InputMode {
     }
 }
 
-/// Whether `language` is composed outside the document: in a `transitory`
-/// document (a program on the old input method interface) under a keyboard
-/// listed under Korean, for every language but Korean, whose syllable is the
-/// interim character such programs know. See the module docs.
-pub fn composes_outside(language: Language, keyboard: u16, transitory: bool) -> bool {
-    transitory
+/// What kind of document a TSF context belongs to, for deciding whether a
+/// multi-character composition stays in the document or is kept outside in
+/// easime's window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Document {
+    /// A full TSF document (`TF_SS_TRANSITORY` is clear: Word, WPF, Firefox).
+    Native,
+    /// A transitory context backed by a full TSF parent document via
+    /// `GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT` (Edit, RichEdit).
+    TransitoryExtension,
+    /// A legacy IMM32 document emulated through Windows' CUAS bridge
+    /// (`TF_SS_TRANSITORY` with no full parent and CUAS's emulated flag set:
+    /// Excel cells).
+    LegacyBridge,
+    /// A TSF-native application that sets `TF_SS_TRANSITORY` on its own text
+    /// store (Chromium/Chrome/Edge, Electron/VS Code, Windows Terminal).
+    TransitoryNative,
+}
+
+/// Classify a TSF context from its `TF_SS_TRANSITORY` status flag, whether its
+/// `GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT` points to a non-transitory
+/// parent document, and whether its `ITfDocumentMgr` carries CUAS's emulated
+/// flag.
+pub fn classify_document(transitory: bool, has_full_parent: bool, cuas_emulated: bool) -> Document {
+    if !transitory {
+        Document::Native
+    } else if has_full_parent {
+        Document::TransitoryExtension
+    } else if cuas_emulated {
+        Document::LegacyBridge
+    } else {
+        Document::TransitoryNative
+    }
+}
+
+/// Whether `language` is composed outside the document: in a legacy IMM32
+/// bridge `document` under a keyboard listed under Korean, for every language
+/// but Korean, whose syllable is the interim character such programs know.
+/// See the module docs.
+pub fn composes_outside(language: Language, keyboard: u16, document: Document) -> bool {
+    document == Document::LegacyBridge
         && primary(keyboard) == LANG_KOREAN
         && !matches!(language, Language::Korean | Language::English)
 }
@@ -198,29 +239,76 @@ mod tests {
     }
 
     #[test]
+    fn transitory_documents_are_separated_into_tsf_and_legacy_cuas_bridge() {
+        for (has_full_parent, cuas_emulated) in
+            [(false, false), (false, true), (true, false), (true, true)]
+        {
+            assert_eq!(
+                classify_document(false, has_full_parent, cuas_emulated),
+                Document::Native
+            );
+        }
+        assert_eq!(
+            classify_document(true, true, false),
+            Document::TransitoryExtension
+        );
+        assert_eq!(
+            classify_document(true, true, true),
+            Document::TransitoryExtension,
+            "a full parent takes precedence over CUAS"
+        );
+        assert_eq!(classify_document(true, false, true), Document::LegacyBridge);
+        assert_eq!(
+            classify_document(true, false, false),
+            Document::TransitoryNative
+        );
+    }
+
+    #[test]
     fn a_reading_stays_out_of_an_old_programs_document_under_a_korean_keyboard() {
-        assert!(composes_outside(Language::Japanese, KOREAN_KEYBOARD, true));
+        assert!(composes_outside(
+            Language::Japanese,
+            KOREAN_KEYBOARD,
+            Document::LegacyBridge
+        ));
         assert!(composes_outside(
             Language::ChineseSimplified,
             KOREAN_KEYBOARD,
-            true
+            Document::LegacyBridge
         ));
         // Korean is the interim character; English composes nothing.
-        assert!(!composes_outside(Language::Korean, KOREAN_KEYBOARD, true));
-        assert!(!composes_outside(Language::English, KOREAN_KEYBOARD, true));
-        // A program that speaks TSF, and the Japanese keyboard, keep the
-        // composition in the document.
         assert!(!composes_outside(
-            Language::Japanese,
+            Language::Korean,
             KOREAN_KEYBOARD,
-            false
+            Document::LegacyBridge
         ));
+        assert!(!composes_outside(
+            Language::English,
+            KOREAN_KEYBOARD,
+            Document::LegacyBridge
+        ));
+        // TSF-capable programs (including those with TF_SS_TRANSITORY) and
+        // the Japanese keyboard keep the composition in the document.
+        for document in [
+            Document::Native,
+            Document::TransitoryExtension,
+            Document::TransitoryNative,
+        ] {
+            assert!(
+                !composes_outside(Language::Japanese, KOREAN_KEYBOARD, document),
+                "{document:?} composes inline"
+            );
+        }
         assert!(!composes_outside(
             Language::Japanese,
             JAPANESE_KEYBOARD,
-            true
+            Document::LegacyBridge
         ));
-        assert!(!composes_outside(Language::Japanese, 0x0409, true));
+        assert!(!composes_outside(
+            Language::Japanese,
+            0x0409,
+            Document::LegacyBridge
+        ));
     }
 
     #[test]

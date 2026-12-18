@@ -65,7 +65,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{
-    CLASS_E_NOAGGREGATION, E_FAIL, E_INVALIDARG, E_POINTER, HWND, LPARAM, WPARAM,
+    CLASS_E_NOAGGREGATION, E_FAIL, E_INVALIDARG, E_POINTER, E_UNEXPECTED, HWND, LPARAM, WPARAM,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, IClassFactory, IClassFactory_Impl,
@@ -79,7 +79,8 @@ use windows::Win32::UI::TextServices::{
 use windows::Win32::UI::TextServices::{
     GUID_COMPARTMENT_EMPTYCONTEXT, GUID_COMPARTMENT_KEYBOARD_DISABLED,
     GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE,
-    IEnumTfDisplayAttributeInfo, ITfCompartmentMgr, ITfComposition, ITfCompositionSink,
+    GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT, IEnumTfDisplayAttributeInfo,
+    INSERT_TEXT_AT_SELECTION_FLAGS, ITfCompartmentMgr, ITfComposition, ITfCompositionSink,
     ITfCompositionSink_Impl, ITfContext, ITfContextComposition, ITfContextView,
     ITfDisplayAttributeInfo, ITfDisplayAttributeProvider, ITfDisplayAttributeProvider_Impl,
     ITfDocumentMgr, ITfEditSession, ITfEditSession_Impl, ITfFnConfigure, ITfFnConfigure_Impl,
@@ -91,7 +92,9 @@ use windows::Win32::UI::TextServices::{
     TF_ES_ASYNCDONTCARE, TF_ES_READ, TF_ES_READWRITE, TF_ES_SYNC, TF_IAS_QUERYONLY, TF_SELECTION,
     TF_SELECTIONSTYLE, TF_SS_TRANSITORY, TF_TMF_UIELEMENTENABLEDONLY,
 };
-use windows::core::{BOOL, BSTR, GUID, IUnknown, IUnknownImpl, Interface, Ref, Result, implement};
+use windows::core::{
+    BOOL, BSTR, GUID, IUnknown, IUnknownImpl, Interface, PCWSTR, Ref, Result, implement,
+};
 
 /// How many objects of this DLL are alive (text services and their factories),
 /// for `DllCanUnloadNow`.
@@ -214,11 +217,18 @@ fn debug_keyboard() -> Option<u16> {
         .filter(|&lang_id| lang_id != 0)
 }
 
-/// Whether to take every document to be a transitory one
-/// (`EASIME_DEBUG_TRANSITORY=1`), if a test says.
-fn debug_transitory() -> Option<bool> {
+/// Undocumented CUAS compartment GUID on `ITfDocumentMgr`: when its `VT_I4`
+/// value has bit `0x01` set, the document is an IMM32 bridge rather than a
+/// TSF-capable text store.
+const GUID_CUAS_EMULATED_DOCUMENT_MGR: GUID =
+    GUID::from_u128(0xa94c5fd2_c471_4031_9546_709c17300cb9);
+
+/// The document kind forced by tests (`EASIME_DEBUG_TRANSITORY=1`), if set.
+/// `"0"` (or unset) leaves real TSF document inspection active.
+fn debug_document() -> Option<mode::Document> {
     static PRESENT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    debug_value(&PRESENT, "EASIME_DEBUG_TRANSITORY").map(|text| text.trim() == "1")
+    debug_value(&PRESENT, "EASIME_DEBUG_TRANSITORY")
+        .and_then(|text| (text.trim() == "1").then_some(mode::Document::LegacyBridge))
 }
 
 /// What the service is in the middle of when the application calls back into
@@ -244,14 +254,104 @@ fn worth_logging(count: u32) -> bool {
     count <= LOG_FIRST || count.is_power_of_two()
 }
 
-/// Whether the document of `context` is one Windows makes for a program that
-/// does not speak TSF itself (it uses the old input method interface, and a
-/// bridge of Windows stands between it and the text service). Such a document
-/// holds only the text being composed.
-fn transitory(context: &ITfContext) -> Option<bool> {
+/// What kind of document `context` belongs to, separating full TSF
+/// contexts (including Chromium/Terminal `TF_SS_TRANSITORY` stores and
+/// Edit/RichEdit transitory extensions) from legacy IMM32 CUAS bridges.
+fn document_kind(context: &ITfContext) -> Option<mode::Document> {
     // SAFETY: the context is alive for the call.
     let status = unsafe { context.GetStatus() }.ok()?;
-    Some(status.dwStaticFlags & TF_SS_TRANSITORY != 0)
+    let transitory = status.dwStaticFlags & TF_SS_TRANSITORY != 0;
+    if !transitory {
+        return Some(mode::Document::Native);
+    }
+    // SAFETY: the context is alive for the call.
+    let document_mgr = unsafe { context.GetDocumentMgr() }.ok();
+    let (has_full_parent, cuas_emulated) = document_mgr
+        .as_ref()
+        .and_then(|doc| doc.cast::<ITfCompartmentMgr>().ok().map(|mgr| (doc, mgr)))
+        .map(|(doc, compartments)| {
+            // SAFETY: the compartment manager is alive and the GUIDs live for the calls.
+            let has_full_parent = unsafe {
+                compartments
+                    .GetCompartment(&GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT)
+                    .and_then(|compartment| compartment.GetValue())
+            }
+            .ok()
+            .and_then(|value| IUnknown::try_from(&value).ok())
+            .and_then(|unknown| unknown.cast::<ITfDocumentMgr>().ok())
+            .filter(|parent| parent != doc)
+            .and_then(|parent| unsafe { parent.GetTop() }.ok())
+            .and_then(|parent_ctx| unsafe { parent_ctx.GetStatus() }.ok())
+            .is_some_and(|parent_status| parent_status.dwStaticFlags & TF_SS_TRANSITORY == 0);
+            // SAFETY: as above.
+            let cuas_emulated = unsafe {
+                compartments
+                    .GetCompartment(&GUID_CUAS_EMULATED_DOCUMENT_MGR)
+                    .and_then(|compartment| compartment.GetValue())
+            }
+            .ok()
+            .and_then(|value| i32::try_from(&value).ok())
+            .is_some_and(|value| value & 1 != 0);
+            (has_full_parent, cuas_emulated)
+        })
+        .unwrap_or((false, false));
+    Some(mode::classify_document(
+        transitory,
+        has_full_parent,
+        cuas_emulated,
+    ))
+}
+
+/// Query the cursor's insertion range without passing Rust's non-null empty
+/// slice pointer across COM.
+///
+/// # Safety
+/// Must be called inside an edit session whose `cookie` grants access to `insert`.
+unsafe fn query_insertion_range(insert: &ITfInsertAtSelection, cookie: u32) -> Result<ITfRange> {
+    let mut raw = std::ptr::null_mut();
+    // SAFETY: `insert` is valid; `pchText` is null with `cch == 0`.
+    unsafe {
+        (Interface::vtable(insert).InsertTextAtSelection)(
+            Interface::as_raw(insert),
+            cookie,
+            TF_IAS_QUERYONLY,
+            PCWSTR::null(),
+            0,
+            &mut raw,
+        )
+    }
+    .ok()?;
+    if raw.is_null() {
+        return Err(E_POINTER.into());
+    }
+    // SAFETY: `InsertTextAtSelection` succeeded and gave an owned non-null `ITfRange`.
+    Ok(unsafe { ITfRange::from_raw(raw) })
+}
+
+/// Replace `range` with `wide`, passing a static NUL pointer with zero length
+/// when `wide` is empty (never Rust's dangling empty-slice address, and never
+/// null since stores like Chromium reject null pointers even when `cch == 0`).
+///
+/// # Safety
+/// Must be called inside a write edit session whose `cookie` grants write access to `range`.
+unsafe fn set_range_text(range: &ITfRange, cookie: u32, wide: &[u16]) -> Result<()> {
+    if wide.is_empty() {
+        static EMPTY: [u16; 1] = [0];
+        // SAFETY: `range` is valid; `EMPTY` is a readable `'static` NUL pointer with `cch == 0`.
+        unsafe {
+            (Interface::vtable(range).SetText)(
+                Interface::as_raw(range),
+                cookie,
+                0,
+                PCWSTR(EMPTY.as_ptr()),
+                0,
+            )
+        }
+        .ok()
+    } else {
+        // SAFETY: `range` is alive and `wide` lives for the call.
+        unsafe { range.SetText(cookie, 0, wide) }
+    }
 }
 
 /// Make `range` the selection of `context`: the interim character of a Korean
@@ -657,10 +757,10 @@ impl TextService {
         else {
             return false;
         };
-        let transitory = debug_transitory()
-            .or_else(|| transitory(context))
-            .unwrap_or(false);
-        mode::composes_outside(language, self.keyboard_language(), transitory)
+        let document = debug_document()
+            .or_else(|| document_kind(context))
+            .unwrap_or(mode::Document::Native);
+        mode::composes_outside(language, self.keyboard_language(), document)
     }
 
     /// The operations that make `edit` in the document of `context`, with the
@@ -861,11 +961,11 @@ impl TextService {
         }
         match (before, why) {
             (None, None) => {
-                let document = match context.and_then(transitory) {
-                    Some(true) => {
-                        "a transitory one: the program uses the old input method interface"
-                    }
-                    Some(false) => "the program's own",
+                let document = match context.and_then(document_kind) {
+                    Some(mode::Document::Native) => "the program's own",
+                    Some(mode::Document::TransitoryExtension) => "transitory with a full parent",
+                    Some(mode::Document::TransitoryNative) => "transitory, the program's own",
+                    Some(mode::Document::LegacyBridge) => "a legacy IMM32 bridge (CUAS)",
                     None => "unknown",
                 };
                 diag::log(&format!(
@@ -898,9 +998,11 @@ impl TextService {
             Doing::Key => "while easime handled a key",
             Doing::Nothing => "between keys",
         };
-        let document = match context.and_then(transitory) {
-            Some(true) => "transitory",
-            Some(false) => "the program's own",
+        let document = match context.and_then(document_kind) {
+            Some(mode::Document::Native) => "the program's own",
+            Some(mode::Document::TransitoryExtension) => "transitory extension",
+            Some(mode::Document::TransitoryNative) => "transitory (TSF)",
+            Some(mode::Document::LegacyBridge) => "CUAS",
             None => "unknown",
         };
         let typing = self.typist.try_borrow().ok().and_then(|typist| {
@@ -1156,10 +1258,11 @@ impl TextService {
         steps: Vec<Step>,
         parts: Vec<(Range<usize>, u32)>,
         sync: bool,
-    ) -> Result<()> {
+    ) -> std::result::Result<(), String> {
         let Some(client_id) = self.client_id() else {
             return Ok(());
         };
+        let sink = self.composition_sink().map_err(|e| format!("sink: {e}"))?;
         let language = self
             .typist
             .try_borrow()
@@ -1167,14 +1270,16 @@ impl TextService {
             .and_then(|typist| typist.as_ref().map(Typist::language))
             .unwrap_or(ime_core::Language::English);
         let keyboard = self.keyboard_language();
+        let failed_at = Rc::new(Cell::new(None));
         let session: ITfEditSession = EditSession {
             context: context.clone(),
-            sink: self.composition_sink()?,
+            sink: sink.clone(),
             composing: self.composing.clone(),
             steps: steps.clone(),
             parts: parts.clone(),
             language,
             keyboard,
+            failed_at: failed_at.clone(),
         }
         .into();
         let write = TF_ES_READWRITE.0;
@@ -1185,20 +1290,28 @@ impl TextService {
         };
         // SAFETY: the context and the session are alive for the call. The
         // session runs inside it (sync) or later (async), on this thread.
-        let mut result = self.during(Doing::Edit, || unsafe {
-            context.RequestEditSession(client_id, &session, TF_CONTEXT_EDIT_CONTEXT_FLAGS(first))
-        })?;
+        let mut result = self
+            .during(Doing::Edit, || unsafe {
+                context.RequestEditSession(
+                    client_id,
+                    &session,
+                    TF_CONTEXT_EDIT_CONTEXT_FLAGS(first),
+                )
+            })
+            .map_err(|e| format!("RequestEditSession: {e}"))?;
         if result == TF_E_SYNCHRONOUS {
             // The application could not grant the lock now: have the text put
             // in when it can.
+            failed_at.set(None);
             let session: ITfEditSession = EditSession {
                 context: context.clone(),
-                sink: self.composition_sink()?,
+                sink,
                 composing: self.composing.clone(),
                 steps,
                 parts,
                 language,
                 keyboard,
+                failed_at: failed_at.clone(),
             }
             .into();
             // SAFETY: as above.
@@ -1208,9 +1321,13 @@ impl TextService {
                     &session,
                     TF_CONTEXT_EDIT_CONTEXT_FLAGS(TF_ES_ASYNCDONTCARE.0 | write),
                 )
-            }?;
+            }
+            .map_err(|e| format!("RequestEditSession(async): {e}"))?;
         }
-        result.ok()
+        result.ok().map_err(|e| match failed_at.get() {
+            Some(step) => format!("{step}: {e}"),
+            None => e.to_string(),
+        })
     }
 
     /// The composition is over without a key (the focus moved on, the service
@@ -1539,20 +1656,31 @@ impl ITfCompositionSink_Impl for TextService_Impl {
                 .ok()
                 .and_then(|composing| composing.as_ref().map(|c| c.context.clone()));
             self.note_ended(ended_context.as_ref());
-            if let Ok(mut composing) = self.composing.try_borrow_mut()
-                && let Some(ended) = composing.take()
-            {
-                // What stays in the document is finished text: no underline.
-                let composition = composition.ok().unwrap_or(&ended.composition);
-                if let Err(e) = display::unmark(&ended.context, composition, write) {
-                    diag::log_key(|| format!("underline not taken off: {e}"));
-                }
-                // The syllable stays as finished text with the cursor after it.
-                if let Err(e) = settle_selection(&ended.context, composition, write) {
-                    diag::log(&format!(
-                        "could not put the cursor after the ended composition: {e}"
-                    ));
-                }
+            let ended = self
+                .composing
+                .try_borrow_mut()
+                .ok()
+                .and_then(|mut composing| {
+                    let matches = composing.as_ref().is_some_and(|current| {
+                        composition
+                            .as_ref()
+                            .is_none_or(|ended| *ended == current.composition)
+                    });
+                    matches.then(|| composing.take()).flatten()
+                });
+            let Some(ended) = ended else {
+                return Ok(());
+            };
+            // What stays in the document is finished text: no underline.
+            let terminated = composition.as_ref().unwrap_or(&ended.composition);
+            if let Err(e) = display::unmark(&ended.context, terminated, write) {
+                diag::log_key(|| format!("underline not taken off: {e}"));
+            }
+            // The syllable stays as finished text with the cursor after it.
+            if let Err(e) = settle_selection(&ended.context, terminated, write) {
+                diag::log(&format!(
+                    "could not put the cursor after the ended composition: {e}"
+                ));
             }
             if let Ok(mut typist) = self.typist.try_borrow_mut()
                 && let Some(typist) = typist.as_mut()
@@ -1641,6 +1769,8 @@ struct EditSession {
     language: ime_core::Language,
     /// The Windows language the active keyboard is listed under.
     keyboard: u16,
+    /// Which TSF step failed first, for the error log.
+    failed_at: Rc<Cell<Option<&'static str>>>,
 }
 
 impl ITfEditSession_Impl for EditSession_Impl {
@@ -1649,13 +1779,35 @@ impl ITfEditSession_Impl for EditSession_Impl {
             "DoEditSession",
             Err(windows::Win32::Foundation::E_FAIL.into()),
             || {
-                for (index, step) in self.steps.iter().enumerate() {
-                    match step {
-                        // The text of the last step stays as the composition.
-                        Step::Text(text) => {
-                            self.write(cookie, text, index + 1 == self.steps.len())?
+                let mut index = 0;
+                while index < self.steps.len() {
+                    match (&self.steps[index], self.steps.get(index + 1)) {
+                        (Step::Text(text), Some(Step::End)) => {
+                            let wide: Vec<u16> = text.encode_utf16().collect();
+                            match self.active_composition()? {
+                                Some((composition, range)) => {
+                                    // SAFETY: `range` is alive and `wide` lives for the call.
+                                    self.step("SetText", unsafe {
+                                        set_range_text(&range, cookie, &wide)
+                                    })?;
+                                    self.composing.borrow_mut().take();
+                                    self.finish_composition(cookie, &composition, false)?;
+                                }
+                                None => self.commit_without_composition(cookie, &wide)?,
+                            }
+                            index += 2;
                         }
-                        Step::End => self.end(cookie)?,
+                        // The text of the last step stays as the composition.
+                        (Step::Text(text), _) => {
+                            self.write(cookie, text, index + 1 == self.steps.len())?;
+                            index += 1;
+                        }
+                        (Step::End, _) => {
+                            if let Some(composing) = self.composing.borrow_mut().take() {
+                                self.finish_composition(cookie, &composing.composition, true)?;
+                            }
+                            index += 1;
+                        }
                     }
                 }
                 // The text is in; an underline that cannot be drawn is not
@@ -1678,43 +1830,87 @@ impl ITfEditSession_Impl for EditSession_Impl {
 }
 
 impl EditSession_Impl {
-    /// Make `text` the text of the composition, starting one at the cursor if
-    /// there is none. The cursor goes after it, unless the text `stays` as the
-    /// composition and is one Korean syllable: that is selected as an interim
-    /// character, the way Korean input works on Windows.
-    fn write(&self, cookie: u32, text: &str, stays: bool) -> Result<()> {
+    fn step<T>(&self, name: &'static str, result: Result<T>) -> Result<T> {
+        result.inspect_err(|_| {
+            if self.failed_at.get().is_none() {
+                self.failed_at.set(Some(name));
+            }
+        })
+    }
+
+    /// The active composition and its range, if one is still open. If the
+    /// application already terminated the cached composition behind our back
+    /// (`E_UNEXPECTED`), clear it so typing can continue cleanly.
+    fn active_composition(&self) -> Result<Option<(ITfComposition, ITfRange)>> {
         let existing = self
             .composing
             .borrow()
             .as_ref()
             .map(|c| c.composition.clone());
-        let composition = match existing {
-            Some(composition) => composition,
+        let Some(composition) = existing else {
+            return Ok(None);
+        };
+        // SAFETY: `composition` is a live COM pointer.
+        match unsafe { composition.GetRange() } {
+            Ok(range) => Ok(Some((composition, range))),
+            Err(e) if e.code() == E_UNEXPECTED => {
+                self.composing.borrow_mut().take();
+                diag::log_key(|| {
+                    "cached composition was already terminated; starting afresh".to_owned()
+                });
+                Ok(None)
+            }
+            Err(e) => self.step("GetRange", Err(e)),
+        }
+    }
+
+    /// Make `text` the text of the composition, starting one at the cursor if
+    /// there is none. The cursor goes after it, unless the text `stays` as the
+    /// composition and is one Korean syllable: that is selected as an interim
+    /// character, the way Korean input works on Windows.
+    fn write(&self, cookie: u32, text: &str, stays: bool) -> Result<()> {
+        let mut created_now = false;
+        let (composition, range) = match self.active_composition()? {
+            Some(active) => active,
             None => {
-                let insert: ITfInsertAtSelection = self.context.cast()?;
+                let insert: ITfInsertAtSelection =
+                    self.step("cast ITfInsertAtSelection", self.context.cast())?;
                 // SAFETY: the context is alive; `QUERYONLY` inserts nothing.
-                let at_cursor =
-                    unsafe { insert.InsertTextAtSelection(cookie, TF_IAS_QUERYONLY, &[]) }?;
-                let composer: ITfContextComposition = self.context.cast()?;
+                let at_cursor = self.step("InsertTextAtSelection(query)", unsafe {
+                    query_insertion_range(&insert, cookie)
+                })?;
+                let composer: ITfContextComposition =
+                    self.step("cast ITfContextComposition", self.context.cast())?;
                 // SAFETY: the range and the sink are alive for the call.
-                let composition =
-                    unsafe { composer.StartComposition(cookie, &at_cursor, &self.sink) }?;
+                let composition = self.step("StartComposition", unsafe {
+                    composer.StartComposition(cookie, &at_cursor, &self.sink)
+                })?;
+                // SAFETY: the composition was just created.
+                let range = self.step("GetRange", unsafe { composition.GetRange() })?;
                 *self.composing.borrow_mut() = Some(Composing {
                     context: self.context.clone(),
                     composition: composition.clone(),
                 });
-                composition
+                created_now = true;
+                (composition, range)
             }
         };
-        // SAFETY: the composition is alive.
-        let range = unsafe { composition.GetRange() }?;
         let wide: Vec<u16> = text.encode_utf16().collect();
         // SAFETY: the range is alive; `wide` lives for the call.
-        unsafe { range.SetText(cookie, 0, &wide) }?;
+        if let Err(e) = unsafe { set_range_text(&range, cookie, &wide) } {
+            if created_now {
+                self.composing.borrow_mut().take();
+                // SAFETY: clean up the newly created composition on failure.
+                let _ = unsafe { composition.EndComposition(cookie) };
+            }
+            return self.step("SetText", Err(e));
+        }
         let interim = stays && mode::interim_character(self.language, wide.len(), self.keyboard);
         if !interim {
             // SAFETY: as above.
-            unsafe { range.Collapse(cookie, TF_ANCHOR_END) }?;
+            if let Err(e) = unsafe { range.Collapse(cookie, TF_ANCHOR_END) } {
+                return self.step("Collapse", Err(e));
+            }
         }
         let moved = select(&self.context, cookie, range, interim);
         // The text is written; a cursor that could not be moved must not stop
@@ -1725,22 +1921,135 @@ impl EditSession_Impl {
         Ok(())
     }
 
-    /// End the composition; its text stays in the document.
-    fn end(&self, cookie: u32) -> Result<()> {
-        let taken = self.composing.borrow_mut().take();
-        if let Some(composing) = taken {
-            // What stays in the document is finished text: no underline.
-            if let Err(e) = display::unmark(&composing.context, &composing.composition, cookie) {
-                diag::log_key(|| format!("underline not taken off: {e}"));
-            }
-            // And the cursor after it, not the interim selection on it.
-            if let Err(e) = settle_selection(&composing.context, &composing.composition, cookie) {
+    /// Commit `wide` when no composition is active (`plan_outside` or a
+    /// pre-ended composition): start a composition, write the text, shrink the
+    /// composition with `ShiftStart` so CUAS treats it as committed text, and end
+    /// it. Falls back to `InsertTextAtSelection` if the context refuses or
+    /// immediately terminates a temporary composition.
+    fn commit_without_composition(&self, cookie: u32, wide: &[u16]) -> Result<()> {
+        if wide.is_empty() {
+            return Ok(());
+        }
+        let insert: ITfInsertAtSelection =
+            self.step("cast ITfInsertAtSelection", self.context.cast())?;
+        let insert_directly = || -> Result<()> {
+            // SAFETY: the context is alive and `wide` lives for the call.
+            let inserted = self.step("InsertTextAtSelection(commit)", unsafe {
+                insert.InsertTextAtSelection(cookie, INSERT_TEXT_AT_SELECTION_FLAGS(0), wide)
+            })?;
+            // SAFETY: the range is alive.
+            let _ = unsafe { inserted.Collapse(cookie, TF_ANCHOR_END) };
+            if let Err(e) = select(&self.context, cookie, inserted, false) {
                 diag::log(&format!("could not put the cursor after the text: {e}"));
             }
-            // SAFETY: the composition is alive.
-            unsafe { composing.composition.EndComposition(cookie) }?;
+            Ok(())
+        };
+        // SAFETY: the context is alive; `QUERYONLY` inserts nothing.
+        let at_cursor = self.step("InsertTextAtSelection(query)", unsafe {
+            query_insertion_range(&insert, cookie)
+        })?;
+        let composer: ITfContextComposition =
+            self.step("cast ITfContextComposition", self.context.cast())?;
+        // SAFETY: the range and the sink are alive for the call.
+        let composition = match unsafe { composer.StartComposition(cookie, &at_cursor, &self.sink) }
+        {
+            Ok(composition) => composition,
+            Err(e) => {
+                diag::log(&format!(
+                    "StartComposition failed when committing ({e}); inserting directly"
+                ));
+                return insert_directly();
+            }
+        };
+        // SAFETY: the composition was just created.
+        let range = match unsafe { composition.GetRange() } {
+            Ok(range) => range,
+            Err(e) if e.code() == E_UNEXPECTED => {
+                diag::log("composition terminated during StartComposition; inserting directly");
+                return insert_directly();
+            }
+            Err(e) => return self.step("GetRange", Err(e)),
+        };
+        // SAFETY: the range is alive; `wide` lives for the call.
+        if let Err(e) = unsafe { set_range_text(&range, cookie, wide) } {
+            if e.code() == E_UNEXPECTED {
+                diag::log("composition terminated before SetText; inserting directly");
+                return insert_directly();
+            }
+            // SAFETY: clean up the newly created composition on failure.
+            let _ = unsafe { composition.EndComposition(cookie) };
+            return self.step("SetText", Err(e));
         }
-        Ok(())
+        self.finish_composition(cookie, &composition, false)
+    }
+
+    /// End `composition`; its text stays in the document.
+    fn finish_composition(
+        &self,
+        cookie: u32,
+        composition: &ITfComposition,
+        settle_existing_selection: bool,
+    ) -> Result<()> {
+        if let Err(e) = display::unmark(&self.context, composition, cookie) {
+            diag::log_key(|| format!("underline not taken off: {e}"));
+        }
+        if settle_existing_selection
+            && let Err(e) = settle_selection(&self.context, composition, cookie)
+        {
+            diag::log(&format!("could not put the cursor after the text: {e}"));
+        }
+        // SAFETY: the composition and edit cookie are alive.
+        match unsafe { composition.GetRange() } {
+            Ok(range) => {
+                // SAFETY: the range and edit cookie are alive.
+                let empty = unsafe { range.IsEmpty(cookie) }.is_ok_and(|empty| empty.as_bool());
+                if !empty {
+                    if let Ok(after) = unsafe { range.Clone() }
+                        && unsafe { after.Collapse(cookie, TF_ANCHOR_END) }.is_ok()
+                    {
+                        // Push finished text out of the composition range so CUAS
+                        // emits `GCS_RESULTSTR` and clears `GUID_PROP_COMPOSING`.
+                        let shifted = unsafe { composition.ShiftStart(cookie, &after) };
+                        let already_ended = match &shifted {
+                            Ok(()) => false,
+                            Err(e) if e.code() == E_UNEXPECTED => true,
+                            Err(e) => {
+                                diag::log(&format!("could not shift composition start: {e}"));
+                                false
+                            }
+                        };
+                        if !settle_existing_selection
+                            && let Err(e) = select(&self.context, cookie, after, false)
+                        {
+                            diag::log(&format!("could not put the cursor after the text: {e}"));
+                        }
+                        if already_ended {
+                            return Ok(());
+                        }
+                    }
+                } else if !settle_existing_selection
+                    && let Err(e) = select(&self.context, cookie, range, false)
+                {
+                    diag::log(&format!("could not put the cursor after the text: {e}"));
+                }
+            }
+            Err(e) if e.code() == E_UNEXPECTED => {
+                diag::log_key(|| {
+                    "composition was already terminated before finish_composition".to_owned()
+                });
+                return Ok(());
+            }
+            Err(e) => diag::log_key(|| format!("composition range before finish: {e}")),
+        }
+        // SAFETY: the composition is alive.
+        match unsafe { composition.EndComposition(cookie) } {
+            Ok(()) => Ok(()),
+            Err(e) if e.code() == E_UNEXPECTED => {
+                diag::log_key(|| "composition was already terminated on EndComposition".to_owned());
+                Ok(())
+            }
+            Err(e) => self.step("EndComposition", Err(e)),
+        }
     }
 }
 

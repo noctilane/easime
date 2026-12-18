@@ -38,7 +38,7 @@ use windows::Win32::UI::TextServices::{
     GUID_LBI_INPUTMODE, GUID_PROP_ATTRIBUTE, GUID_TFCAT_TIP_KEYBOARD, IEnumITfCompositionView,
     ITextStoreACP, ITextStoreACP_Impl, ITextStoreACPSink, ITfCandidateListUIElement,
     ITfCategoryMgr, ITfCompartmentMgr, ITfCompositionView, ITfContext, ITfContextComposition,
-    ITfContextOwnerCompositionServices, ITfDisplayAttributeMgr, ITfEditSession,
+    ITfContextOwnerCompositionServices, ITfDisplayAttributeMgr, ITfDocumentMgr, ITfEditSession,
     ITfEditSession_Impl, ITfFnConfigure, ITfFunction, ITfInputProcessorProfileMgr, ITfKeystrokeMgr,
     ITfLangBarItemButton, ITfLangBarItemMgr, ITfMenu, ITfMenu_Impl, ITfRange, ITfSource,
     ITfThreadMgr, ITfUIElementMgr, ITfUIElementSink, ITfUIElementSink_Impl, TEXT_STORE_LOCK_FLAGS,
@@ -46,9 +46,9 @@ use windows::Win32::UI::TextServices::{
     TF_ES_SYNC, TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
     TF_IPPMF_ENABLEPROFILE, TF_IPPMF_FORPROCESS, TF_LANGBARITEMINFO, TF_LBI_CLK_LEFT,
     TF_LBI_CLK_RIGHT, TF_LBI_STYLE_SHOWNINTRAY, TF_LBMENUF_RADIOCHECKED, TF_LBMENUF_SEPARATOR,
-    TF_LS_DOT, TF_PROFILETYPE_INPUTPROCESSOR, TS_AE_END, TS_ATTRVAL, TS_E_SYNCHRONOUS, TS_LF_SYNC,
-    TS_RT_PLAIN, TS_RUNINFO, TS_S_ASYNC, TS_SELECTION_ACP, TS_SELECTIONSTYLE, TS_STATUS,
-    TS_TEXTCHANGE,
+    TF_LS_DOT, TF_PROFILETYPE_INPUTPROCESSOR, TF_SS_TRANSITORY, TS_AE_END, TS_ATTRVAL,
+    TS_E_SYNCHRONOUS, TS_LF_SYNC, TS_RT_PLAIN, TS_RUNINFO, TS_S_ASYNC, TS_SELECTION_ACP,
+    TS_SELECTIONSTYLE, TS_SS_NOHIDDENTEXT, TS_SS_TRANSITORY, TS_STATUS, TS_TEXTCHANGE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyIcon, DestroyWindow, DispatchMessageW, FindWindowW, GetWindowRect,
@@ -147,6 +147,7 @@ impl Field {
 #[implement(ITextStoreACP)]
 struct TextStore {
     field: Rc<RefCell<Field>>,
+    static_flags: Rc<Cell<u32>>,
     sink: RefCell<Option<ITextStoreACPSink>>,
     locked: Cell<bool>,
 }
@@ -197,7 +198,10 @@ impl ITextStoreACP_Impl for TextStore_Impl {
     }
 
     fn GetStatus(&self) -> Result<TS_STATUS> {
-        Ok(TS_STATUS::default())
+        Ok(TS_STATUS {
+            dwStaticFlags: self.static_flags.get(),
+            ..TS_STATUS::default()
+        })
     }
 
     fn QueryInsert(
@@ -311,8 +315,12 @@ impl ITextStoreACP_Impl for TextStore_Impl {
         text: &PCWSTR,
         cch: u32,
     ) -> Result<TS_TEXTCHANGE> {
-        // SAFETY: TSF passes `cch` UTF-16 units.
-        let wide = unsafe { std::slice::from_raw_parts(text.0, cch as usize) };
+        let wide = if cch == 0 || text.is_null() {
+            &[]
+        } else {
+            // SAFETY: TSF passes `cch` UTF-16 units.
+            unsafe { std::slice::from_raw_parts(text.0, cch as usize) }
+        };
         let mut field = self.field.borrow_mut();
         field.trace.push(format!(
             "SetText {start}..{end} {:?}",
@@ -386,13 +394,21 @@ impl ITextStoreACP_Impl for TextStore_Impl {
         if flags & windows::Win32::UI::TextServices::TS_IAS_QUERYONLY != 0 {
             // SAFETY: TSF passes valid pointers.
             unsafe {
-                *start = selection_start;
-                *end = selection_end;
+                if !start.is_null() {
+                    *start = selection_start;
+                }
+                if !end.is_null() {
+                    *end = selection_end;
+                }
             }
             return Ok(());
         }
-        // SAFETY: TSF passes `cch` UTF-16 units.
-        let wide = unsafe { std::slice::from_raw_parts(text.0, cch as usize) };
+        let wide = if cch == 0 || text.is_null() {
+            &[]
+        } else {
+            // SAFETY: TSF passes `cch` UTF-16 units.
+            unsafe { std::slice::from_raw_parts(text.0, cch as usize) }
+        };
         let mut field = self.field.borrow_mut();
         field.text.splice(
             selection_start as usize..selection_end as usize,
@@ -402,8 +418,12 @@ impl ITextStoreACP_Impl for TextStore_Impl {
         field.selection = (new_end, new_end);
         // SAFETY: TSF passes valid pointers (`change` may be null).
         unsafe {
-            *start = selection_start;
-            *end = new_end;
+            if !start.is_null() {
+                *start = selection_start;
+            }
+            if !end.is_null() {
+                *end = new_end;
+            }
             if !change.is_null() {
                 *change = TS_TEXTCHANGE {
                     acpStart: selection_start,
@@ -597,6 +617,8 @@ struct Listed {
 struct Application {
     keystrokes: ITfKeystrokeMgr,
     field: Rc<RefCell<Field>>,
+    static_flags: Rc<Cell<u32>>,
+    document: ITfDocumentMgr,
     thread_manager: ITfThreadMgr,
     elements: Rc<Elements>,
     /// Set to make the application end every composition right after each key
@@ -1015,8 +1037,10 @@ fn type_through_tsf() {
 
     // The application's document.
     let field = Rc::new(RefCell::new(Field::default()));
+    let static_flags = Rc::new(Cell::new(0u32));
     let store: ITextStoreACP = TextStore {
         field: field.clone(),
+        static_flags: static_flags.clone(),
         sink: RefCell::new(None),
         locked: Cell::new(false),
     }
@@ -1121,6 +1145,8 @@ fn type_through_tsf() {
     let application = Application {
         keystrokes,
         field: field.clone(),
+        static_flags,
+        document: document.clone(),
         thread_manager: thread_manager.clone(),
         elements,
         ends: RefCell::new(None),
@@ -1440,6 +1466,90 @@ fn scenario(app: &Application, context: &ITfContext, client: u32) {
     a_key_of_the_applications_finishes_while_asked(app, context);
     the_japanese_keyboard(app);
     a_reading_kept_out_of_the_document(app, context);
+    transitory_tsf_app_and_cuas_distinction(app, context, client);
+}
+
+/// Real Windows apps using TSF (Chrome, Edge, Electron/VS Code, Windows
+/// Terminal) also set `TF_SS_TRANSITORY` on their text store, whereas only
+/// legacy IMM32 bridges (CUAS, e.g. Excel) also set the CUAS emulated
+/// compartment on the `ITfDocumentMgr`. Under a Korean keyboard, TSF-native
+/// `TF_SS_TRANSITORY` apps must compose Japanese inline, while real CUAS
+/// documents use the outside reading window and commit via `ShiftStart` +
+/// `EndComposition`.
+fn transitory_tsf_app_and_cuas_distinction(app: &Application, context: &ITfContext, client: u32) {
+    const GUID_CUAS_EMULATED: GUID = GUID::from_u128(0xa94c5fd2_c471_4031_9546_709c17300cb9);
+    let pretend = |name: &str, value: &str| {
+        // SAFETY: nothing else reads the environment at the same time.
+        unsafe { std::env::set_var(name, value) }
+    };
+    pretend("EASIME_DEBUG_KEYBOARD", "0412");
+    pretend("EASIME_DEBUG_TRANSITORY", "0");
+
+    // Part A: Chromium / Windows Terminal simulation (TSF-native with TF_SS_TRANSITORY).
+    app.static_flags.set(TS_SS_TRANSITORY | TS_SS_NOHIDDENTEXT);
+    // SAFETY: the context is alive for the call.
+    let status = unsafe { context.GetStatus() }.expect("context status");
+    assert_ne!(
+        status.dwStaticFlags & TF_SS_TRANSITORY,
+        0,
+        "TSF forwards TS_SS_TRANSITORY"
+    );
+
+    assert!(app.press(VK_HANGUL, 0x72, None), "English to Korean");
+    assert!(app.press(VK_HANGUL, 0x72, None), "Korean to Japanese");
+    let before = app.text();
+    app.letters("nihon");
+    assert_eq!(
+        app.text(),
+        format!("{before}にほn"),
+        "TSF-native TF_SS_TRANSITORY apps compose Japanese inline"
+    );
+    assert_eq!(compositions(context), 1);
+    assert!(
+        candidate_box().is_none(),
+        "reading stays in the document, not the fallback window"
+    );
+    assert!(app.press(VK_SPACE, 0x39, Some(" ")));
+    assert_eq!(app.text(), format!("{before}日本"));
+    assert!(candidate_box().is_some());
+    assert!(app.press(VK_RETURN, 0x1C, Some("\n")));
+    assert_eq!(app.text(), format!("{before}日本"));
+    assert_eq!(compositions(context), 0);
+    assert!(candidate_box().is_none());
+
+    // Part B: Real CUAS emulated document compartment on ITfDocumentMgr.
+    app.static_flags.set(TS_SS_TRANSITORY);
+    let doc_compartments: ITfCompartmentMgr = app.document.cast().unwrap();
+    // SAFETY: the compartment manager is alive; GUID and VARIANT live for the call.
+    let cuas = unsafe { doc_compartments.GetCompartment(&GUID_CUAS_EMULATED) }.unwrap();
+    unsafe { cuas.SetValue(client, &VARIANT::from(1i32)) }.expect("setting CUAS flag");
+
+    let before = app.text();
+    app.letters("nihon");
+    assert_eq!(
+        app.text(),
+        before,
+        "CUAS bridge keeps the reading out of the document"
+    );
+    assert_eq!(compositions(context), 0);
+    assert!(candidate_box().is_some());
+    assert!(app.press(VK_SPACE, 0x39, Some(" ")));
+    assert!(candidate_box().is_some());
+    assert!(app.press(VK_RETURN, 0x1C, Some("\n")));
+    assert_eq!(
+        app.text(),
+        format!("{before}日本"),
+        "committed text lands in a CUAS document"
+    );
+    assert_eq!(compositions(context), 0);
+    assert!(candidate_box().is_none());
+
+    // Restore clean state and return cycle to English.
+    // SAFETY: as above.
+    unsafe { cuas.SetValue(client, &VARIANT::from(0i32)) }.expect("clearing CUAS flag");
+    app.static_flags.set(0);
+    pretend("EASIME_DEBUG_KEYBOARD", "0409");
+    assert!(app.press(VK_HANGUL, 0x72, None), "Japanese to English");
 }
 
 /// A program on the old input method interface, easime chosen under the Korean
