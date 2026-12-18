@@ -64,11 +64,22 @@ impl Painter {
             .collect()
     }
 
+    #[cfg(test)]
     pub fn render(
         &self,
         list: &CandidateList,
         reading: &str,
         language: Language,
+    ) -> Option<Bitmap> {
+        self.render_scaled(list, reading, language, 1)
+    }
+
+    pub fn render_scaled(
+        &self,
+        list: &CandidateList,
+        reading: &str,
+        language: Language,
+        scale: u32,
     ) -> Option<Bitmap> {
         let fonts = self.chain(language);
         if font_in(&fonts, 'A').is_none()
@@ -77,8 +88,14 @@ impl Painter {
         {
             return None;
         }
+        let su = scale.max(1);
+        let s = su as f32;
+        let header = HEADER * su;
+        let row_h = ROW * su;
+        let footer_h = FOOTER * su;
+        let margin = MARGIN * s;
         let (start, end) = (list.page_start(), list.page_end());
-        let height = HEADER + (end - start) as u32 * ROW + FOOTER;
+        let height = header + (end - start) as u32 * row_h + footer_h;
         let labels: Vec<String> = (start..end)
             .map(|index| Self::label(&fonts, &list.items[index]))
             .collect();
@@ -87,7 +104,7 @@ impl Painter {
             list.page_number(),
             list.page_count()
         );
-        let width = Self::width_for(&fonts, list, reading, &labels, &footer);
+        let width = Self::width_for(&fonts, list, reading, &labels, &footer, su);
         let mut bitmap = Bitmap {
             width,
             height,
@@ -95,12 +112,22 @@ impl Painter {
             data: [BACKGROUND[2], BACKGROUND[1], BACKGROUND[0], 255]
                 .repeat((width * height) as usize),
         };
-        self.text(&fonts, &mut bitmap, reading, 12.0, 24.0, 17.0, TEXT);
+        self.text(
+            &fonts,
+            &mut bitmap,
+            reading,
+            12.0 * s,
+            24.0 * s,
+            17.0 * s,
+            margin,
+            TEXT,
+        );
+        let pad = 4 * su;
         for (row, index) in (start..end).enumerate() {
-            let top = HEADER + row as u32 * ROW;
+            let top = header + row as u32 * row_h;
             if index == list.selected {
-                for y in top..top + ROW {
-                    for x in 4..width - 4 {
+                for y in top..top + row_h {
+                    for x in pad..width - pad {
                         let offset = ((y * width + x) * 4) as usize;
                         bitmap.data[offset..offset + 3].copy_from_slice(&[
                             SELECTED[2],
@@ -119,9 +146,10 @@ impl Painter {
                 &fonts,
                 &mut bitmap,
                 &number,
-                10.0,
-                (top + 24) as f32,
-                17.0,
+                10.0 * s,
+                (top + 24 * su) as f32,
+                17.0 * s,
+                margin,
                 TEXT,
             );
             let label = &labels[row];
@@ -129,9 +157,10 @@ impl Painter {
                 &fonts,
                 &mut bitmap,
                 label,
-                52.0,
-                (top + 25) as f32,
-                23.0,
+                52.0 * s,
+                (top + 25 * su) as f32,
+                23.0 * s,
+                margin,
                 TEXT,
             );
             if let Some(annotation) = list.annotations.get(index) {
@@ -139,9 +168,10 @@ impl Painter {
                     &fonts,
                     &mut bitmap,
                     annotation,
-                    (candidate_end + 12.0).max(100.0),
-                    (top + 24) as f32,
-                    17.0,
+                    (candidate_end + margin).max(100.0 * s),
+                    (top + 24 * su) as f32,
+                    17.0 * s,
+                    margin,
                     TEXT,
                 );
             }
@@ -150,9 +180,10 @@ impl Painter {
             &fonts,
             &mut bitmap,
             &footer,
-            12.0,
-            (height - 10) as f32,
-            14.0,
+            12.0 * s,
+            (height - 10 * su) as f32,
+            14.0 * s,
+            margin,
             TEXT,
         );
         Some(bitmap)
@@ -188,26 +219,34 @@ impl Painter {
             .sum()
     }
 
-    /// The window width that shows the whole page: at least [`WIDTH`], at most
-    /// [`MAX_WIDTH`].
+    /// The window width that shows the whole page: at least `WIDTH * scale`,
+    /// at most `MAX_WIDTH * scale`, always a multiple of `scale`.
     fn width_for(
         fonts: &[&FontVec],
         list: &CandidateList,
         reading: &str,
         labels: &[String],
         footer: &str,
+        scale: u32,
     ) -> u32 {
-        let mut right = 12.0 + Self::measure(fonts, reading, 17.0);
-        right = right.max(12.0 + Self::measure(fonts, footer, 14.0));
+        let su = scale.max(1);
+        let s = su as f32;
+        let margin = MARGIN * s;
+        let mut right = 12.0 * s + Self::measure(fonts, reading, 17.0 * s);
+        right = right.max(12.0 * s + Self::measure(fonts, footer, 14.0 * s));
         for (row, label) in labels.iter().enumerate() {
-            let candidate_end = 52.0 + Self::measure(fonts, label, 23.0);
+            let candidate_end = 52.0 * s + Self::measure(fonts, label, 23.0 * s);
             right = right.max(candidate_end);
             if let Some(annotation) = list.annotations.get(list.page_start() + row) {
-                let start = (candidate_end + 12.0).max(100.0);
-                right = right.max(start + Self::measure(fonts, annotation, 17.0));
+                let start = (candidate_end + margin).max(100.0 * s);
+                right = right.max(start + Self::measure(fonts, annotation, 17.0 * s));
             }
         }
-        ((right + MARGIN).ceil() as u32).clamp(WIDTH, MAX_WIDTH)
+        let needed = (right + margin).ceil() as u32;
+        needed
+            .div_ceil(su)
+            .saturating_mul(su)
+            .clamp(WIDTH * su, MAX_WIDTH * su)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -219,9 +258,10 @@ impl Painter {
         mut x: f32,
         baseline: f32,
         size: f32,
+        margin: f32,
         color: [u8; 3],
     ) -> f32 {
-        let limit = bitmap.width as f32 - MARGIN;
+        let limit = bitmap.width as f32 - margin;
         // Text that does not fit ends in an ellipsis instead of being cut off.
         let ellipsis_width = if font_in(fonts, '…').is_some() {
             Self::measure(fonts, "…", size)
@@ -491,5 +531,27 @@ mod tests {
         } else {
             eprintln!("SKIPPED: needs a Korean and a Japanese font to compare the order");
         }
+    }
+
+    #[test]
+    fn scaled_rendering_doubles_dimensions_as_exact_multiples_and_draws_glyphs() {
+        let painter = Painter::new();
+        assert!(painter.available(), "candidate tests require a system font");
+        let list = CandidateList {
+            items: vec!["1".into(), "W".repeat(30)],
+            annotations: vec!["a".into(), "W".repeat(10)],
+            ..CandidateList::default()
+        };
+        let s1 = painter
+            .render_scaled(&list, "한", Language::Korean, 1)
+            .unwrap();
+        let s2 = painter
+            .render_scaled(&list, "한", Language::Korean, 2)
+            .unwrap();
+        assert_eq!(s2.width % 2, 0);
+        assert_eq!(s2.height, s1.height * 2);
+        assert_eq!(s2.stride, s2.width * 4);
+        assert_eq!(s2.data.len(), (s2.stride * s2.height) as usize);
+        assert!(s2.glyph_pixels() > s1.glyph_pixels());
     }
 }

@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use wayland_server::protocol::wl_buffer::{self, WlBuffer};
 use wayland_server::protocol::wl_compositor::{self, WlCompositor};
+use wayland_server::protocol::wl_output::{self, WlOutput};
 use wayland_server::protocol::wl_region::{self, WlRegion};
 use wayland_server::protocol::wl_shm::{self, WlShm};
 use wayland_server::protocol::wl_shm_pool::{self, WlShmPool};
@@ -71,6 +72,9 @@ pub enum PanelEv {
     SetInputRegion {
         empty: bool,
     },
+    SetBufferScale {
+        scale: i32,
+    },
     ShmPool {
         size: i32,
     },
@@ -97,6 +101,8 @@ pub enum PanelEv {
 #[derive(Debug, Clone, Copy)]
 pub struct Globals {
     pub compositor: bool,
+    pub compositor_version: u32,
+    pub output_scale: Option<i32>,
     pub shm: bool,
     pub input_panel: bool,
 }
@@ -105,6 +111,8 @@ impl Default for Globals {
     fn default() -> Self {
         Self {
             compositor: true,
+            compositor_version: 6,
+            output_scale: None,
             shm: true,
             input_panel: true,
         }
@@ -183,7 +191,8 @@ impl Dispatch<WlCompositor, ()> for State {
     ) {
         match request {
             wl_compositor::Request::CreateSurface { id } => {
-                data_init.init(id, SurfaceData::default());
+                let surface = data_init.init(id, SurfaceData::default());
+                state.panel_surface = Some(surface);
                 state.panel_log.push(PanelEv::SurfaceCreated);
             }
             wl_compositor::Request::CreateRegion { id } => {
@@ -191,6 +200,41 @@ impl Dispatch<WlCompositor, ()> for State {
                 state.panel_log.push(PanelEv::RegionCreated);
             }
             other => panic!("unexpected wl_compositor request: {other:?}"),
+        }
+    }
+}
+
+impl GlobalDispatch<WlOutput, i32> for State {
+    fn bind(
+        state: &mut Self,
+        _: &DisplayHandle,
+        _: &Client,
+        resource: New<WlOutput>,
+        scale: &i32,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let output = data_init.init(resource, ());
+        if output.version() >= 2 {
+            output.scale(*scale);
+            output.done();
+        }
+        state.output = Some(output);
+    }
+}
+
+impl Dispatch<WlOutput, ()> for State {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlOutput,
+        request: wl_output::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_output::Request::Release => {}
+            other => panic!("unexpected wl_output request: {other:?}"),
         }
     }
 }
@@ -239,6 +283,9 @@ impl Dispatch<WlSurface, SurfaceData> for State {
                 });
                 state.panel_log.push(PanelEv::SetInputRegion { empty });
             }
+            wl_surface::Request::SetBufferScale { scale } => {
+                state.panel_log.push(PanelEv::SetBufferScale { scale });
+            }
             wl_surface::Request::Commit => {
                 let pending = data.pending.lock().unwrap().take();
                 let (attached_null, buffer) = match pending {
@@ -255,7 +302,7 @@ impl Dispatch<WlSurface, SurfaceData> for State {
                 });
             }
             wl_surface::Request::Destroy => state.panel_log.push(PanelEv::SurfaceDestroyed),
-            // Damage, frame callbacks, scale, transform: not interesting.
+            // Damage, frame callbacks, transform: not interesting.
             _ => {}
         }
     }

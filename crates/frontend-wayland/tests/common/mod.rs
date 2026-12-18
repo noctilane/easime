@@ -38,7 +38,9 @@ use self::protocol::zwp_input_panel_v1::ZwpInputPanelV1;
 mod panel;
 pub use self::panel::{Globals, PanelEv, Shot};
 use wayland_server::protocol::wl_compositor::WlCompositor;
+use wayland_server::protocol::wl_output::WlOutput;
 use wayland_server::protocol::wl_shm::WlShm;
+use wayland_server::protocol::wl_surface::WlSurface;
 
 /// Server-side bindings for the shipped protocol XML (generated here so the
 /// crate itself does not need server code).
@@ -113,6 +115,8 @@ pub struct State {
     pub panel_log: Vec<PanelEv>,
     /// True while the latest commit left a buffer attached.
     pub panel_mapped: bool,
+    panel_surface: Option<WlSurface>,
+    output: Option<WlOutput>,
     input_method: Option<ZwpInputMethodV1>,
     context: Option<ZwpInputMethodContextV1>,
     keyboard: Option<WlKeyboard>,
@@ -341,7 +345,12 @@ impl Fake {
         if globals.compositor {
             display
                 .handle()
-                .create_global::<State, WlCompositor, ()>(4, ());
+                .create_global::<State, WlCompositor, ()>(globals.compositor_version, ());
+        }
+        if let Some(scale) = globals.output_scale {
+            display
+                .handle()
+                .create_global::<State, WlOutput, i32>(4, scale);
         }
         if globals.shm {
             display.handle().create_global::<State, WlShm, ()>(1, ());
@@ -692,6 +701,27 @@ impl Fake {
     /// True if the panel surface currently has a buffer attached.
     pub fn indicator_mapped(&self) -> bool {
         self.state.panel_mapped
+    }
+
+    /// Ask the panel surface to render for `scale` (`wl_surface.preferred_buffer_scale`).
+    pub fn send_preferred_buffer_scale(&mut self, scale: i32) {
+        self.wait_until("the panel surface to be created", |s| {
+            s.panel_surface.is_some()
+        });
+        let surface = self.state.panel_surface.as_ref().expect("panel surface");
+        surface.preferred_buffer_scale(scale);
+        self.display.flush_clients().expect("flush");
+    }
+
+    /// Notify the panel surface that it entered the fake `wl_output`.
+    pub fn send_surface_enter_output(&mut self) {
+        self.wait_until("the panel surface and output to be ready", |s| {
+            s.panel_surface.is_some() && s.output.is_some()
+        });
+        let surface = self.state.panel_surface.as_ref().expect("panel surface");
+        let output = self.state.output.as_ref().expect("wl_output");
+        surface.enter(output);
+        self.display.flush_clients().expect("flush");
     }
 
     /// Wait for the client to catch up, then take the panel events.

@@ -142,9 +142,11 @@ fn the_icon_registers_shows_the_language_and_follows_it() {
 
     // The daemon's side.
     let (asked_sender, asked) = std::sync::mpsc::channel();
-    let (select, next) = (asked_sender.clone(), asked_sender);
+    let (open, select, next) = (asked_sender.clone(), asked_sender.clone(), asked_sender);
     let news = easime::tray::start_with(easime::tray::Actions {
-        open_settings: Box::new(|| {}),
+        open_settings: Box::new(move || {
+            let _ = open.send("settings".to_owned());
+        }),
         select_language: Box::new(move |language| {
             let _ = select.send(format!("select {language:?}"));
         }),
@@ -198,6 +200,66 @@ fn the_icon_registers_shows_the_language_and_follows_it() {
     // A click on the icon, as the shell sends it, asks for the next language.
     item.call_method("Activate", &(10i32, 20i32)).unwrap();
     assert_eq!(asked.recv_timeout(TIMEOUT).unwrap(), "next");
+
+    // Right-click context menu over com.canonical.dbusmenu: clicking a language
+    // item selects it, and clicking the settings entry opens settings.
+    let menu: Proxy = proxy::Builder::new(&host)
+        .destination(destination.as_str())
+        .unwrap()
+        .path("/MenuBar")
+        .unwrap()
+        .interface("com.canonical.dbusmenu")
+        .unwrap()
+        .cache_properties(CacheProperties::No)
+        .build()
+        .unwrap();
+    type RawLayout = (
+        i32,
+        std::collections::HashMap<String, OwnedValue>,
+        Vec<OwnedValue>,
+    );
+    let (_, root): (u32, RawLayout) = menu
+        .call("GetLayout", &(0i32, -1i32, Vec::<String>::new()))
+        .unwrap();
+    let mut english_id = None;
+    let mut settings_id = None;
+    for child in &root.2 {
+        let zbus::zvariant::Value::Structure(structure) = &**child else {
+            continue;
+        };
+        let fields = structure.fields();
+        let Ok(id) = i32::try_from(&fields[0]) else {
+            continue;
+        };
+        if let zbus::zvariant::Value::Dict(props) = &fields[1]
+            && let Ok(Some(label)) = props.get::<&str, String>(&"label")
+        {
+            if label == "English" {
+                english_id = Some(id);
+            } else if label.contains("easime") {
+                settings_id = Some(id);
+            }
+        }
+    }
+    let english_id = english_id.expect("English radio item in dbusmenu");
+    let settings_id = settings_id.expect("settings item in dbusmenu");
+    menu.call_method(
+        "Event",
+        &(english_id, "clicked", zbus::zvariant::Value::from(""), 0u32),
+    )
+    .unwrap();
+    assert_eq!(asked.recv_timeout(TIMEOUT).unwrap(), "select English");
+    menu.call_method(
+        "Event",
+        &(
+            settings_id,
+            "clicked",
+            zbus::zvariant::Value::from(""),
+            0u32,
+        ),
+    )
+    .unwrap();
+    assert_eq!(asked.recv_timeout(TIMEOUT).unwrap(), "settings");
 
     // A language change changes what the shell sees.
     news.send((

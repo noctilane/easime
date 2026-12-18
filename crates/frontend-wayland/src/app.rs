@@ -44,12 +44,15 @@ use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_ini
 use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard};
+use wayland_client::protocol::wl_output::{self, WlOutput};
 use wayland_client::protocol::wl_region::WlRegion;
-use wayland_client::protocol::wl_registry::WlRegistry;
+use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_shm::WlShm;
 use wayland_client::protocol::wl_shm_pool::WlShmPool;
-use wayland_client::protocol::wl_surface::WlSurface;
-use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum, event_created_child};
+use wayland_client::protocol::wl_surface::{self, WlSurface};
+use wayland_client::{
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, event_created_child,
+};
 use xkbcommon::xkb;
 
 /// Preedit style value for "underline" (see text-input-v1 `preedit_style`).
@@ -148,6 +151,7 @@ pub(crate) struct App {
     settings: Option<Settings>,
     /// The language indicator box; `None` if the compositor cannot show it.
     panel: Option<Panel>,
+    outputs: HashMap<u32, WlOutput>,
     indicator: IndicatorSettings,
     /// Fires when the indicator box has been shown long enough.
     indicator_timer: Timer,
@@ -194,6 +198,7 @@ impl App {
             timer: Timer::new()?,
             settings: None,
             panel: None,
+            outputs: HashMap::new(),
             indicator: IndicatorSettings::from_config(config),
             indicator_timer: Timer::new()?,
             candidates_visible: false,
@@ -718,13 +723,78 @@ impl App {
 
 impl Dispatch<WlRegistry, GlobalListContents> for App {
     fn event(
-        _: &mut Self,
-        _: &WlRegistry,
-        _: <WlRegistry as wayland_client::Proxy>::Event,
+        app: &mut Self,
+        registry: &WlRegistry,
+        event: wl_registry::Event,
         _: &GlobalListContents,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_registry::Event::Global {
+                name,
+                interface,
+                version,
+            } if interface == WlOutput::interface().name => {
+                let output = registry.bind::<WlOutput, _, _>(name, version.min(4), qh, ());
+                app.outputs.insert(name, output);
+            }
+            wl_registry::Event::GlobalRemove { name } => {
+                if let Some(output) = app.outputs.remove(&name) {
+                    if let Some(panel) = &mut app.panel {
+                        panel.remove_output(&output.id());
+                    }
+                    if output.version() >= 3 {
+                        output.release();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlSurface, ()> for App {
+    fn event(
+        app: &mut Self,
+        _: &WlSurface,
+        event: wl_surface::Event,
+        _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        let Some(panel) = &mut app.panel else {
+            return;
+        };
+        match event {
+            wl_surface::Event::PreferredBufferScale { factor } => {
+                panel.set_preferred_scale(factor);
+            }
+            wl_surface::Event::Enter { output } => {
+                panel.on_enter_output(output.id());
+            }
+            wl_surface::Event::Leave { output } => {
+                panel.on_leave_output(&output.id());
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlOutput, ()> for App {
+    fn event(
+        app: &mut Self,
+        output: &WlOutput,
+        event: wl_output::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_output::Event::Scale { factor } = event
+            && let Some(panel) = &mut app.panel
+        {
+            panel.set_output_scale(output.id(), factor);
+        }
     }
 }
 
@@ -750,7 +820,6 @@ ignore_events!(
     WlShm,
     WlShmPool,
     WlBuffer,
-    WlSurface,
     WlRegion,
     ZwpInputPanelV1,
     ZwpInputPanelSurfaceV1,
@@ -952,6 +1021,14 @@ fn serve(
     let mut app = App::new(config, dictionary).map_err(|e| startup(&e))?;
     notify_language(&app.session);
     app.panel = bind_panel(&globals, &qh);
+    let registry = globals.registry();
+    for global in globals.contents().clone_list() {
+        if global.interface == WlOutput::interface().name {
+            let output =
+                registry.bind::<WlOutput, _, _>(global.name, global.version.min(4), &qh, ());
+            app.outputs.insert(global.name, output);
+        }
+    }
     if app.indicator.enabled
         && let Some(panel) = &app.panel
     {
@@ -974,7 +1051,7 @@ fn serve(
 /// The indicator box, if the compositor offers everything it needs. The
 /// daemon works without it.
 fn bind_panel(globals: &GlobalList, qh: &QueueHandle<App>) -> Option<Panel> {
-    let compositor: Result<WlCompositor, _> = globals.bind(qh, 1..=4, ());
+    let compositor: Result<WlCompositor, _> = globals.bind(qh, 1..=6, ());
     let shm: Result<WlShm, _> = globals.bind(qh, 1..=1, ());
     let input_panel: Result<ZwpInputPanelV1, _> = globals.bind(qh, 1..=1, ());
     match (compositor, shm, input_panel) {

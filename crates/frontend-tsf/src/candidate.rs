@@ -10,7 +10,7 @@
 //! long candidate makes it wider up to a limit, past which the text ends in an
 //! ellipsis, so what is cut off is seen to be.
 
-use crate::indicator::{dpi, face_name, own_module, work_area_of};
+use crate::indicator::{dpi_at, face_name, own_module, work_area_of};
 use crate::page::Page;
 use crate::placement::{self, Rect};
 use ime_core::Language;
@@ -276,7 +276,7 @@ impl CandidateWindow {
     /// the window went, or `None` if it could not be shown.
     pub fn show(&mut self, page: &Page, language: Language, caret: Rect) -> Option<Rect> {
         let window = self.window()?;
-        let scale = dpi() as f32 / 96.0;
+        let scale = dpi_at(caret) as f32 / 96.0;
         let s = |value: i32| scaled(value, scale);
 
         // As wide as the widest line needs, within the limits.

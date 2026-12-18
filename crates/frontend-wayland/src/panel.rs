@@ -27,7 +27,9 @@
 //!   showing it does not steal typing. It does take pointer input unless the
 //!   surface's input region is empty, so we set an empty input region.
 //! * Size is whatever the surface size is (buffer size / buffer scale); there
-//!   are no extra constraints. We use scale 1.
+//!   are no extra constraints. When `wl_surface` is v3+, we render at the
+//!   compositor's preferred buffer scale (or the `wl_output` scale fallback on
+//!   v3–v5 compositors) and attach with `set_buffer_scale`.
 //! * Caveat: without a context (no focused text field) KWin has no cursor
 //!   rectangle and would put the box in the top-left corner, so we unmap the
 //!   box when the field loses focus. Text-input-v1 clients send no cursor
@@ -38,14 +40,16 @@
 //! show the box and the candidate list with their own windows.
 
 use crate::app::App;
+use crate::font::Fonts;
 use crate::indicator::{BOX_SIZE, Bitmap, glyph_for, render};
 use ime_core::{CandidateList, Language};
 use rustix::fs::{MemfdFlags, ftruncate, memfd_create};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::AsFd;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+use wayland_client::backend::ObjectId;
 use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_shm::{self, WlShm};
@@ -63,26 +67,36 @@ const LANGUAGES: [Language; 5] = [
     Language::ChineseTraditional,
 ];
 
-/// The rendered boxes, one per language glyph. Fonts are scanned once per
-/// process; this takes tens of milliseconds in release builds.
-fn bitmaps() -> &'static HashMap<char, Bitmap> {
-    static BITMAPS: OnceLock<HashMap<char, Bitmap>> = OnceLock::new();
-    BITMAPS.get_or_init(|| {
-        let fonts = crate::font::Fonts::load_system();
-        let mut map = HashMap::new();
-        for language in LANGUAGES {
-            let glyph = glyph_for(language);
-            if map.contains_key(&glyph) {
-                continue; // the two Chinese scripts share a letter
-            }
-            let font = fonts.font_for(glyph);
-            if font.is_none() {
-                crate::log!("no font has {glyph:?}; its indicator box will be empty");
-            }
-            map.insert(glyph, render(glyph, font.as_ref(), BOX_SIZE));
+fn fonts() -> &'static Fonts {
+    static FONTS: OnceLock<Fonts> = OnceLock::new();
+    FONTS.get_or_init(Fonts::load_system)
+}
+
+fn indicator_bitmaps() -> &'static Mutex<HashMap<(char, i32), Bitmap>> {
+    static BITMAPS: OnceLock<Mutex<HashMap<(char, i32), Bitmap>>> = OnceLock::new();
+    BITMAPS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn indicator_bitmap(glyph: char, scale: i32) -> Bitmap {
+    let scale = scale.max(1);
+    let key = (glyph, scale);
+    if let Some(cached) = indicator_bitmaps().lock().unwrap().get(&key).cloned() {
+        return cached;
+    }
+    let font = fonts().font_for(glyph);
+    if font.is_none() {
+        static LOGGED: OnceLock<Mutex<HashSet<char>>> = OnceLock::new();
+        let logged = LOGGED.get_or_init(|| Mutex::new(HashSet::new()));
+        if logged.lock().unwrap().insert(glyph) {
+            crate::log!("no font has {glyph:?}; its indicator box will be empty");
         }
-        map
-    })
+    }
+    let bitmap = render(glyph, font.as_ref(), BOX_SIZE * scale as u32);
+    indicator_bitmaps()
+        .lock()
+        .unwrap()
+        .insert(key, bitmap.clone());
+    bitmap
 }
 
 /// Put `bitmap` into a new `wl_shm` pool and make a buffer from it.
@@ -111,6 +125,17 @@ fn make_buffer(
     Ok(buffer)
 }
 
+#[derive(Clone)]
+enum PanelContent {
+    None,
+    Indicator(Language),
+    Candidates {
+        list: CandidateList,
+        reading: String,
+        language: Language,
+    },
+}
+
 struct PanelSurface {
     surface: WlSurface,
     // Kept so the role object lives as long as the surface.
@@ -125,8 +150,12 @@ pub struct Panel {
     input_panel: ZwpInputPanelV1,
     qh: QueueHandle<App>,
     surface: Option<PanelSurface>,
-    buffers: HashMap<char, WlBuffer>,
+    buffers: HashMap<(char, i32), WlBuffer>,
     mapped: bool,
+    shown: PanelContent,
+    preferred_scale: Option<i32>,
+    output_scales: HashMap<ObjectId, i32>,
+    entered_outputs: Vec<ObjectId>,
     painter: crate::candidate::Painter,
     candidate_buffer: Option<WlBuffer>,
 }
@@ -146,6 +175,10 @@ impl Panel {
             surface: None,
             buffers: HashMap::new(),
             mapped: false,
+            shown: PanelContent::None,
+            preferred_scale: None,
+            output_scales: HashMap::new(),
+            entered_outputs: Vec::new(),
             painter: crate::candidate::Painter::new(),
             candidate_buffer: None,
         }
@@ -154,7 +187,82 @@ impl Panel {
     /// Render the boxes now (scans fonts the first time) instead of at the
     /// first flash.
     pub fn prepare(&self) {
-        let _ = bitmaps();
+        let _ = fonts();
+        let scale = self.effective_scale();
+        for language in LANGUAGES {
+            let _ = indicator_bitmap(glyph_for(language), scale);
+        }
+    }
+
+    /// Effective integer buffer scale (1 when the compositor surface version
+    /// predates `set_buffer_scale` v3).
+    fn effective_scale(&self) -> i32 {
+        let surface_version = self
+            .surface
+            .as_ref()
+            .map_or_else(|| self.compositor.version(), |s| s.surface.version());
+        if surface_version < 3 {
+            return 1;
+        }
+        self.preferred_scale
+            .or_else(|| {
+                self.entered_outputs
+                    .iter()
+                    .filter_map(|id| self.output_scales.get(id).copied())
+                    .max()
+            })
+            .unwrap_or(1)
+            .max(1)
+    }
+
+    pub fn set_preferred_scale(&mut self, factor: i32) {
+        let before = self.effective_scale();
+        self.preferred_scale = Some(factor.max(1));
+        self.rescale_if_mapped(before);
+    }
+
+    pub fn set_output_scale(&mut self, id: ObjectId, factor: i32) {
+        let before = self.effective_scale();
+        self.output_scales.insert(id, factor.max(1));
+        self.rescale_if_mapped(before);
+    }
+
+    pub fn on_enter_output(&mut self, id: ObjectId) {
+        let before = self.effective_scale();
+        if !self.entered_outputs.contains(&id) {
+            self.entered_outputs.push(id);
+        }
+        self.rescale_if_mapped(before);
+    }
+
+    pub fn on_leave_output(&mut self, id: &ObjectId) {
+        let before = self.effective_scale();
+        self.entered_outputs.retain(|o| o != id);
+        self.rescale_if_mapped(before);
+    }
+
+    pub fn remove_output(&mut self, id: &ObjectId) {
+        let before = self.effective_scale();
+        self.output_scales.remove(id);
+        self.entered_outputs.retain(|o| o != id);
+        self.rescale_if_mapped(before);
+    }
+
+    fn rescale_if_mapped(&mut self, before: i32) {
+        if !self.mapped || self.effective_scale() == before {
+            return;
+        }
+        match self.shown.clone() {
+            PanelContent::None => {}
+            PanelContent::Indicator(language) => self.show(language),
+            PanelContent::Candidates {
+                list,
+                reading,
+                language,
+            } => {
+                let _ = self.show_candidates(&list, &reading, language);
+            }
+        }
     }
 
     /// Create the surface with its role, once.
@@ -179,13 +287,12 @@ impl Panel {
     /// Show the box for `language` (replacing whatever is shown).
     pub fn show(&mut self, language: Language) {
         let glyph = glyph_for(language);
-        let Some(bitmap) = bitmaps().get(&glyph) else {
-            return;
-        };
-        if !self.buffers.contains_key(&glyph) {
-            match make_buffer(&self.shm, bitmap, &self.qh) {
+        let scale = self.effective_scale();
+        let bitmap = indicator_bitmap(glyph, scale);
+        if !self.buffers.contains_key(&(glyph, scale)) {
+            match make_buffer(&self.shm, &bitmap, &self.qh) {
                 Ok(buffer) => {
-                    self.buffers.insert(glyph, buffer);
+                    self.buffers.insert((glyph, scale), buffer);
                 }
                 Err(e) => {
                     crate::log!("indicator buffer failed: {e}");
@@ -193,16 +300,25 @@ impl Panel {
                 }
             }
         }
-        let buffer = self.buffers[&glyph].clone();
+        let buffer = self.buffers[&(glyph, scale)].clone();
         let surface = &self.ensure_surface().surface;
         surface.attach(Some(&buffer), 0, 0);
+        if surface.version() >= 3 {
+            surface.set_buffer_scale(scale);
+        }
         if surface.version() >= 4 {
             surface.damage_buffer(0, 0, bitmap.width as i32, bitmap.height as i32);
         } else {
-            surface.damage(0, 0, bitmap.width as i32, bitmap.height as i32);
+            surface.damage(
+                0,
+                0,
+                bitmap.width as i32 / scale,
+                bitmap.height as i32 / scale,
+            );
         }
         surface.commit();
         self.mapped = true;
+        self.shown = PanelContent::Indicator(language);
     }
 
     /// Whether a candidate list can be displayed with readable text.
@@ -219,7 +335,11 @@ impl Panel {
         reading: &str,
         language: Language,
     ) -> bool {
-        let Some(bitmap) = self.painter.render(list, reading, language) else {
+        let scale = self.effective_scale();
+        let Some(bitmap) = self
+            .painter
+            .render_scaled(list, reading, language, scale as u32)
+        else {
             return false;
         };
         let buffer = match make_buffer(&self.shm, &bitmap, &self.qh) {
@@ -231,21 +351,35 @@ impl Panel {
         };
         let surface = &self.ensure_surface().surface;
         surface.attach(Some(&buffer), 0, 0);
+        if surface.version() >= 3 {
+            surface.set_buffer_scale(scale);
+        }
         if surface.version() >= 4 {
             surface.damage_buffer(0, 0, bitmap.width as i32, bitmap.height as i32);
         } else {
-            surface.damage(0, 0, bitmap.width as i32, bitmap.height as i32);
+            surface.damage(
+                0,
+                0,
+                bitmap.width as i32 / scale,
+                bitmap.height as i32 / scale,
+            );
         }
         surface.commit();
         if let Some(previous) = self.candidate_buffer.replace(buffer) {
             previous.destroy();
         }
         self.mapped = true;
+        self.shown = PanelContent::Candidates {
+            list: list.clone(),
+            reading: reading.to_owned(),
+            language,
+        };
         true
     }
 
     /// Unmap the shared overlay without destroying its role.
     pub fn hide(&mut self) {
+        self.shown = PanelContent::None;
         if !self.mapped {
             return;
         }

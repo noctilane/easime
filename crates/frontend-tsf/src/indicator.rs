@@ -25,6 +25,10 @@ use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
     GetModuleHandleExW,
 };
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_PER_MONITOR_AWARE, GetAwarenessFromDpiAwarenessContext, GetDpiForMonitor,
+    GetThreadDpiAwarenessContext, MDT_EFFECTIVE_DPI,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GUITHREADINFO, GetGUIThreadInfo, HWND_TOPMOST,
     KillTimer, LWA_ALPHA, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
@@ -153,7 +157,7 @@ impl Indicator {
     /// Returns where the box went, or `None` if no window could be made.
     pub fn show(&mut self, language: Language, caret: Rect, milliseconds: u32) -> Option<Rect> {
         let window = self.window()?;
-        let scale = dpi() as f32 / 96.0;
+        let scale = dpi_at(caret) as f32 / 96.0;
         let size = (SIZE as f32 * scale).round() as i32;
         FACE.with(|face| {
             *face.borrow_mut() = Face {
@@ -305,6 +309,34 @@ pub(crate) fn dpi() -> i32 {
         ReleaseDC(None, dc);
         if dpi > 0 { dpi } else { 96 }
     }
+}
+
+/// The scale in dots per inch of the monitor holding `caret`, when this thread
+/// is per-monitor DPI aware. Otherwise returns [`dpi()`] so DPI-unaware and
+/// system-aware applications keep matching their own coordinate scaling.
+pub(crate) fn dpi_at(caret: Rect) -> i32 {
+    // SAFETY: plain handles and stack output integers.
+    unsafe {
+        if GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext())
+            == DPI_AWARENESS_PER_MONITOR_AWARE
+        {
+            let monitor = MonitorFromPoint(
+                POINT {
+                    x: caret.left,
+                    y: caret.bottom,
+                },
+                MONITOR_DEFAULTTONEAREST,
+            );
+            let mut dpi_x = 0u32;
+            let mut dpi_y = 0u32;
+            if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y).is_ok()
+                && dpi_x > 0
+            {
+                return dpi_x as i32;
+            }
+        }
+    }
+    dpi()
 }
 
 /// The usable area of the monitor `caret` is on.

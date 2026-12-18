@@ -573,3 +573,113 @@ fn dump_the_boxes_as_png_when_asked() {
         .write_image_data(&sheet)
         .unwrap();
 }
+
+#[test]
+fn preferred_buffer_scale_renders_crisp_hidpi_box_while_mapped_and_afterwards() {
+    let mut fake = Fake::start_with(config(LONG_MS));
+    fake.activate();
+    tap(&mut fake, KEY_HANGEUL);
+    let initial = fake.wait_for_indicator_shown();
+    assert_eq!((initial.width, initial.height), (48, 48));
+
+    fake.send_preferred_buffer_scale(2);
+    let events = fake.wait_for_indicator_events();
+    assert!(
+        events.contains(&PanelEv::SetBufferScale { scale: 2 }),
+        "{events:#?}"
+    );
+    let Some(PanelEv::Commit {
+        buffer: Some(rescaled),
+        ..
+    }) = events.last()
+    else {
+        panic!("expected rescaled commit: {events:#?}");
+    };
+    assert_eq!((rescaled.width, rescaled.height), (96, 96));
+    assert_eq!(rescaled.stride, 96 * 4);
+    assert!(rescaled.visible_pixels() > initial.visible_pixels());
+
+    tap(&mut fake, KEY_HANGEUL);
+    let events = fake.wait_for_indicator_events();
+    assert!(
+        events.contains(&PanelEv::SetBufferScale { scale: 2 }),
+        "{events:#?}"
+    );
+    let Some(PanelEv::Commit {
+        buffer: Some(next_shot),
+        ..
+    }) = events.last()
+    else {
+        panic!("expected scaled commit: {events:#?}");
+    };
+    assert_eq!((next_shot.width, next_shot.height), (96, 96));
+}
+
+#[test]
+fn compositor_v4_falls_back_to_wl_output_scale_for_hidpi_box() {
+    let globals = Globals {
+        compositor_version: 4,
+        output_scale: Some(2),
+        ..Globals::default()
+    };
+    let mut fake = Fake::start_with_globals(config(LONG_MS), globals);
+    fake.activate();
+    tap(&mut fake, KEY_HANGEUL);
+    let initial = fake.wait_for_indicator_shown();
+    assert_eq!((initial.width, initial.height), (48, 48));
+
+    fake.send_surface_enter_output();
+    let events = fake.wait_for_indicator_events();
+    assert!(
+        events.contains(&PanelEv::SetBufferScale { scale: 2 }),
+        "{events:#?}"
+    );
+    let Some(PanelEv::Commit {
+        buffer: Some(rescaled),
+        ..
+    }) = events.last()
+    else {
+        panic!("expected rescaled commit from wl_output: {events:#?}");
+    };
+    assert_eq!((rescaled.width, rescaled.height), (96, 96));
+}
+
+#[test]
+fn candidate_window_respects_preferred_buffer_scale() {
+    const KEY_A: u32 = 30;
+    const KEY_SPACE: u32 = 57;
+    let mut japanese = Config::default();
+    japanese.languages.enabled = Some(vec![Language::Japanese]);
+    let mut fake = Fake::start_japanese(japanese, "か\t蚊,可,香\n");
+    fake.activate();
+
+    fake.tap_all(&[KEY_K, KEY_A, KEY_SPACE]);
+    let events_s1 = fake.wait_for_indicator_events();
+    assert!(
+        events_s1.contains(&PanelEv::SetBufferScale { scale: 1 }),
+        "{events_s1:#?}"
+    );
+    let Some(PanelEv::Commit {
+        buffer: Some(shot_s1),
+        ..
+    }) = events_s1.last()
+    else {
+        panic!("expected scale-1 candidate commit: {events_s1:#?}");
+    };
+
+    fake.send_preferred_buffer_scale(2);
+    let events_s2 = fake.wait_for_indicator_events();
+    assert!(
+        events_s2.contains(&PanelEv::SetBufferScale { scale: 2 }),
+        "{events_s2:#?}"
+    );
+    let Some(PanelEv::Commit {
+        buffer: Some(shot_s2),
+        ..
+    }) = events_s2.last()
+    else {
+        panic!("expected scale-2 candidate commit: {events_s2:#?}");
+    };
+    assert_eq!(shot_s2.width % 2, 0);
+    assert_eq!(shot_s2.height, shot_s1.height * 2);
+}
