@@ -50,12 +50,7 @@ impl QuickMode {
 fn replay_romaji(raw: &str) -> (String, String) {
     let mut r = Romaji::new();
     for c in raw.chars() {
-        if c == '\'' && r.pending_is_n() {
-            let flushed = r.flush();
-            r.restore(&flushed);
-        } else {
-            r.push(c);
-        }
+        r.push(c);
     }
     let preedit = r.preedit();
     let flushed = r.flush();
@@ -217,13 +212,52 @@ impl JapaneseEngine {
             return;
         }
         let target = self.romaji.preedit();
-        while !self.raw_input.is_empty() {
-            let (preedit, flushed) = replay_romaji(&self.raw_input);
+        let original = self.raw_input.clone();
+        let mut candidate = original.clone();
+        while !candidate.is_empty() {
+            let (preedit, flushed) = replay_romaji(&candidate);
             if preedit == target || flushed == target {
+                self.raw_input = candidate;
+                return;
+            }
+            candidate.pop();
+        }
+        // Backspace split a multi-kana syllable (e.g. "kya" -> "きゃ" -> "き" or
+        // "kitte" -> "きって" -> "きっ"). Keep the longest cleanly-resolved
+        // prefix of `original` and spell the remaining kana suffix in romaji so
+        // F10 never empties `raw_input` or loses composed text.
+        let mut prefix = original.clone();
+        let mut matched_bytes = 0usize;
+        while !prefix.is_empty() {
+            let (preedit, flushed) = replay_romaji(&prefix);
+            if !preedit.is_empty() && preedit == flushed && target.starts_with(&preedit) {
+                matched_bytes = preedit.len();
                 break;
             }
-            self.raw_input.pop();
+            prefix.pop();
         }
+        let mut first_orig_char = original[prefix.len()..].chars().next();
+        for ch in target[matched_bytes..].chars() {
+            let mut buf = [0u8; 4];
+            let s = ch.encode_utf8(&mut buf);
+            if let Some((romaji, _)) = crate::table::ROMAJI.iter().find(|(_, k)| *k == s) {
+                let mut romaji_chars = romaji.chars();
+                if let Some(first) = romaji_chars.next() {
+                    if first_orig_char.take().is_some_and(|orig| {
+                        orig.is_ascii_uppercase() && orig.to_ascii_lowercase() == first
+                    }) {
+                        prefix.push(first.to_ascii_uppercase());
+                    } else {
+                        prefix.push(first);
+                    }
+                    prefix.push_str(romaji_chars.as_str());
+                }
+            } else {
+                first_orig_char = None;
+                prefix.push(ch);
+            }
+        }
+        self.raw_input = prefix;
     }
 
     fn push_reading_char(&mut self, c: char) {
@@ -1294,5 +1328,30 @@ mod tests {
         assert!(!apos.handled);
         assert_eq!(apos.commit, "ニホン");
         assert!(apos.preedit.is_empty());
+    }
+
+    #[test]
+    fn f10_halfwidth_ascii_survives_backspace_inside_multi_kana_syllables() {
+        let mut e = JapaneseEngine::new();
+        // "Kya" -> "きゃ"; Backspace removes 'ゃ' leaving 'き'.
+        type_keys(&mut e, "Kya");
+        assert_eq!(key(&mut e, Key::Backspace).preedit.text, "き");
+        let ascii = key(&mut e, Key::ConvertHalfwidthAscii);
+        assert_eq!(ascii.preedit.text, "Ki");
+        assert_eq!(key(&mut e, Key::Enter).commit, "Ki");
+
+        // "Tokyo" -> "ときょ"; Backspace removes 'ょ' leaving "とき".
+        type_keys(&mut e, "Tokyo");
+        assert_eq!(key(&mut e, Key::Backspace).preedit.text, "とき");
+        assert_eq!(key(&mut e, Key::ConvertHalfwidthAscii).preedit.text, "Toki");
+        assert_eq!(key(&mut e, Key::Enter).commit, "Toki");
+
+        // "kitte" -> "きって"; Backspace removes 'て' leaving "きっ".
+        type_keys(&mut e, "kitte");
+        assert_eq!(key(&mut e, Key::Backspace).preedit.text, "きっ");
+        let sokuon_ascii = key(&mut e, Key::ConvertHalfwidthAscii);
+        assert!(!sokuon_ascii.preedit.text.is_empty());
+        assert!(sokuon_ascii.preedit.text.is_ascii());
+        assert_eq!(key(&mut e, Key::Enter).commit, sokuon_ascii.preedit.text);
     }
 }
