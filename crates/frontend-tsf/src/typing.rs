@@ -978,6 +978,44 @@ mod tests {
     }
 
     #[test]
+    fn consonant_hanja_opens_symbol_candidates_and_commits_symbol() {
+        let mut typist = korean();
+        typist.set_candidate_window(true);
+        typist.key_down(letter('a'), &NO_KEYS);
+        let hanja = named(VK_HANJA, 0x73);
+        assert!(typist.test_key_down(hanja, &NO_KEYS));
+        let converting = typist.key_down(hanja, &NO_KEYS);
+        assert!(converting.eaten);
+        let list = typist
+            .candidates()
+            .expect("symbol candidates to show")
+            .clone();
+        assert_eq!(list.items.first().map(String::as_str), Some("＃"));
+        let edit = converting
+            .edit
+            .expect("the consonant is marked as converted");
+        assert_eq!(edit.preedit, "ㅁ");
+        assert_eq!(edit.marks, [(0..1, Mark::Converting)]);
+        let one = named(0x31, 0x02);
+        let chosen = typist.key_down(one, &NO_KEYS);
+        assert!(chosen.eaten);
+        assert_eq!(chosen.edit.unwrap().commit, "＃");
+        assert!(typist.candidates().is_none(), "the window goes away");
+
+        // Escape restores the consonant for normal composition.
+        typist.key_down(letter('a'), &NO_KEYS);
+        typist.key_down(hanja, &NO_KEYS);
+        let escaped = typist.key_down(named(VK_ESCAPE, 0x01), &NO_KEYS);
+        assert!(escaped.eaten);
+        let edit = escaped.edit.expect("the consonant returns");
+        assert_eq!(edit.preedit, "ㅁ");
+        assert_eq!(edit.marks, [(0..1, Mark::Composing)]);
+        assert!(typist.candidates().is_none());
+        let next = typist.key_down(letter('k'), &NO_KEYS).edit.unwrap();
+        assert_eq!((next.commit.as_str(), next.preedit.as_str()), ("", "마"));
+    }
+
+    #[test]
     fn candidates_that_could_not_be_shown_are_taken_back() {
         let mut typist = korean();
         typist.set_candidate_window(true);

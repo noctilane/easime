@@ -207,12 +207,13 @@ b95b14f7770ae2a824bc8e9fad8b03c1bc45c504f93a36554b8b56daa0368d2a  dictionary06.t
 
 ## Korean Hanja dictionary data
 
-Source: libhangul/libhangul, data/hanja/hanja.txt, commit `23d2cd9d10d516d523d60c562dbcc7ea08139a09`.
+Source: `libhangul/libhangul`, `data/hanja/hanja.txt` and `data/hanja/mssymbol.txt`, commit `23d2cd9d10d516d523d60c562dbcc7ea08139a09`.
 
-Only single-syllable rows are bundled as `data/hanja/single-syllable.txt` and embedded in the Korean engine. Original order, values and annotations are retained. The data file carries the following BSD-3-Clause notice independently of the upstream code. No libhangul code is linked. See `data/hanja/README.md` for extraction and checksums.
+Only single-syllable rows from `hanja.txt` are bundled as `data/hanja/single-syllable.txt`, and `mssymbol.txt` is bundled verbatim as `data/hanja/mssymbol.txt` (18 compatibility consonants, 988 symbol entries); both are embedded in the Korean engine. Original order, values and annotations are retained. The data files carry the following BSD-3-Clause notice independently of the upstream code. No libhangul code is linked. See `data/hanja/README.md` for extraction and checksums.
 
 ```
-Copyright (c) 2005,2006 Choe Hwanjin
+Copyright (c) 2005,2006 Choe Hwanjin (hanja.txt)
+Copyright (c) 2005-2014 Choe Hwanjin (mssymbol.txt)
 All rights reserved.
 
 Redistribution and use in source and binary forms, with or without

@@ -189,3 +189,29 @@ fn right_ctrl_tapped_without_a_syllable_does_nothing() {
         "{requests:#?}"
     );
 }
+
+#[test]
+fn consonant_hanja_opens_and_commits_symbol() {
+    let mut fake = Fake::start();
+    fake.activate();
+    // evdev 30 = 'a' (ㅁ on Dubeolsik)
+    fake.tap_all(&[30]);
+    let _ = fake.settle_panel();
+    let _ = fake.take_requests();
+    let hanja = fake.evdev_for_keysym(HANJA);
+    fake.tap_all(&[hanja]);
+    let shot = fake.wait_for_indicator_shown();
+    assert!(shot.width > 48 && shot.height > 48, "the candidate window");
+    fake.take_requests();
+    fake.tap_all(&[ENTER]);
+    let requests = fake.settle();
+    let commits: Vec<_> = requests
+        .iter()
+        .filter_map(|r| match r {
+            Req::CommitString { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(commits, ["＃"]);
+    fake.wait_for_indicator_hidden();
+}

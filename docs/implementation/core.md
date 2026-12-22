@@ -10,7 +10,7 @@
 |---|---|---|
 | `ime-core` | 키 이벤트(`LanguageSwitcher`의 `toggle`/`advance`, `SwitchMode`), `InputEngine`(`wants_key`, `takes_key` 포함), `EngineOutput`, `CandidateList`(9개 쪽, 번호 1–9), `Language`/`LanguageSwitcher`, `Os` | 완료. `ime_core::contract`가 모든 엔진이 같은 약속을 지키는지 시험 |
 | `ime-session` | `Session`: 엔진 구성, 언어 전환, 후보 선택·확정 도우미(`candidates`, `move_candidate_to`, `choose_candidate`, `commit_candidate`), 설정 재적용(언어·엔진 옵션 불변 시 조합 유지), `ToggleTracker`, `JapaneseDictionary`, `language_glyph`, `theme`(`Palette`, 4.5:1 대비 보정, KDE·Windows 테마 파서) | 완료 |
-| `engine-hangul` | 두벌식, 겹모음·겹받침, 자모/글자 단위 백스페이스, 조합 중 한 글자 한자 변환 | 완료. 한자 변환은 실제 KDE 재검증 필요 |
+| `engine-hangul` | 두벌식, 겹모음·겹받침, 자모/글자 단위 백스페이스, 조합 중 한 글자 한자·자음 기호 변환 | 완료. 한자 변환은 실제 KDE 재검증 필요, 자음 기호는 실제 PC/KDE 확인 전 |
 | `engine-japanese` | 로마자 → 히라가나/가타카나, Space로 단어 단위 사전 변환, 사전 로더 | 완료. 실제 데스크톱에서는 시험하지 않음 |
 | `easime-dict-tool` | Mozc OSS 사전 → easime 이진 사전 변환기 | 완료 |
 | `easime-config` | TOML 설정, OS별 경로, 원자적 저장, 시스템 언어 읽기, 언어 기본값 | 완료 |
@@ -22,7 +22,7 @@
 
 - 두벌식 표준 자판, 겹모음(ㅘ ㅙ ㅚ ㅝ ㅞ ㅟ ㅢ), 겹받침, 종성의 다음 음절 초성 이동(`갑`+`ㅏ` → `가바`, `값`+`ㅏ` → `갑사`).
 - 백스페이스는 자모 단위가 기본(`한` → `하` → `ㅎ`)이고 설정에서 글자 단위로 바꿀 수 있다.
-- **한자 변환(조합 중 한 글자)**: 한자 키 → ↑↓/Space 이동, PgUp/PgDn 쪽 이동, Enter 또는 현재 쪽의 1–9로 확정, Esc/Backspace는 한글 조합으로 복귀. 후보가 없거나 후보창을 띄울 수 없으면 글자를 잃지 않는다. 한자 데이터는 `data/hanja/`(libhangul 데이터의 한 글자 항목, 원본 라이선스 보존). 단어·선택 영역·확정한 글자의 재변환과 한자 키가 없는 키보드의 대체 키는 후속이다.
+- **한자·기호 변환(조합 중 한 글자·자음)**: 한자 키 → ↑↓/Space 이동, PgUp/PgDn 쪽 이동, Enter 또는 현재 쪽의 1–9로 확정, Esc/Backspace는 한글 조합으로 복귀. 후보가 없거나 후보창을 띄울 수 없으면 글자를 잃지 않는다. 한자 데이터는 `data/hanja/single-syllable.txt`(libhangul `hanja.txt`의 한 글자 항목), 자음 기호 데이터는 `data/hanja/mssymbol.txt`(libhangul 원본 그대로: `ㄱ`–`ㅎ`·`ㄲ`·`ㄸ`·`ㅃ`·`ㅆ` 18자, 988개 기호, 원본 라이선스 보존). 단어·선택 영역·확정한 글자의 재변환과 한자 키가 없는 키보드의 대체 키는 후속이다.
 
 ## 일본어 엔진 (`engine-japanese`)
 

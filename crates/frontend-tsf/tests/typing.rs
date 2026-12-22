@@ -1386,6 +1386,32 @@ fn scenario(app: &Application, context: &ITfContext, client: u32) {
     assert_eq!(compositions(context), 0);
     assert!(underlines(context, client).is_empty());
 
+    // Consonant + Hanja: typing a lone consonant (ㅁ) and pressing Hanja opens
+    // the symbol candidate window, and 1 commits ＃.
+    let before = app.text();
+    app.letters("a");
+    assert_eq!(app.text(), format!("{before}ㅁ"));
+    assert!(
+        app.press(VK_HANJA, 0x71, None),
+        "Hanja opens symbols for ㅁ"
+    );
+    assert!(
+        candidate_box().is_some(),
+        "the symbol candidate window is shown"
+    );
+    assert_eq!(underlines(context, client), [("ㅁ".into(), CONVERTING)]);
+    let listed = app.candidate_list().expect("TSF announced the symbol list");
+    assert_eq!(listed.items.first().map(String::as_str), Some("＃"));
+    assert!(listed.items.len() > 9, "{listed:?}");
+    assert!(
+        app.press(0x31, 0x02, Some("1")),
+        "1 chooses the first symbol"
+    );
+    assert_eq!(app.text(), format!("{before}＃"));
+    assert!(candidate_box().is_none(), "the window goes away");
+    assert_eq!(compositions(context), 0);
+    assert!(underlines(context, client).is_empty());
+
     // Japanese: the settings add it to the cycle while typing (the service
     // looks at the file again two seconds after it last did) and the user's
     // dictionary knows a word. The reading is dotted, Space converts with the

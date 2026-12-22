@@ -56,11 +56,11 @@ fn escape_restores_the_original_jamo_editing_state() {
 #[test]
 fn unavailable_candidates_preserve_the_composition() {
     let mut engine = HangulEngine::new();
-    engine.process_key(KeyEvent::ch('R'));
+    engine.process_key(KeyEvent::ch('W'));
     let out = key(&mut engine, Key::Hanja);
     assert!(out.handled && out.commit.is_empty() && out.candidates.is_none());
-    assert_eq!(out.preedit.text, "ㄲ");
-    assert_eq!(engine.process_key(KeyEvent::ch('k')).preedit.text, "까");
+    assert_eq!(out.preedit.text, "ㅉ");
+    assert_eq!(engine.process_key(KeyEvent::ch('k')).preedit.text, "짜");
 }
 
 #[test]
@@ -150,4 +150,50 @@ fn repeated_hanja_does_not_advance_or_commit_a_candidate() {
     let first = key(&mut engine, Key::Hanja);
     let repeated = key(&mut engine, Key::Hanja);
     assert_eq!(first, repeated);
+}
+
+#[test]
+fn consonant_hanja_opens_symbol_candidates_and_commits() {
+    let mut engine = HangulEngine::new();
+    engine.process_key(KeyEvent::ch('a')); // ㅁ
+    let out = key(&mut engine, Key::Hanja);
+    assert!(out.handled);
+    assert!(out.commit.is_empty());
+    assert_eq!(out.preedit.text, "ㅁ");
+    let list = out.candidates.expect("symbol candidates for ㅁ");
+    assert_eq!(&list.items[..4], ["＃", "＆", "＊", "＠"]);
+    assert_eq!(list.annotations[0], "");
+
+    let committed = engine.process_key(KeyEvent::ch('1'));
+    assert!(committed.handled);
+    assert_eq!(committed.commit, "＃");
+    assert!(committed.preedit.is_empty());
+    assert!(committed.candidates.is_none());
+
+    // All 18 consonants bundled in mssymbol.txt open non-empty symbol lists.
+    for key_ch in "rRseEfaqQtTdwczxvg".chars() {
+        let mut e = HangulEngine::new();
+        e.process_key(KeyEvent::ch(key_ch));
+        let opened = key(&mut e, Key::Hanja);
+        assert!(opened.handled, "key {key_ch} should handle Hanja");
+        let symbols = opened
+            .candidates
+            .unwrap_or_else(|| panic!("key {key_ch} should have symbol candidates"));
+        assert!(!symbols.items.is_empty(), "key {key_ch} candidates empty");
+    }
+}
+
+#[test]
+fn consonant_hanja_escape_returns_to_editable_consonant() {
+    let mut engine = HangulEngine::new();
+    engine.process_key(KeyEvent::ch('a')); // ㅁ
+    key(&mut engine, Key::Hanja);
+    let out = key(&mut engine, Key::Escape);
+    assert!(out.handled);
+    assert!(out.commit.is_empty());
+    assert!(out.candidates.is_none());
+    assert_eq!(out.preedit.text, "ㅁ");
+    let next = engine.process_key(KeyEvent::ch('k')); // ㅏ
+    assert!(next.commit.is_empty());
+    assert_eq!(next.preedit.text, "마");
 }
