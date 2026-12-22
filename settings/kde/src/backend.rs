@@ -86,7 +86,7 @@ pub mod qobject {
 
         #[qinvokable]
         #[cxx_name = "applyClipboardEnabled"]
-        fn set_clipboard_enabled(self: Pin<&mut EasimeSettings>, enabled: bool);
+        fn apply_clipboard_enabled(self: Pin<&mut EasimeSettings>, enabled: bool);
 
         #[qinvokable]
         #[cxx_name = "applyActivation"]
@@ -314,7 +314,7 @@ impl qobject::EasimeSettings {
         });
     }
 
-    fn set_clipboard_enabled(self: Pin<&mut Self>, enabled: bool) {
+    fn apply_clipboard_enabled(self: Pin<&mut Self>, enabled: bool) {
         self.run(|model| {
             model.set_clipboard_enabled(enabled)?;
             Ok(Outcome::Done("saved", String::new()))
