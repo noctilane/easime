@@ -215,3 +215,51 @@ fn consonant_hanja_opens_and_commits_symbol() {
     assert_eq!(commits, ["＃"]);
     fake.wait_for_indicator_hidden();
 }
+
+#[test]
+fn right_ctrl_tap_respects_setting_and_stays_quiet_inside_clipboard_popup() {
+    // 1. Disabled in settings: Right Ctrl tap never opens candidates.
+    let mut disabled = korean_only();
+    disabled.shortcuts.right_ctrl_hanja = false;
+    let mut fake = Fake::start_with(disabled);
+    fake.activate();
+    type_han(&mut fake);
+    let ctrl = fake.evdev_for_keysym(CONTROL_R);
+    fake.tap_all(&[ctrl]);
+    let requests = fake.settle();
+    assert!(
+        !requests
+            .iter()
+            .any(|r| matches!(r, Req::CommitString { .. } | Req::PreeditString { .. })),
+        "{requests:#?}"
+    );
+    assert!(!fake.indicator_mapped());
+    drop(fake);
+
+    // 2. Inside the clipboard popup: composing a Hangul search query and
+    // tapping Right Ctrl must not leak preedit/commit or replace the popup.
+    let mut with_clip = korean_only();
+    with_clip.clipboard.enabled = true;
+    let mut fake = Fake::start_with(with_clip);
+    fake.activate();
+    let logo = fake.mod_mask("Mod4");
+    let key_v = fake.evdev_for_keysym(0x76);
+    fake.modifiers(logo, 0, 0, 0);
+    fake.tap_all(&[key_v]);
+    fake.modifiers(0, 0, 0, 0);
+    let popup = fake.wait_for_indicator_shown();
+    assert_eq!(popup.width, 520, "clipboard popup is open");
+    let _ = fake.take_requests();
+
+    // Type "한" into clipboard search, then tap Right Ctrl.
+    let ctrl = fake.evdev_for_keysym(CONTROL_R);
+    fake.tap_all(&[34, 37, 31, ctrl]);
+    let requests = fake.settle();
+    assert!(
+        !requests
+            .iter()
+            .any(|r| matches!(r, Req::CommitString { .. } | Req::PreeditString { .. })),
+        "search composition must never leak to target app: {requests:#?}"
+    );
+    assert!(fake.indicator_mapped(), "clipboard popup stays open");
+}

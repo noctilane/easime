@@ -331,6 +331,7 @@ impl App {
         // Finish any active typing composition first so nothing is lost when
         // opening the clipboard popup.
         self.stop_repeat();
+        self.hanja_tap = None;
         let leftover = self.session.flush();
         self.candidates_visible = false;
         self.notice_visible = false;
@@ -716,6 +717,7 @@ impl App {
             // Right Ctrl alone, with no modifier held: it may turn out to be a
             // tap. It is forwarded as always, so Ctrl shortcuts keep working.
             if self.right_ctrl_hanja
+                && !self.clipboard_popup.is_open()
                 && keysym == KEY_CONTROL_R
                 && !self.current_modifiers().any()
                 && !self.shift_held()
@@ -916,7 +918,9 @@ impl App {
 
     /// Right Ctrl was tapped: the same as the Hanja key.
     fn hanja_by_tap(&mut self) {
-        if !self.panel.as_ref().is_some_and(Panel::can_show_candidates) {
+        if self.clipboard_popup.is_open()
+            || !self.panel.as_ref().is_some_and(Panel::can_show_candidates)
+        {
             return;
         }
         // English, or nothing to convert: nothing happens (there is no key to forward).

@@ -116,14 +116,16 @@ impl ClipboardWatcher {
             return;
         };
         let mimes = self.pending_mimes.remove(&offer.id()).unwrap_or_default();
-        self.selection_offer = Some(offer.clone());
         if !self.enabled || self.paused {
+            offer.destroy();
             return;
         }
         let refs: Vec<&str> = mimes.iter().map(String::as_str).collect();
         let Some(mime) = preferred_text_mime(&refs) else {
+            offer.destroy();
             return;
         };
+        self.selection_offer = Some(offer.clone());
         let Ok((read_fd, write_fd)) = pipe_with(PipeFlags::CLOEXEC | PipeFlags::NONBLOCK) else {
             log!("clipboard pipe creation failed");
             return;
