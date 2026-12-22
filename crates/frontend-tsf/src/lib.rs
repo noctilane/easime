@@ -26,9 +26,9 @@
 //! an application that draws them itself, such as a full-screen game
 //! ([`element`]).
 //!
-//! **Not here yet:** sharing the mode between programs.
-//! Korean and Japanese can be typed ([`profiles::TYPEABLE`]). It has been tested against
-//! a simulated TSF application in CI, not on a real PC. See
+//! The active language (and last non-English language) is shared across
+//! applications in the same Windows session ([`shared_mode`]).
+//! Korean and Japanese can be typed ([`profiles::TYPEABLE`]). See
 //! `docs/implementation/windows.md` and `docs/platforms.md`.
 
 pub mod install;
@@ -38,6 +38,7 @@ pub mod mode;
 pub mod page;
 pub mod placement;
 pub mod profiles;
+pub mod shared_mode;
 pub mod typing;
 
 #[cfg(windows)]

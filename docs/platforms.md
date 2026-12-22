@@ -100,7 +100,7 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
 - 코어: 전부 쓴다. 코어는 `frontend-tsf`(`cdylib` DLL)에 정적으로 링크된다. 어댑터가 하는 일: TSF 텍스트 서비스 등록, 키 이벤트 싱크(가상 키 코드), 조합 중인 글자는 TSF composition, 후보창·모드 상자(`theme::system_palette()`로 OS 밝은/어두운·강조색·고대비 연동), 표시 속성(밑줄).
 - 키가 하는 일은 TSF 없이 되는 `frontend-tsf::typing`(`Typist`)에 있어 모든 OS의 CI가 시험하고, TSF 쪽(`service.rs`)은 그 결과를 편집 세션 안에서 문서에 쓴다. 키 코드 해석(`keys`), 프로필·순환 설정(`profiles`), 밑줄 구간(`marks`), 후보 내용(`page`), 상자 위치 규칙(`placement`), DLL 옆 경로(`install`)도 Windows API 없이 모든 OS에서 시험한다.
 - **Windows에서만 생기는 문제** (구조 때문에 코어 바깥에서 풀어야 한다):
-  - DLL은 **응용 프로그램마다** 로드된다. 프로세스마다 `Session`이 하나씩 생기므로 "전체 공통 입력 상태"(현재 언어)는 프로세스 사이에 공유되지 않는다(공유 메모리나 named pipe 서비스가 필요하며 아직 없다). 설정은 파일이라 모든 프로세스가 같은 것을 따른다.
+  - DLL은 **응용 프로그램마다** 로드된다. 프로세스마다 `Session`이 하나씩 생기지만, 세션 내 공유 메모리(`frontend-tsf::shared_mode`, `Local\easime-input-mode-v1`)로 현재 언어와 마지막 언어를 원자적으로 공유해 포커스 이동·유휴 키 확인 시 따라간다(실제 PC 확인 전; AppContainer 등에서 접근이 거부되면 프로세스별 모드로 동작). 설정은 파일이라 모든 프로세스가 같은 것을 따른다.
   - 일본어 사전은 앱마다 읽으면 비싸므로 읽기 전용 **메모리 매핑**으로 열고 **첫 변환 때** 연다(2026-11-08). 프로세스들이 같은 페이지를 나눠 쓰는지는 재지 않았다.
   - 32비트 응용 프로그램은 32비트 DLL이 필요하므로 같은 crate를 i686으로도 빌드해 함께 설치한다(2026-11-11, [구현 현황](implementation/windows.md)).
   - 오른쪽 Alt: 일부 자판에서는 AltGr(Ctrl+Alt)로 동작한다. 수정 키가 함께 눌린 오른쪽 Alt는 `Typist`가 `KeyRole::Other`로 분류해 전환을 막는다(실제 AltGr 자판 PC 시험은 아직 필요).

@@ -28,13 +28,14 @@
 //! ends a composition, its text is finished text and the engine starts afresh,
 //! with the cursor put after the text (`settle_selection`).
 //!
-//! **What it does not do yet:** share the mode between programs. See
-//! `docs/platforms.md`.
+//! The active language and last non-English language are shared across
+//! applications in the same Windows session ([`crate::shared_mode`]).
 //!
 //! One service lives per thread of an application, so each has its own typist,
-//! and its mode (English or Korean) is its own. Everything here runs on that
-//! one thread, so plain cells are enough; no cell is borrowed while a call goes
-//! out to the application, because the application may call back in.
+//! and syncs its mode from the shared slot on activation, focus changes, and
+//! idle key checks. Everything here runs on that one thread, so plain cells
+//! are enough; no cell is borrowed while a call goes out to the application,
+//! because the application may call back in.
 //!
 //! A panic must never take the application down with it: every entry point
 //! catches it, writes it to the log and says "not eaten".
@@ -52,6 +53,7 @@ use crate::mode;
 use crate::page;
 use crate::placement::Rect;
 use crate::profiles;
+use crate::shared_mode::{self, SharedMemory};
 use crate::typing::{Edit, Outcome, Step, Typist, plan, plan_outside};
 use easime_config::{Appearance, Config};
 use engine_japanese::loader::Access;
@@ -459,6 +461,10 @@ pub struct TextService {
     activated: RefCell<Option<Activated>>,
     typist: RefCell<Option<Typist>>,
     reloader: RefCell<Option<ConfigReloader>>,
+    /// Session-local shared input mode slot across Windows applications.
+    shared: RefCell<Option<SharedMemory>>,
+    /// Sequence number last published or applied from `shared`.
+    shared_seq: Cell<u64>,
     /// The box that says which language is on, and whether and how long to show it.
     indicator: RefCell<Indicator>,
     /// The candidates while a conversion is going on.
@@ -513,6 +519,8 @@ impl TextService {
             activated: RefCell::new(None),
             typist: RefCell::new(None),
             reloader: RefCell::new(None),
+            shared: RefCell::new(None),
+            shared_seq: Cell::new(0),
             indicator: RefCell::new(Indicator::default()),
             candidates: Candidates::default(),
             ui_elements_only: Cell::new(false),
@@ -665,6 +673,17 @@ impl TextService_Impl {
         *self.typist.borrow_mut() = Some(typist);
         *self.reloader.borrow_mut() = reloader;
         *self.appearance.borrow_mut() = appearance;
+        let shared = match SharedMemory::open_default() {
+            Ok(memory) => Some(memory),
+            Err(e) => {
+                diag::log(&format!(
+                    "shared input mode unavailable (using per-app mode): {e}"
+                ));
+                None
+            }
+        };
+        *self.shared.borrow_mut() = shared;
+        self.shared_seq.set(0);
         *self.activated.borrow_mut() = Some(Activated {
             thread_manager: thread_manager.clone(),
             client_id,
@@ -676,6 +695,7 @@ impl TextService_Impl {
             .ok(),
         });
         *self.self_sink.borrow_mut() = Some(self.to_interface());
+        self.sync_shared_mode(false);
         self.add_langbar(thread_manager);
         let service = self.to_object();
         self.candidates.set_handler(Some(Rc::new(move |action| {
@@ -745,6 +765,7 @@ impl TextService {
         // After the edit, so the box sits next to where the cursor is now.
         if let Some(language) = outcome.switched_to {
             diag::log(&format!("language -> {language:?}"));
+            self.publish_shared_mode();
             self.show_indicator(context, language);
             self.update_langbar();
         }
@@ -785,6 +806,53 @@ impl TextService {
         }
         *self.outside.borrow_mut() = (!edit.preedit.is_empty()).then(|| context.clone());
         (plan_outside(composing, edit), Vec::new())
+    }
+
+    /// Publish this thread's active and last non-English language to the
+    /// session-local shared slot after an explicit switch.
+    fn publish_shared_mode(&self) {
+        let state = self
+            .typist
+            .borrow()
+            .as_ref()
+            .map(|typist| (typist.language(), typist.last_language()));
+        if let (Some((language, last)), Some(shared)) = (state, self.shared.borrow().as_ref()) {
+            let seq = shared.publish(language, last);
+            self.shared_seq.set(seq);
+        }
+    }
+
+    /// Pull a newer mode published by another application in the session when
+    /// idle (never interrupts an active composition and never pops up the mode
+    /// box on focus entry).
+    fn sync_shared_mode(&self, refresh_bar: bool) {
+        let Some(remote) = self.shared.borrow().as_ref().and_then(SharedMemory::read) else {
+            return;
+        };
+        if !shared_mode::should_apply(self.shared_seq.get(), remote) {
+            return;
+        }
+        let (applied, changed) = {
+            let mut typist = self.typist.borrow_mut();
+            let Some(typist) = typist.as_mut() else {
+                return;
+            };
+            if typist.has_composition() {
+                (false, None)
+            } else {
+                (true, typist.sync_shared_mode(remote))
+            }
+        };
+        if !applied {
+            return;
+        }
+        self.shared_seq.set(remote.seq);
+        if let Some(language) = changed {
+            diag::log(&format!("shared mode -> {language:?}"));
+            if refresh_bar {
+                self.update_langbar();
+            }
+        }
     }
 
     /// The button shows the language and the cycle the typist has now.
@@ -1064,6 +1132,7 @@ impl TextService {
                     if let Some(language) = outcome.switched_to {
                         diag::log(&format!("language -> {language:?} (from the language bar)"));
                     }
+                    self.publish_shared_mode();
                     self.update_langbar();
                 }
             }
@@ -1548,6 +1617,8 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
             }
             *self.typist.borrow_mut() = None;
             *self.reloader.borrow_mut() = None;
+            *self.shared.borrow_mut() = None;
+            self.shared_seq.set(0);
             *self.self_sink.borrow_mut() = None;
             Ok(())
         })
@@ -1589,6 +1660,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 }
                 return Ok(false.into());
             }
+            self.sync_shared_mode(true);
             let key = KeyInfo::from_message(wparam.0 as u16, lparam.0);
             let state = keyboard_state();
             let (wanted, finishes) = match self.typist.borrow_mut().as_mut() {
@@ -1825,6 +1897,7 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
         guarded("OnSetFocus", Ok(()), || {
             self.end_composition();
             self.reload_settings(None);
+            self.sync_shared_mode(true);
             Ok(())
         })
     }

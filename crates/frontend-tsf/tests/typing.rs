@@ -1012,6 +1012,10 @@ fn hangul_is_typed_through_tsf_into_a_document() {
         // And the kind of document it takes this one to be: the program's own
         // until the test says otherwise (`a_reading_kept_out_of_the_document`).
         std::env::set_var("EASIME_DEBUG_TRANSITORY", "0");
+        std::env::set_var(
+            "EASIME_SHARED_MODE_NAME",
+            format!(r"Local\easime-input-mode-test-{}", std::process::id()),
+        );
         std::env::set_var("APPDATA", &appdata);
     }
     registration::unregister().unwrap();
@@ -1493,6 +1497,58 @@ fn scenario(app: &Application, context: &ITfContext, client: u32) {
     a_reading_kept_out_of_the_document(app, context);
     transitory_tsf_app_and_cuas_distinction(app, context, client);
     candidate_mouse_and_behavior(app, context);
+    shared_mode_and_right_ctrl_tap(app);
+}
+
+fn shared_mode_and_right_ctrl_tap(app: &Application) {
+    let shared = frontend_tsf::shared_mode::SharedMemory::open_default()
+        .expect("opening test shared input mode mapping");
+
+    // 1. Another process switches to Korean; our idle OnTestKeyDown picks it up
+    // without needing VK_HANGUL.
+    shared.publish(ime_core::Language::Korean, Some(ime_core::Language::Korean));
+    let before = app.text();
+    app.letters("gk");
+    assert_eq!(app.text(), format!("{before}하"));
+    assert!(
+        !app.press(VK_SPACE, 0x39, Some(" ")),
+        "Space ends syllable and goes to the application"
+    );
+    assert_eq!(app.text(), format!("{before}하 "));
+
+    // 2. Strict TSF Right Ctrl tap opens symbol candidates on a consonant
+    // without swallowing either the Ctrl press or release.
+    let before = app.text();
+    app.letters("a");
+    assert_eq!(app.text(), format!("{before}ㅁ"));
+    let rctrl_down = LPARAM((0x1D << 16) | 1 | (1 << 24));
+    let rctrl_up = LPARAM((0x1D << 16) | 1 | (1 << 24) | (1 << 30) | (1 << 31));
+    // SAFETY: the keystroke manager is alive; plain integer parameters.
+    assert!(
+        !unsafe { app.keystrokes.TestKeyDown(WPARAM(0x11), rctrl_down) }
+            .expect("TestKeyDown rctrl")
+            .as_bool(),
+        "Right Ctrl press is left to the application"
+    );
+    assert!(
+        !unsafe { app.keystrokes.TestKeyUp(WPARAM(0x11), rctrl_up) }
+            .expect("TestKeyUp rctrl")
+            .as_bool(),
+        "Right Ctrl release is left to the application"
+    );
+    assert!(candidate_box().is_some(), "symbol candidate window opened");
+    assert!(app.press(0x31, 0x02, Some("1")), "1 chooses first symbol");
+    assert_eq!(app.text(), format!("{before}＃"));
+    assert!(candidate_box().is_none());
+
+    // 3. Another process switches to English; next idle keys pass straight through.
+    shared.publish(
+        ime_core::Language::English,
+        Some(ime_core::Language::Korean),
+    );
+    let before = app.text();
+    app.letters("gk");
+    assert_eq!(app.text(), format!("{before}gk"));
 }
 
 fn candidate_mouse_and_behavior(app: &Application, context: &ITfContext) {

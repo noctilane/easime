@@ -469,6 +469,37 @@ impl Typist {
         }
     }
 
+    /// The non-English language that toggling from English returns to, if any.
+    pub fn last_language(&self) -> Option<Language> {
+        self.session.last_language()
+    }
+
+    /// Whether a composition or candidate list is currently active.
+    pub fn has_composition(&self) -> bool {
+        !self.shown.is_empty() || self.candidates.is_some()
+    }
+
+    /// Apply a language mode published by another application in the session.
+    /// Does nothing while composing or offering candidates so text is never lost.
+    /// Returns `Some(language)` only when the active language changed.
+    pub fn sync_shared_mode(&mut self, remote: crate::shared_mode::SharedMode) -> Option<Language> {
+        if self.has_composition() {
+            return None;
+        }
+        if let Some(last) = remote.last {
+            self.session.remember_last(last);
+        }
+        if remote.language != self.session.language()
+            && self.session.cycle().contains(&remote.language)
+        {
+            return self
+                .session
+                .select_language(remote.language)
+                .map(|(_, language)| language);
+        }
+        None
+    }
+
     /// The composition is over, whether we ended it (the text field lost the
     /// focus) or the application did: drop the engine's copy. The document
     /// keeps whatever text it shows, which is what the composition was.
@@ -1552,5 +1583,40 @@ mod tests {
         assert!(field.typist.key_up(rctrl).edit.is_none());
         field.typist.key_down(rctrl, &NO_KEYS);
         assert!(!field.typist.hanja_tap_ready(rctrl));
+    }
+
+    #[test]
+    fn typist_sync_shared_mode_tracks_last_and_skips_active_composition() {
+        use crate::shared_mode::SharedMode;
+        let mut field = Field::new(korean_and_japanese(ime_core::SwitchMode::ToggleLast));
+        assert_eq!(field.typist.language(), Language::Korean);
+
+        // Switching to English with last=Japanese updates both active and last.
+        let changed = field.typist.sync_shared_mode(SharedMode {
+            seq: 1,
+            language: Language::English,
+            last: Some(Language::Japanese),
+        });
+        assert_eq!(changed, Some(Language::English));
+        assert_eq!(field.typist.language(), Language::English);
+        assert_eq!(field.typist.last_language(), Some(Language::Japanese));
+        // Plain toggle from English now lands on Japanese.
+        assert_eq!(
+            field.typist.toggle_language().switched_to,
+            Some(Language::Japanese)
+        );
+
+        // Active composition must never be interrupted by a remote switch.
+        field.type_letters("ni");
+        assert!(field.typist.has_composition());
+        assert_eq!(
+            field.typist.sync_shared_mode(SharedMode {
+                seq: 2,
+                language: Language::Korean,
+                last: Some(Language::Korean),
+            }),
+            None
+        );
+        assert_eq!(field.typist.language(), Language::Japanese);
     }
 }

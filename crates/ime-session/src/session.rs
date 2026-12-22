@@ -140,6 +140,16 @@ impl Session {
         self.switcher.current()
     }
 
+    /// The non-English language that toggling from English returns to, if any.
+    pub fn last_language(&self) -> Option<Language> {
+        self.switcher.last()
+    }
+
+    /// Remember `language` as the last non-English language without switching.
+    pub fn remember_last(&mut self, language: Language) {
+        self.switcher.remember(language);
+    }
+
     /// The languages the switch key cycles through, English first.
     pub fn cycle(&self) -> &[Language] {
         self.switcher.languages()
