@@ -428,7 +428,10 @@ impl JapaneseEngine {
     fn accepts_reading_char(&self, c: char) -> bool {
         c.is_ascii_alphabetic()
             || PUNCTUATION.contains(c)
-            || (c == '\'' && self.conversion.is_none() && self.romaji.pending_is_n())
+            || (c == '\''
+                && self.conversion.is_none()
+                && self.quick_mode.is_none()
+                && self.romaji.pending_is_n())
     }
 }
 
@@ -1066,6 +1069,10 @@ mod tests {
         converting.push(KeyEvent::new(Key::Space));
         let mut second = converting.clone();
         second.push(KeyEvent::new(Key::Space));
+        let mut quick_kata = keys("nihon");
+        quick_kata.push(KeyEvent::new(Key::ConvertKatakana));
+        let mut quick_ascii = keys("Nihon");
+        quick_ascii.push(KeyEvent::new(Key::ConvertHalfwidthAscii));
         ime_core::contract::check_wants_key(
             &|| {
                 Box::new(JapaneseEngine::with_dictionary(Box::new(
@@ -1080,6 +1087,8 @@ mod tests {
                 keys("kan'"),
                 keys("nihon"),
                 keys("nihongo"),
+                quick_kata,
+                quick_ascii,
                 converting,
                 second,
                 keys("-"),
@@ -1275,5 +1284,15 @@ mod tests {
         let next = key(&mut e, Key::Char('g'));
         assert_eq!(next.commit, "ニホン");
         assert_eq!(next.preedit.text, "g");
+        e.reset();
+
+        // Apostrophe during quick preview commits the preview and passes through
+        // even when the underlying romaji ended in a pending 'n'.
+        type_keys(&mut e, "nihon");
+        assert_eq!(key(&mut e, Key::ConvertKatakana).preedit.text, "ニホン");
+        let apos = e.process_key(KeyEvent::ch('\''));
+        assert!(!apos.handled);
+        assert_eq!(apos.commit, "ニホン");
+        assert!(apos.preedit.is_empty());
     }
 }
