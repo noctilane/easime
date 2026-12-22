@@ -24,6 +24,10 @@ ColumnLayout {
             return Tr.t("easime를 입력기로 선택했습니다. 다시 로그인하면 사용할 수 있습니다.")
         case "deactivated":
             return Tr.t("이전 입력기로 되돌렸습니다. 다시 로그인하면 적용됩니다.")
+        case "learning_cleared":
+            return Tr.t("일본어 학습 기록을 지웠습니다.")
+        case "learning_empty":
+            return Tr.t("지울 일본어 학습 기록이 없습니다.")
         case "reset":
             return detail !== ""
                 ? Tr.t("기본값으로 되돌렸습니다. 이전 파일은 %1에 보관했습니다.").arg(detail)

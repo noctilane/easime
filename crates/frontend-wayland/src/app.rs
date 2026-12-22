@@ -182,8 +182,18 @@ struct Settings {
 }
 
 impl App {
-    fn new(config: &Config, dictionary: JapaneseDictionary) -> std::io::Result<Self> {
-        let session = Session::new(config, dictionary, Box::new(|message| log!("{message}")));
+    fn new(
+        config: &Config,
+        dictionary: JapaneseDictionary,
+        learning_path: Option<PathBuf>,
+    ) -> std::io::Result<Self> {
+        let session = Session::with_system_languages_and_learning(
+            config,
+            dictionary,
+            Box::new(|message| log!("{message}")),
+            &easime_config::system_languages(),
+            learning_path,
+        );
         Ok(Self {
             session,
             context: None,
@@ -1010,6 +1020,7 @@ pub fn run_watching(
         config,
         settings_path,
         JapaneseDictionary::installed(),
+        easime_config::learning_path(),
     )
 }
 
@@ -1027,6 +1038,7 @@ pub fn run_with_dictionary(
         config,
         settings_path,
         JapaneseDictionary::fixed(dictionary),
+        None,
     )
 }
 
@@ -1035,6 +1047,7 @@ fn serve(
     config: &Config,
     settings_path: Option<&Path>,
     dictionary: JapaneseDictionary,
+    learning_path: Option<PathBuf>,
 ) -> Result<std::convert::Infallible, RunError> {
     let startup = |e: &dyn std::fmt::Display| RunError::Startup(e.to_string());
     let (globals, mut queue) = registry_queue_init::<App>(connection).map_err(|e| startup(&e))?;
@@ -1047,7 +1060,7 @@ fn serve(
     })?;
     log!("bound zwp_input_method_v1");
 
-    let mut app = App::new(config, dictionary).map_err(|e| startup(&e))?;
+    let mut app = App::new(config, dictionary, learning_path).map_err(|e| startup(&e))?;
     notify_language(&app.session);
     app.panel = bind_panel(&globals, &qh);
     let registry = globals.registry();

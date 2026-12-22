@@ -74,6 +74,29 @@ pub fn log_path() -> Option<PathBuf> {
     log_path_for(Os::current(), &|name| std::env::var_os(name))
 }
 
+/// The directory local user data lives in on `os`: Linux `$XDG_DATA_HOME`
+/// (default `~/.local/share`), macOS `~/Library/Application Support`, Windows
+/// `%APPDATA%`.
+fn data_base_for(os: Os, env: Env) -> Option<PathBuf> {
+    match os {
+        Os::Linux => absolute(env("XDG_DATA_HOME"))
+            .or_else(|| absolute(env("HOME")).map(|h| h.join(".local").join("share"))),
+        Os::MacOs => macos_dir(env),
+        Os::Windows => windows_dir(env),
+    }
+}
+
+/// The local Japanese candidate-learning history path on `os`, or `None` if no
+/// home/data directory is known.
+pub fn learning_path_for(os: Os, env: Env) -> Option<PathBuf> {
+    data_base_for(os, env).map(|base| base.join(APP_DIR).join("japanese-learning.tsv"))
+}
+
+/// The local Japanese candidate-learning history path for this OS.
+pub fn learning_path() -> Option<PathBuf> {
+    learning_path_for(Os::current(), &|name| std::env::var_os(name))
+}
+
 /// Why a settings file could not be read or written.
 #[derive(Debug)]
 pub enum StoreError {
@@ -351,5 +374,48 @@ mod tests {
             Err(StoreError::Parse(_))
         ));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn learning_path_follows_each_os_data_dir() {
+        let linux_env = env_of(&[("XDG_DATA_HOME", &abs("/data")), ("HOME", &abs("/home/u"))]);
+        assert_eq!(
+            learning_path_for(Os::Linux, &linux_env),
+            Some(
+                abs_path("/data")
+                    .join("easime")
+                    .join("japanese-learning.tsv")
+            )
+        );
+        let fallback_env = env_of(&[("HOME", &abs("/home/u"))]);
+        assert_eq!(
+            learning_path_for(Os::Linux, &fallback_env),
+            Some(
+                abs_path("/home/u")
+                    .join(".local")
+                    .join("share")
+                    .join("easime")
+                    .join("japanese-learning.tsv")
+            )
+        );
+        let win_env = env_of(&[("APPDATA", &abs("/roaming"))]);
+        assert_eq!(
+            learning_path_for(Os::Windows, &win_env),
+            Some(
+                abs_path("/roaming")
+                    .join("easime")
+                    .join("japanese-learning.tsv")
+            )
+        );
+        assert_eq!(
+            learning_path_for(Os::MacOs, &fallback_env),
+            Some(
+                abs_path("/home/u")
+                    .join("Library")
+                    .join("Application Support")
+                    .join("easime")
+                    .join("japanese-learning.tsv")
+            )
+        );
     }
 }

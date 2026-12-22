@@ -538,6 +538,66 @@ var table = {
     "ja": "日本語フォントが見つからないため、状態ボックスに JA と表示します。日本語フォント（例: Noto Sans CJK JP）をインストールすると「あ」と表示されます。",
     "zh-Hant": "找不到日文字型，狀態框會顯示 JA。安裝日文字型（例如 Noto Sans CJK JP）後即可顯示「あ」。",
     "zh-Hans": "找不到日文字体，状态框会显示 JA。安装日文字体（例如 Noto Sans CJK JP）后即可显示「あ」。"
+  },
+  "日本語": {
+    "en": "日本語",
+    "ja": "日本語",
+    "zh-Hant": "日本語",
+    "zh-Hans": "日本語"
+  },
+  "변환 학습:": {
+    "en": "Conversion learning:",
+    "ja": "変換学習:",
+    "zh-Hant": "轉換學習：",
+    "zh-Hans": "转换学习："
+  },
+  "마지막으로 고른 후보를 첫 후보로 기억하기": {
+    "en": "Remember the last chosen candidate first",
+    "ja": "最後に選んだ候補を先頭に記憶する",
+    "zh-Hant": "將上次選取的候選記在第一位",
+    "zh-Hans": "将上次选择的候选记在第一位"
+  },
+  "같은 읽기에서 마지막으로 고른 후보만 이 기기에 저장합니다. 외부로 전송하지 않습니다.": {
+    "en": "Only the last chosen candidate for each reading is stored on this device. Nothing is sent externally.",
+    "ja": "同じ読みで最後に選んだ候補のみをこの端末に保存します。外部には送信しません。",
+    "zh-Hant": "僅在此裝置上儲存相同讀音中上次選取的候選，不會傳送至外部。",
+    "zh-Hans": "仅在此设备上保存相同读音中上次选择的候选，不会发送至外部。"
+  },
+  "학습 기록:": {
+    "en": "Learning history:",
+    "ja": "学習履歴:",
+    "zh-Hant": "學習記錄：",
+    "zh-Hans": "学习记录："
+  },
+  "기록 지우기": {
+    "en": "Clear history",
+    "ja": "履歴を消去",
+    "zh-Hant": "清除記錄",
+    "zh-Hans": "清除记录"
+  },
+  "일본어 학습 기록을 지울까요?": {
+    "en": "Clear Japanese learning history?",
+    "ja": "日本語の学習履歴を消去しますか？",
+    "zh-Hant": "要清除日語學習記錄嗎？",
+    "zh-Hans": "要清除日语学习记录吗？"
+  },
+  "이 기기에 저장된 일본어 후보 학습 기록을 삭제합니다. 설정 파일과 사전은 바뀌지 않습니다.": {
+    "en": "This deletes the Japanese candidate learning history stored on this device. Your settings file and dictionary are unchanged.",
+    "ja": "この端末に保存されている日本語の候補学習履歴を削除します。設定ファイルと辞書は変更されません。",
+    "zh-Hant": "將刪除此裝置上儲存的日語候選學習記錄。設定檔與辭典不會變更。",
+    "zh-Hans": "将删除此设备上保存的日语候选学习记录。配置文件与词典不会更改。"
+  },
+  "일본어 학습 기록을 지웠습니다.": {
+    "en": "Japanese learning history cleared.",
+    "ja": "日本語の学習履歴を消去しました。",
+    "zh-Hant": "已清除日語學習記錄。",
+    "zh-Hans": "已清除日语学习记录。"
+  },
+  "지울 일본어 학습 기록이 없습니다.": {
+    "en": "There is no Japanese learning history to clear.",
+    "ja": "消去する日本語の学習履歴はありません。",
+    "zh-Hant": "沒有可清除的日語學習記錄。",
+    "zh-Hans": "没有可清除的日语学习记录。"
   }
 };
 // END TABLE

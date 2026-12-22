@@ -313,8 +313,8 @@ jobs:
 
             check test "$code" = 0
             check grep -q "UI-LANGUAGE $lang\$" "$log"
-            check grep -q 'SETTINGS-WINDOW-LOADED pages=5' "$log"
-            check test "$(grep -c 'SCREENSHOT .* true' "$log" || true)" = 9
+            check grep -q 'SETTINGS-WINDOW-LOADED pages=6' "$log"
+            check test "$(grep -c 'SCREENSHOT .* true' "$log" || true)" = 10
             # Selecting easime as the input method asks, changes kwinrc, and the
             # end of the tour undoes it.
             check grep -q 'INTERACTION activation-before state=other' "$log"

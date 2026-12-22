@@ -10,6 +10,7 @@ fn main() {
         "qml/LanguagesPage.qml",
         "qml/ShortcutsPage.qml",
         "qml/KoreanPage.qml",
+        "qml/JapanesePage.qml",
         "qml/AppearancePage.qml",
     ]))
     .qt_module("Quick")

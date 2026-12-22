@@ -254,6 +254,21 @@ impl Model {
         self.change(|config| config.korean.backspace = unit)
     }
 
+    pub fn set_japanese_learning(&mut self, enabled: bool) -> Result<(), Failure> {
+        self.change(|config| config.japanese.learning = enabled)
+    }
+
+    /// Delete the local Japanese learning history file if present. Returns
+    /// `Ok(true)` if a file was removed or `Ok(false)` if none existed.
+    pub fn clear_japanese_learning(path: Option<&Path>) -> Result<bool, Failure> {
+        let path = path.ok_or_else(|| Failure::new(FailureKind::NoHome, "no home directory"))?;
+        match fs::remove_file(path) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(Failure::new(FailureKind::WriteFailed, e.to_string())),
+        }
+    }
+
     pub fn set_indicator_box(&mut self, shown: bool) -> Result<(), Failure> {
         self.change(|config| config.appearance.indicator_box = shown)
     }
@@ -342,6 +357,14 @@ fn save_changes(path: &Path, next: &Config) -> Result<(), Failure> {
     if on_disk.korean != next.korean {
         let code = backspace_code(next.korean.backspace);
         set(&mut doc, "korean", "backspace", Value::from(code));
+    }
+    if on_disk.japanese.learning != next.japanese.learning {
+        set(
+            &mut doc,
+            "japanese",
+            "learning",
+            Value::from(next.japanese.learning),
+        );
     }
     if on_disk.appearance.indicator_box != next.appearance.indicator_box {
         let shown = next.appearance.indicator_box;
@@ -761,5 +784,24 @@ extra = \"keep me\"
         assert_eq!(language_from_code("klingon"), None);
         assert_eq!(toggle_key_from_code("capslock"), None);
         assert_eq!(backspace_from_code("word"), None);
+    }
+
+    #[test]
+    fn japanese_learning_saves_and_clears_history_file() {
+        let dir = TempDir::new();
+        let mut model = open(&dir);
+        assert!(model.config().japanese.learning);
+        model.set_japanese_learning(false).unwrap();
+        assert!(!model.config().japanese.learning);
+        let text = fs::read_to_string(dir.file()).unwrap();
+        assert!(text.contains("learning = false"), "{text}");
+        assert!(!open(&dir).config().japanese.learning);
+
+        let history = dir.file().with_file_name("japanese-learning.tsv");
+        assert!(!Model::clear_japanese_learning(Some(&history)).unwrap());
+        fs::write(&history, "はし\t箸\n").unwrap();
+        assert!(Model::clear_japanese_learning(Some(&history)).unwrap());
+        assert!(!history.exists());
+        assert!(Model::clear_japanese_learning(None).is_err());
     }
 }

@@ -75,7 +75,7 @@
 
 ## 설정 앱
 
-`settings/windows`(별개의 cargo 프로젝트): Rust + `windows-reactor`(windows-rs의 Rust용 WinUI 3 라이브러리, 0.100), Mica 배경, `NavigationView`. KDE 설정 창과 같은 페이지(일반, 언어, 단축키, 한국어, 모양), 같은 저장 규칙(`easime-settings-model`: 바뀐 키만 고치고 주석·순서 보존, 못 읽는 파일은 덮어쓰지 않음, 초기화는 `config.toml.bak`), 같은 번역표(`settings/kde/qml/tr.js`)를 쓴다. 표시 언어는 다섯 가지이며 한국어 외는 원어민 검토 전 초안이다. 입력기를 켜는 화면은 없다(설치 프로그램이 켠다). 런타임은 실행 파일 옆에 두지 않고 설치된 Microsoft 프레임워크 패키지를 쓴다: 런타임 없이 열면 Microsoft의 설치 안내가 뜬다.
+`settings/windows`(별개의 cargo 프로젝트): Rust + `windows-reactor`(windows-rs의 Rust용 WinUI 3 라이브러리, 0.100), Mica 배경, `NavigationView`. KDE 설정 창과 같은 페이지(일반, 언어, 단축키, 한국어, 日本語, 모양), 같은 저장 규칙(`easime-settings-model`: 바뀐 키만 고치고 주석·순서 보존, 못 읽는 파일은 덮어쓰지 않음, 초기화는 `config.toml.bak`), 같은 번역표(`settings/kde/qml/tr.js`)를 쓴다. 표시 언어는 다섯 가지이며 한국어 외는 원어민 검토 전 초안이다. 입력기를 켜는 화면은 없다(설치 프로그램이 켠다). 런타임은 실행 파일 옆에 두지 않고 설치된 Microsoft 프레임워크 패키지를 쓴다: 런타임 없이 열면 Microsoft의 설치 안내가 뜬다.
 
 ## CI가 확인하는 것
 

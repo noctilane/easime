@@ -83,6 +83,20 @@ pub struct Korean {
     pub backspace: BackspaceUnit,
 }
 
+/// Japanese input settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Japanese {
+    /// Promote the last chosen candidate for a reading to the first slot.
+    pub learning: bool,
+}
+
+impl Default for Japanese {
+    fn default() -> Self {
+        Self { learning: true }
+    }
+}
+
 /// How easime looks on screen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -110,6 +124,7 @@ pub struct Config {
     pub languages: Languages,
     pub shortcuts: Shortcuts,
     pub korean: Korean,
+    pub japanese: Japanese,
     pub appearance: Appearance,
 }
 
@@ -254,6 +269,7 @@ mod tests {
             korean: Korean {
                 backspace: BackspaceUnit::Syllable,
             },
+            japanese: Japanese { learning: false },
             appearance: Appearance {
                 indicator_box: false,
                 indicator_ms: 400,

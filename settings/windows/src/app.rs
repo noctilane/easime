@@ -1,5 +1,5 @@
 //! The window: a navigation pane with the pages of the KDE window (General,
-//! Languages, Shortcuts, Korean, Appearance) in WinUI 3, the way Windows' own
+//! Languages, Shortcuts, Korean, Japanese, Appearance) in WinUI 3, the way Windows' own
 //! Settings app looks. Every change is saved at once through the shared model
 //! (`easime-settings-model`), which rewrites only the keys that change and
 //! never overwrites a file it cannot read. The text service reads the file
@@ -8,7 +8,6 @@
 //! There is no page for switching easime on: the installer does that, and
 //! uninstalling undoes it (docs/decisions.md, the row on installing and
 //! switching on).
-//! There is no Japanese page until Japanese has options (DESIGN.md 5.5).
 
 use crate::install;
 use crate::tr::{self, Words};
@@ -33,15 +32,17 @@ enum Page {
     Languages,
     Shortcuts,
     Korean,
+    Japanese,
     Appearance,
 }
 
 impl Page {
-    const ALL: [Page; 5] = [
+    const ALL: [Page; 6] = [
         Page::General,
         Page::Languages,
         Page::Shortcuts,
         Page::Korean,
+        Page::Japanese,
         Page::Appearance,
     ];
 
@@ -51,6 +52,7 @@ impl Page {
             Page::Languages => "languages",
             Page::Shortcuts => "shortcuts",
             Page::Korean => "korean",
+            Page::Japanese => "japanese",
             Page::Appearance => "appearance",
         }
     }
@@ -61,6 +63,7 @@ impl Page {
             Page::Languages => "언어",
             Page::Shortcuts => "단축키",
             Page::Korean => "한국어",
+            Page::Japanese => "日本語",
             Page::Appearance => "모양",
         }
     }
@@ -118,6 +121,9 @@ pub enum Message {
     ToggleKey(Option<usize>),
     SwitchMode(Option<usize>),
     Backspace(Option<usize>),
+    JapaneseLearning(bool),
+    AskClearLearning,
+    ClearLearning(ContentDialogResult),
     IndicatorBox(bool),
     IndicatorSeconds(Option<f64>),
     Reload,
@@ -140,6 +146,7 @@ pub struct Settings {
     notice: Option<Notice>,
     dictionary: DictionaryState,
     confirming_reset: bool,
+    confirming_clear_learning: bool,
 }
 
 impl Settings {
@@ -205,6 +212,7 @@ impl Component for Settings {
             notice,
             dictionary: dictionary::inspect(&dictionary_dirs()),
             confirming_reset: false,
+            confirming_clear_learning: false,
         }
     }
 
@@ -244,6 +252,31 @@ impl Component for Settings {
                     return;
                 }
                 self.model.set_backspace(unit)
+            }
+            Message::JapaneseLearning(on) => {
+                if on == self.model.config().japanese.learning {
+                    return;
+                }
+                self.model.set_japanese_learning(on)
+            }
+            Message::AskClearLearning => {
+                self.confirming_clear_learning = true;
+                return;
+            }
+            Message::ClearLearning(answer) => {
+                self.confirming_clear_learning = false;
+                if answer != ContentDialogResult::Primary {
+                    return;
+                }
+                self.notice = Some(
+                    match Model::clear_japanese_learning(easime_config::learning_path().as_deref())
+                    {
+                        Ok(true) => self.done("일본어 학습 기록을 지웠습니다."),
+                        Ok(false) => self.done("지울 일본어 학습 기록이 없습니다."),
+                        Err(failure) => self.failed(&failure),
+                    },
+                );
+                return;
             }
             Message::IndicatorBox(on) => {
                 if on == self.model.config().appearance.indicator_box {
@@ -389,6 +422,7 @@ impl Settings {
             Page::Languages => self.languages(context),
             Page::Shortcuts => self.shortcuts(context),
             Page::Korean => self.korean(context),
+            Page::Japanese => self.japanese(context),
             Page::Appearance => self.appearance(context),
         });
         ScrollViewer::new()
@@ -586,6 +620,34 @@ impl Settings {
             paragraph(w.t(
                 "글자를 조합하는 중에만 적용됩니다. 이미 입력을 마친 글자는 앱의 Backspace 동작을 따릅니다.",
             )),
+        ]
+    }
+
+    fn japanese(&self, context: &mut ViewContext<Self>) -> Vec<View> {
+        let w = &self.words;
+        let learning = self.model.config().japanese.learning;
+        vec![
+            ToggleSwitch::new()
+                .is_on(learning)
+                .on_toggled(context.callback(Message::JapaneseLearning))
+                .slot(ToggleSwitchSlot::Header, w.t("변환 학습:"))
+                .automation_name(w.t("마지막으로 고른 후보를 첫 후보로 기억하기")),
+            paragraph(w.t(
+                "같은 읽기에서 마지막으로 고른 후보만 이 기기에 저장합니다. 외부로 전송하지 않습니다.",
+            )),
+            label(w.t("학습 기록:")),
+            Button::new()
+                .on_click(context.callback(|()| Message::AskClearLearning))
+                .content(w.t("기록 지우기")),
+            ContentDialog::new()
+                .is_open(self.confirming_clear_learning)
+                .title(w.t("일본어 학습 기록을 지울까요?"))
+                .primary_button_text(w.t("확인"))
+                .close_button_text(w.t("취소"))
+                .on_closed(context.callback(Message::ClearLearning))
+                .content(paragraph(w.t(
+                    "이 기기에 저장된 일본어 후보 학습 기록을 삭제합니다. 설정 파일과 사전은 바뀌지 않습니다.",
+                ))),
         ]
     }
 

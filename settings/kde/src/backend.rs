@@ -33,6 +33,7 @@ pub mod qobject {
         #[qproperty(QString, toggle_key, cxx_name = "toggleKey")]
         #[qproperty(QString, switch_mode, cxx_name = "switchMode")]
         #[qproperty(QString, backspace)]
+        #[qproperty(bool, japanese_learning, cxx_name = "japaneseLearning")]
         #[qproperty(bool, indicator_box, cxx_name = "indicatorBox")]
         #[qproperty(i32, indicator_ms, cxx_name = "indicatorMs")]
         #[qproperty(QString, problem_kind, cxx_name = "problemKind")]
@@ -65,6 +66,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "applyBackspace"]
         fn set_backspace_code(self: Pin<&mut EasimeSettings>, code: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "applyJapaneseLearning"]
+        fn set_japanese_learning_enabled(self: Pin<&mut EasimeSettings>, enabled: bool);
+
+        #[qinvokable]
+        #[cxx_name = "clearJapaneseLearning"]
+        fn clear_japanese_learning(self: Pin<&mut EasimeSettings>);
 
         #[qinvokable]
         #[cxx_name = "applyIndicatorBox"]
@@ -112,6 +121,7 @@ pub struct EasimeSettingsRust {
     toggle_key: QString,
     switch_mode: QString,
     backspace: QString,
+    japanese_learning: bool,
     indicator_box: bool,
     indicator_ms: i32,
     problem_kind: QString,
@@ -148,6 +158,7 @@ impl Default for EasimeSettingsRust {
             toggle_key: QString::from(view.toggle_key.as_str()),
             switch_mode: QString::from(view.switch_mode.as_str()),
             backspace: QString::from(view.backspace.as_str()),
+            japanese_learning: view.japanese_learning,
             indicator_box: view.indicator_box,
             indicator_ms: view.indicator_ms,
             problem_kind: QString::from(view.problem_kind.as_str()),
@@ -207,6 +218,7 @@ impl qobject::EasimeSettings {
             .set_switch_mode(QString::from(view.switch_mode.as_str()));
         self.as_mut()
             .set_backspace(QString::from(view.backspace.as_str()));
+        self.as_mut().set_japanese_learning(view.japanese_learning);
         self.as_mut().set_indicator_box(view.indicator_box);
         self.as_mut().set_indicator_ms(view.indicator_ms);
         self.as_mut()
@@ -254,6 +266,28 @@ impl qobject::EasimeSettings {
         self.run(|model| {
             model.set_backspace(unit.ok_or_else(invalid)?)?;
             Ok(Outcome::Done("saved", String::new()))
+        });
+    }
+
+    fn set_japanese_learning_enabled(self: Pin<&mut Self>, enabled: bool) {
+        self.run(|model| {
+            model.set_japanese_learning(enabled)?;
+            Ok(Outcome::Done("saved", String::new()))
+        });
+    }
+
+    fn clear_japanese_learning(self: Pin<&mut Self>) {
+        self.run(|_| {
+            let removed =
+                Model::clear_japanese_learning(easime_config::learning_path().as_deref())?;
+            Ok(Outcome::Done(
+                if removed {
+                    "learning_cleared"
+                } else {
+                    "learning_empty"
+                },
+                String::new(),
+            ))
         });
     }
 
@@ -341,7 +375,8 @@ impl qobject::EasimeSettings {
         self.as_mut()
             .set_dictionary_state(QString::from(state.code()));
         let missing = crate::fonts::missing_languages();
-        self.as_mut().set_missing_fonts(QString::from(missing.as_str()));
+        self.as_mut()
+            .set_missing_fonts(QString::from(missing.as_str()));
     }
 
     fn reload(mut self: Pin<&mut Self>) {

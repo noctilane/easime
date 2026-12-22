@@ -450,10 +450,11 @@ mod tests {
     }
 
     fn korean() -> Typist {
-        let session = Session::new(
+        let session = Session::with_system_languages(
             &config(Language::Korean),
             JapaneseDictionary::installed(),
             Box::new(|_| {}),
+            &[],
         );
         Typist::new(session, ToggleKey::Both)
     }
@@ -690,12 +691,13 @@ mod tests {
             &[Language::Korean, Language::Japanese],
             Language::Korean,
         );
-        let session = Session::new(
+        let session = Session::with_system_languages(
             &config,
             JapaneseDictionary::fixed(std::sync::Arc::new(
                 engine_japanese::dictionary::MemoryDictionary::parse("").0,
             )),
             Box::new(|_| {}),
+            &[],
         );
         let mut typist = Typist::new(session, ToggleKey::Both);
         assert_eq!(
@@ -738,7 +740,12 @@ mod tests {
             &[Language::Korean, Language::Japanese],
             Language::Korean,
         );
-        let session = Session::new(&config, JapaneseDictionary::fixed(words), Box::new(|_| {}));
+        let session = Session::with_system_languages(
+            &config,
+            JapaneseDictionary::fixed(words),
+            Box::new(|_| {}),
+            &[],
+        );
         let mut field = Field::new(Typist::new(session, ToggleKey::Both));
         let hangul = named(VK_HANGUL, 0x72);
         assert_eq!(
@@ -838,7 +845,12 @@ mod tests {
             &[Language::Korean, Language::Japanese],
             Language::Korean,
         );
-        let session = Session::new(&config, JapaneseDictionary::installed(), Box::new(|_| {}));
+        let session = Session::with_system_languages(
+            &config,
+            JapaneseDictionary::installed(),
+            Box::new(|_| {}),
+            &[],
+        );
         Typist::new(session, ToggleKey::Both)
     }
 
@@ -930,10 +942,11 @@ mod tests {
     #[test]
     fn the_setting_chooses_the_switch_keys() {
         let session = |language| {
-            Session::new(
+            Session::with_system_languages(
                 &config(language),
                 JapaneseDictionary::installed(),
                 Box::new(|_| {}),
+                &[],
             )
         };
         let mut hangul_only = Typist::new(session(Language::Korean), ToggleKey::Hangul);
@@ -1050,10 +1063,11 @@ mod tests {
     fn a_conversion_that_cannot_be_shown_is_taken_back() {
         use engine_japanese::dictionary::MemoryDictionary;
         let words = std::sync::Arc::new(MemoryDictionary::parse("にほん\t日本,二本\n").0);
-        let session = Session::new(
+        let session = Session::with_system_languages(
             &config(Language::Japanese),
             JapaneseDictionary::fixed(words),
             Box::new(|_| {}),
+            &[],
         );
         let mut field = Field::new(Typist::new(session, ToggleKey::Both));
         field.type_letters("nihon");
@@ -1288,10 +1302,11 @@ mod tests {
         }
         let words: Arc<dyn engine_japanese::Dictionary> =
             Arc::new(engine_japanese::dictionary::MemoryDictionary::parse(&dict_text).0);
-        let session = Session::new(
+        let session = Session::with_system_languages(
             &config(Language::Japanese),
             JapaneseDictionary::fixed(words),
             Box::new(|_| {}),
+            &[],
         );
         let mut typist = Typist::new(session, ToggleKey::Both);
         typist.set_candidate_window(true);

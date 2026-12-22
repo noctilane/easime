@@ -71,6 +71,7 @@ pub struct View {
     /// What the plain switch key does (`toggle_last` or `cycle`).
     pub switch_mode: String,
     pub backspace: String,
+    pub japanese_learning: bool,
     pub indicator_box: bool,
     pub indicator_ms: i32,
     /// Empty when the settings were read fine.
@@ -92,6 +93,7 @@ impl View {
             toggle_key: toggle_key_code(config.shortcuts.toggle_key).to_owned(),
             switch_mode: switch_mode_code(config.languages.switch).to_owned(),
             backspace: backspace_code(config.korean.backspace).to_owned(),
+            japanese_learning: config.japanese.learning,
             indicator_box: config.appearance.indicator_box,
             indicator_ms: i32::try_from(config.appearance.indicator_ms).unwrap_or(i32::MAX),
             problem_kind,

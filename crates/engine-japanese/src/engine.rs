@@ -2,8 +2,11 @@
 
 use crate::dictionary::{Dictionary, EmptyDictionary};
 use crate::kana::to_katakana;
+use crate::learning::LearningHistory;
 use crate::romaji::Romaji;
 use ime_core::{CandidateList, CandidateNotice, EngineOutput, InputEngine, Key, KeyEvent, Preedit};
+use std::path::PathBuf;
+use std::time::SystemTime;
 
 /// Which script the engine writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -55,6 +58,10 @@ pub struct JapaneseEngine {
     dictionary: Box<dyn Dictionary>,
     conversion: Option<Conversion>,
     warned_missing_dict: bool,
+    learning_enabled: bool,
+    learning_path: Option<PathBuf>,
+    learning: LearningHistory,
+    learning_stamp: Option<(SystemTime, u64)>,
 }
 
 impl Default for JapaneseEngine {
@@ -65,6 +72,10 @@ impl Default for JapaneseEngine {
             dictionary: Box::new(EmptyDictionary),
             conversion: None,
             warned_missing_dict: false,
+            learning_enabled: true,
+            learning_path: None,
+            learning: LearningHistory::new(),
+            learning_stamp: None,
         }
     }
 }
@@ -89,8 +100,55 @@ impl JapaneseEngine {
         }
     }
 
+    /// Configure local candidate learning (enabled by default). When `path` is
+    /// `None`, learning stays purely in memory (tests).
+    pub fn with_learning(mut self, enabled: bool, path: Option<PathBuf>) -> Self {
+        self.learning_enabled = enabled;
+        self.learning_path = path;
+        self.learning_stamp = None;
+        self.sync_learning();
+        self
+    }
+
     pub fn set_mode(&mut self, mode: KanaMode) {
         self.mode = mode;
+    }
+
+    pub fn set_learning(&mut self, enabled: bool) {
+        self.learning_enabled = enabled;
+    }
+
+    fn sync_learning(&mut self) {
+        let Some(path) = &self.learning_path else {
+            return;
+        };
+        let Ok(meta) = std::fs::metadata(path) else {
+            // Deleted (for example via "Clear history" in Settings) or absent.
+            self.learning.clear();
+            self.learning_stamp = None;
+            return;
+        };
+        let stamp = meta.modified().ok().map(|modified| (modified, meta.len()));
+        if stamp.is_none() || stamp != self.learning_stamp {
+            self.learning = LearningHistory::load_from(path);
+            self.learning_stamp = stamp;
+        }
+    }
+
+    fn commit_conversion(&mut self) -> String {
+        let conv = self.conversion.take().expect("active conversion");
+        let chosen = conv.current().to_string();
+        if self.learning_enabled {
+            self.sync_learning();
+            if self.learning.record(&conv.reading, &chosen)
+                && let Some(path) = &self.learning_path
+                && self.learning.save_to(path).is_ok()
+                && let Ok(meta) = std::fs::metadata(path)
+            {
+                self.learning_stamp = meta.modified().ok().map(|modified| (modified, meta.len()));
+            }
+        }
+        chosen
     }
 
     fn render(&self, text: String) -> String {
@@ -163,6 +221,10 @@ impl JapaneseEngine {
                 candidates.push(fallback);
             }
         }
+        if self.learning_enabled {
+            self.sync_learning();
+            self.learning.promote(&reading, &mut candidates);
+        }
         self.conversion = Some(Conversion {
             reading,
             saved_romaji,
@@ -220,7 +282,7 @@ impl JapaneseEngine {
             }
             Key::Left | Key::Right => self.output(String::new(), true),
             Key::Enter => {
-                let commit = self.finish();
+                let commit = self.commit_conversion();
                 self.output(commit, true)
             }
             Key::Escape | Key::Backspace => {
@@ -239,21 +301,21 @@ impl JapaneseEngine {
                     if let Some(conv) = &mut self.conversion {
                         conv.selected = index;
                     }
-                    let commit = self.finish();
+                    let commit = self.commit_conversion();
                     self.output(commit, true)
                 } else {
                     self.output(String::new(), true)
                 }
             }
             Key::Char(c) if SENTENCE_PUNCTUATION.contains(c) => {
-                let mut commit = self.finish();
+                let mut commit = self.commit_conversion();
                 self.romaji.push(c);
                 commit.push_str(&self.finish());
                 self.output(commit, true)
             }
             Key::Char(c) if c.is_ascii_alphabetic() || PUNCTUATION.contains(c) => {
                 // Typing on: commit the choice and start the next word or mark.
-                let commit = self.finish();
+                let commit = self.commit_conversion();
                 self.romaji.push(c);
                 self.output(commit, true)
             }
@@ -987,5 +1049,50 @@ mod tests {
         type_keys(&mut with_dict, "nihon");
         let loaded = key(&mut with_dict, Key::Space);
         assert_eq!(loaded.notice, None);
+    }
+
+    #[test]
+    fn learning_promotes_last_choice_persists_and_respects_clear_or_off() {
+        let dir =
+            std::env::temp_dir().join(format!("easime-engine-learning-{}", std::process::id()));
+        let path = dir.join("japanese-learning.tsv");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let mut e = JapaneseEngine::with_dictionary(Box::new(
+            MemoryDictionary::parse("はし\t橋,端,箸\n").0,
+        ))
+        .with_learning(true, Some(path.clone()));
+        type_keys(&mut e, "hashi");
+        let first = key(&mut e, Key::Space).candidates.unwrap();
+        assert_eq!(&first.items[..3], ["橋", "端", "箸"]);
+        // Pick "箸" (index 2).
+        key(&mut e, Key::Down);
+        key(&mut e, Key::Down);
+        assert_eq!(key(&mut e, Key::Enter).commit, "箸");
+
+        // Next conversion promotes "箸" to slot 0 (even in a fresh engine).
+        let mut second_engine = JapaneseEngine::with_dictionary(Box::new(
+            MemoryDictionary::parse("はし\t橋,端,箸\n").0,
+        ))
+        .with_learning(true, Some(path.clone()));
+        type_keys(&mut second_engine, "hashi");
+        let promoted = key(&mut second_engine, Key::Space).candidates.unwrap();
+        assert_eq!(&promoted.items[..3], ["箸", "橋", "端"]);
+        // Escape cancels without changing the learned order.
+        key(&mut second_engine, Key::Escape);
+        second_engine.reset();
+
+        // Deleting the file ("Clear history" in Settings) takes effect at once.
+        std::fs::remove_file(&path).unwrap();
+        type_keys(&mut second_engine, "hashi");
+        let cleared = key(&mut second_engine, Key::Space).candidates.unwrap();
+        assert_eq!(&cleared.items[..3], ["橋", "端", "箸"]);
+
+        // Disabled learning neither records nor promotes.
+        second_engine.set_learning(false);
+        key(&mut second_engine, Key::Down);
+        assert_eq!(key(&mut second_engine, Key::Enter).commit, "端");
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

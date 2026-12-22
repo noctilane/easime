@@ -31,6 +31,7 @@ Kirigami.ApplicationWindow {
         { name: "languages", file: "LanguagesPage.qml", title: Tr.t("언어"), icon: "preferences-desktop-locale" },
         { name: "shortcuts", file: "ShortcutsPage.qml", title: Tr.t("단축키"), icon: "preferences-desktop-keyboard-shortcut" },
         { name: "korean", file: "KoreanPage.qml", title: Tr.t("한국어"), icon: "input-keyboard" },
+        { name: "japanese", file: "JapanesePage.qml", title: Tr.t("日本語"), icon: "input-keyboard" },
         { name: "appearance", file: "AppearancePage.qml", title: Tr.t("모양"), icon: "preferences-desktop-theme" }
     ]
 
@@ -230,6 +231,13 @@ Kirigami.ApplicationWindow {
                 checkable: true
                 checked: root.current === 4
                 onTriggered: root.show(4)
+            },
+            Kirigami.Action {
+                text: root.entries[5].title
+                icon.name: root.entries[5].icon
+                checkable: true
+                checked: root.current === 5
+                onTriggered: root.show(5)
             }
         ]
     }

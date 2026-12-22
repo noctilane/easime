@@ -31,6 +31,8 @@ pub struct Session {
     /// shortcut settings keeps text in progress untouched.
     applied_languages: Vec<Language>,
     applied_backspace: BackspaceUnit,
+    applied_japanese_learning: bool,
+    learning_path: Option<std::path::PathBuf>,
     /// Candidate list from the active engine's latest output, if any.
     candidates: Option<CandidateList>,
     /// Active one-time notice for the current conversion or failed lookup.
@@ -42,20 +44,45 @@ impl Session {
     /// A session for `config`. Languages the user has not chosen follow the
     /// system language (`easime_config::system_languages`).
     pub fn new(config: &Config, dictionary: JapaneseDictionary, log: LogFn) -> Self {
-        Self::with_system_languages(config, dictionary, log, &easime_config::system_languages())
+        Self::with_system_languages_and_learning(
+            config,
+            dictionary,
+            log,
+            &easime_config::system_languages(),
+            easime_config::learning_path(),
+        )
     }
 
     /// Like [`Session::new`], with the languages that match the system language
     /// given instead of read from the environment (tests).
     pub fn with_system_languages(
         config: &Config,
-        mut dictionary: JapaneseDictionary,
+        dictionary: JapaneseDictionary,
         log: LogFn,
         system: &[Language],
     ) -> Self {
+        Self::with_system_languages_and_learning(config, dictionary, log, system, None)
+    }
+
+    /// Like [`Session::with_system_languages`], with an explicit local path for
+    /// Japanese candidate learning.
+    pub fn with_system_languages_and_learning(
+        config: &Config,
+        mut dictionary: JapaneseDictionary,
+        log: LogFn,
+        system: &[Language],
+        learning_path: Option<std::path::PathBuf>,
+    ) -> Self {
         let applied_languages = config.languages.resolved(system);
         let applied_backspace = config.korean.backspace;
-        let (engines, switcher) = build_engines(config, &mut dictionary, &*log, &applied_languages);
+        let applied_japanese_learning = config.japanese.learning;
+        let (engines, switcher) = build_engines(
+            config,
+            &mut dictionary,
+            learning_path.as_deref(),
+            &*log,
+            &applied_languages,
+        );
         Self {
             engines,
             switcher,
@@ -63,6 +90,8 @@ impl Session {
             system: system.to_vec(),
             applied_languages,
             applied_backspace,
+            applied_japanese_learning,
+            learning_path,
             candidates: None,
             notice: None,
             log,
@@ -77,15 +106,23 @@ impl Session {
     #[must_use = "the text in progress has to be committed"]
     pub fn apply_config(&mut self, config: &Config) -> Option<String> {
         let resolved = config.languages.resolved(&self.system);
-        if resolved == self.applied_languages && config.korean.backspace == self.applied_backspace {
+        if resolved == self.applied_languages
+            && config.korean.backspace == self.applied_backspace
+            && config.japanese.learning == self.applied_japanese_learning
+        {
             self.switcher.set_mode(config.languages.switch);
             return None;
         }
         let leftover = self.flush();
         let previous = self.switcher.current();
         let last = self.switcher.last();
-        let (engines, mut switcher) =
-            build_engines(config, &mut self.dictionary, &*self.log, &resolved);
+        let (engines, mut switcher) = build_engines(
+            config,
+            &mut self.dictionary,
+            self.learning_path.as_deref(),
+            &*self.log,
+            &resolved,
+        );
         if let Some(last) = last {
             switcher.remember(last);
         }
@@ -94,6 +131,7 @@ impl Session {
         self.switcher = switcher;
         self.applied_languages = resolved;
         self.applied_backspace = config.korean.backspace;
+        self.applied_japanese_learning = config.japanese.learning;
         Some(leftover)
     }
 
@@ -286,6 +324,7 @@ impl Session {
 fn build_engines(
     config: &Config,
     dictionary: &mut JapaneseDictionary,
+    learning_path: Option<&std::path::Path>,
     log: &dyn Fn(&str),
     enabled: &[Language],
 ) -> (HashMap<Language, Box<dyn InputEngine>>, LanguageSwitcher) {
@@ -312,9 +351,13 @@ fn build_engines(
             Language::Japanese => {
                 engines.insert(
                     language,
-                    Box::new(JapaneseEngine::with_dictionary(Box::new(
-                        dictionary.get(log),
-                    ))),
+                    Box::new(
+                        JapaneseEngine::with_dictionary(Box::new(dictionary.get(log)))
+                            .with_learning(
+                                config.japanese.learning,
+                                learning_path.map(std::path::Path::to_path_buf),
+                            ),
+                    ),
                 );
             }
             // English is always present first in LanguageSwitcher::new; ignore
