@@ -66,6 +66,12 @@ impl Dictionary for OnFirstLookup {
             .get_or_init(|| load(&self.dirs, self.access, &self.log))
             .lookup(reading)
     }
+
+    fn is_available(&self) -> bool {
+        self.opened
+            .get_or_init(|| load(&self.dirs, self.access, &self.log))
+            .is_available()
+    }
 }
 
 /// The dictionaries in the user and system directories of this OS, read.

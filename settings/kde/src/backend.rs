@@ -41,6 +41,7 @@ pub mod qobject {
         #[qproperty(QString, result_detail, cxx_name = "resultDetail")]
         #[qproperty(QString, dictionary_state, cxx_name = "dictionaryState")]
         #[qproperty(QString, dictionary_detail, cxx_name = "dictionaryDetail")]
+        #[qproperty(QString, missing_fonts, cxx_name = "missingFonts")]
         #[qproperty(QString, config_path, cxx_name = "configPath")]
         #[qproperty(QString, log_path, cxx_name = "logPath")]
         type EasimeSettings = super::EasimeSettingsRust;
@@ -119,6 +120,7 @@ pub struct EasimeSettingsRust {
     result_detail: QString,
     dictionary_state: QString,
     dictionary_detail: QString,
+    missing_fonts: QString,
     config_path: QString,
     log_path: QString,
     model: Model,
@@ -154,6 +156,7 @@ impl Default for EasimeSettingsRust {
             result_detail: QString::default(),
             dictionary_state: QString::from("unknown"),
             dictionary_detail: QString::default(),
+            missing_fonts: QString::default(),
             config_path: path_text(model.path()),
             log_path: path_text(easime_config::log_path().as_deref()),
             model,
@@ -337,6 +340,8 @@ impl qobject::EasimeSettings {
             .set_dictionary_detail(QString::from(state.detail().as_str()));
         self.as_mut()
             .set_dictionary_state(QString::from(state.code()));
+        let missing = crate::fonts::missing_languages();
+        self.as_mut().set_missing_fonts(QString::from(missing.as_str()));
     }
 
     fn reload(mut self: Pin<&mut Self>) {

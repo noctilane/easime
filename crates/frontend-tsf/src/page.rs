@@ -37,6 +37,8 @@ pub struct Page {
     /// What is being converted.
     pub reading: String,
     pub rows: Vec<Row>,
+    /// Optional one-time notice shown above the key hint line.
+    pub notice: Option<String>,
     /// The page and the keys.
     pub footer: String,
 }
@@ -45,6 +47,15 @@ pub struct Page {
 /// `composition` is what the document shows: the reading when the list does
 /// not give one (Korean Hanja converts the syllable being composed).
 pub fn page(list: &CandidateList, composition: &str) -> Option<Page> {
+    page_with_notice(list, composition, None)
+}
+
+/// Like [`page`], attaching an optional one-time `notice` line.
+pub fn page_with_notice(
+    list: &CandidateList,
+    composition: &str,
+    notice: Option<String>,
+) -> Option<Page> {
     if list.items.is_empty() || list.selected >= list.items.len() {
         return None;
     }
@@ -75,6 +86,7 @@ pub fn page(list: &CandidateList, composition: &str) -> Option<Page> {
     Some(Page {
         reading,
         rows,
+        notice,
         footer,
     })
 }
@@ -256,5 +268,14 @@ mod tests {
         assert_eq!(row_at(110, 26, 28, 3), None);
         assert_eq!(row_at(30, 26, 0, 3), None);
         assert_eq!(row_at(30, 26, 28, 0), None);
+    }
+
+    #[test]
+    fn page_with_notice_keeps_rows_and_footer_intact() {
+        let p = page_with_notice(&list(3, 1), "", Some("No dictionary".into())).unwrap();
+        assert_eq!(p.rows.len(), 3);
+        assert_eq!(p.notice.as_deref(), Some("No dictionary"));
+        assert_eq!(p.footer, "1/1  PgUp/PgDn  1-9/Enter  Esc");
+        assert_eq!(page(&list(3, 1), "").unwrap().notice, None);
     }
 }

@@ -156,6 +156,7 @@ pub(crate) struct App {
     /// Fires when the indicator box has been shown long enough.
     indicator_timer: Timer,
     candidates_visible: bool,
+    notice_visible: bool,
 }
 
 /// The `[appearance]` settings the indicator box needs.
@@ -202,6 +203,7 @@ impl App {
             indicator: IndicatorSettings::from_config(config),
             indicator_timer: Timer::new()?,
             candidates_visible: false,
+            notice_visible: false,
         })
     }
 
@@ -235,7 +237,11 @@ impl App {
     /// Flash the box for the current language next to the text cursor, if
     /// that is enabled, possible, and a text field has focus.
     fn show_indicator(&mut self) {
-        if !self.indicator.enabled || self.context.is_none() || self.candidates_visible {
+        if !self.indicator.enabled
+            || self.context.is_none()
+            || self.candidates_visible
+            || self.notice_visible
+        {
             return;
         }
         let Some(panel) = &mut self.panel else {
@@ -253,6 +259,7 @@ impl App {
     fn hide_indicator(&mut self) {
         let _ = self.indicator_timer.disarm();
         if !self.candidates_visible
+            && !self.notice_visible
             && let Some(panel) = &mut self.panel
         {
             panel.hide();
@@ -364,6 +371,7 @@ impl App {
     /// Finish any composition and drop the current context and keyboard grab.
     fn release_focus(&mut self) {
         self.candidates_visible = false;
+        self.notice_visible = false;
         self.hide_indicator();
         self.stop_repeat();
         let leftover = self.session.flush();
@@ -672,6 +680,7 @@ impl App {
 
     /// Send the engine's result to the application.
     fn apply(&mut self, mut output: EngineOutput) {
+        let notice = self.session.notice();
         if let Some(list) = output.candidates.as_ref() {
             let language = self.session.language();
             // Korean keeps the Hangul on screen while converting, so the preedit
@@ -684,22 +693,42 @@ impl App {
             let shown = self
                 .panel
                 .as_mut()
-                .is_some_and(|panel| panel.show_candidates(list, reading, language));
+                .is_some_and(|panel| panel.show_candidates(list, reading, language, notice));
             if shown {
                 let _ = self.indicator_timer.disarm();
                 self.candidates_visible = true;
+                self.notice_visible = false;
             } else {
                 // Never allow a selection that the user could not see.
                 if let Some(taken_back) = self.session.cancel_conversion() {
                     output = taken_back;
                 }
                 self.candidates_visible = false;
+                self.notice_visible = false;
                 if let Some(panel) = &mut self.panel {
                     panel.hide();
                 }
             }
-        } else if self.candidates_visible {
+        } else if let Some(notice) = notice {
+            let language = self.session.language();
+            let reading = output.preedit.text.as_str();
+            let shown = self
+                .panel
+                .as_mut()
+                .is_some_and(|panel| panel.show_notice(reading, notice, language));
             self.candidates_visible = false;
+            if shown {
+                let _ = self.indicator_timer.disarm();
+                self.notice_visible = true;
+            } else if self.notice_visible {
+                self.notice_visible = false;
+                if let Some(panel) = &mut self.panel {
+                    panel.hide();
+                }
+            }
+        } else if self.candidates_visible || self.notice_visible {
+            self.candidates_visible = false;
+            self.notice_visible = false;
             if let Some(panel) = &mut self.panel {
                 panel.hide();
             }

@@ -91,6 +91,10 @@ impl Dictionary for LayeredDictionary {
         }
         merged
     }
+
+    fn is_available(&self) -> bool {
+        self.layers.iter().any(|layer| layer.is_available())
+    }
 }
 
 /// Environment variable lookup, passed in so tests do not touch the real one.

@@ -19,6 +19,18 @@ pub fn language_glyph(language: Language) -> char {
     }
 }
 
+/// Short ASCII label shown when no installed font has [`language_glyph`],
+/// preventing an empty indicator box (docs/decisions.md).
+pub fn language_fallback_label(language: Language) -> &'static str {
+    match language {
+        Language::English => "A",
+        Language::Korean => "KO",
+        Language::Japanese => "JA",
+        Language::ChineseSimplified => "SC",
+        Language::ChineseTraditional => "TC",
+    }
+}
+
 /// The name of `language` in its own script, for a menu or a tooltip: people
 /// pick a language by what it looks like to them, not by a translation
 /// (DESIGN.md 4.1). The two Chinese scripts are told apart by their names.
@@ -58,5 +70,14 @@ mod tests {
         assert_eq!(language_glyph(Language::Japanese), 'あ');
         assert_eq!(language_glyph(Language::ChineseSimplified), '中');
         assert_eq!(language_glyph(Language::ChineseTraditional), '中');
+    }
+
+    #[test]
+    fn each_language_has_an_ascii_fallback_label() {
+        assert_eq!(language_fallback_label(Language::English), "A");
+        assert_eq!(language_fallback_label(Language::Korean), "KO");
+        assert_eq!(language_fallback_label(Language::Japanese), "JA");
+        assert_eq!(language_fallback_label(Language::ChineseSimplified), "SC");
+        assert_eq!(language_fallback_label(Language::ChineseTraditional), "TC");
     }
 }

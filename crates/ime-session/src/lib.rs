@@ -21,6 +21,7 @@
 //! systems, is listed in `docs/platforms.md`. This crate must stay free of OS
 //! and UI dependencies (the CI builds it on Windows and macOS too).
 
+pub mod candidate;
 pub mod dictionary;
 pub mod indicator;
 pub mod reload;

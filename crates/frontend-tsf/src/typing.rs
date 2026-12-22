@@ -160,6 +160,11 @@ impl Typist {
         self.candidates.as_ref()
     }
 
+    /// Active one-time notice for the current conversion or failed lookup.
+    pub fn notice(&self) -> Option<ime_core::CandidateNotice> {
+        self.session.notice()
+    }
+
     /// The frontend could not show the candidates: take the conversion back
     /// (what was being converted stays, as it was typed), so no candidate is
     /// chosen that the user could not see. The edit to make, if any.
@@ -1394,5 +1399,22 @@ mod tests {
         assert_eq!(field.text, list.items[1]);
         assert_eq!(field.composing, 0);
         assert!(field.typist.candidates().is_none());
+    }
+
+    #[test]
+    fn typist_surfaces_one_time_notices_without_losing_composition() {
+        let mut field = Field::new(korean());
+        field.typist.set_candidate_window(true);
+        // ㅉ has no Hanja/symbol candidates.
+        field.press(letter('w'), &held(&[VK_SHIFT]), None);
+        field.press(named(VK_HANJA, 0x73), &NO_KEYS, None);
+        assert_eq!(
+            field.typist.notice(),
+            Some(ime_core::CandidateNotice::NoCandidates)
+        );
+        assert!(field.typist.candidates().is_none());
+        assert_eq!(field.text, "ㅉ");
+        field.press(named(VK_HANJA, 0x73), &NO_KEYS, None);
+        assert_eq!(field.typist.notice(), None, "fires only once");
     }
 }

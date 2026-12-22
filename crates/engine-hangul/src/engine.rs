@@ -2,7 +2,7 @@
 
 use crate::composer::Composer;
 use crate::keymap::dubeolsik;
-use ime_core::{EngineOutput, InputEngine, Key, KeyEvent, Preedit};
+use ime_core::{CandidateNotice, EngineOutput, InputEngine, Key, KeyEvent, Preedit};
 
 /// How much Backspace removes while a syllable is being composed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -24,6 +24,7 @@ pub struct HangulEngine {
     composer: Composer,
     backspace_mode: BackspaceMode,
     conversion: Option<ime_core::CandidateList>,
+    warned_no_candidates: bool,
 }
 
 impl HangulEngine {
@@ -51,6 +52,7 @@ impl HangulEngine {
             commit,
             preedit,
             candidates: self.conversion.clone(),
+            notice: None,
             handled,
         }
     }
@@ -112,7 +114,18 @@ impl InputEngine for HangulEngine {
             Key::Hanja => {
                 let reading = self.composer.preedit();
                 self.conversion = crate::hanja::lookup(&reading);
-                self.output(String::new(), !reading.is_empty())
+                let notice = if !reading.is_empty()
+                    && self.conversion.is_none()
+                    && !self.warned_no_candidates
+                {
+                    self.warned_no_candidates = true;
+                    Some(CandidateNotice::NoCandidates)
+                } else {
+                    None
+                };
+                let mut out = self.output(String::new(), !reading.is_empty());
+                out.notice = notice;
+                out
             }
             Key::Char(c) => match dubeolsik(c) {
                 Some(jamo) => {

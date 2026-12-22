@@ -1147,35 +1147,53 @@ impl TextService {
     /// shown, the conversion is taken back: a candidate the user did not see
     /// is never chosen.
     fn show_candidates(&self, context: &ITfContext) {
+        let tags = easime_config::system_language_tags();
         let wanted = self.typist.borrow().as_ref().and_then(|typist| {
             let list = typist.candidates()?;
-            let page = page::page(list, typist.shown())?;
+            let notice = typist
+                .notice()
+                .map(|n| ime_session::candidate::notice_text(n, &tags).to_owned());
+            let page = page::page_with_notice(list, typist.shown(), notice)?;
             Some((list.clone(), page, typist.language()))
         });
         let elements = self.elements();
         let Some((list, page, language)) = wanted else {
-            // No candidates. A reading kept out of the document is shown in
-            // the window instead; where it cannot be shown, the user types
-            // without seeing it and Enter still writes it.
-            let reading = self
-                .outside
-                .borrow()
-                .as_ref()
-                .is_some_and(|field| field == context)
-                .then(|| {
-                    self.typist.borrow().as_ref().map(|typist| {
-                        (
-                            page::Page {
-                                reading: typist.shown().to_owned(),
-                                rows: Vec::new(),
-                                footer: String::new(),
-                            },
-                            typist.language(),
-                        )
+            // No candidates. A standalone one-time notice (failed Hanja lookup)
+            // or a reading kept out of the document is shown in our window
+            // without registering an empty candidate UI element.
+            let standalone_notice = self.typist.borrow().as_ref().and_then(|typist| {
+                let notice = typist.notice()?;
+                Some((
+                    page::Page {
+                        reading: typist.shown().to_owned(),
+                        rows: Vec::new(),
+                        notice: Some(ime_session::candidate::notice_text(notice, &tags).to_owned()),
+                        footer: String::new(),
+                    },
+                    typist.language(),
+                ))
+            });
+            let reading = standalone_notice.or_else(|| {
+                self.outside
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|field| field == context)
+                    .then(|| {
+                        self.typist.borrow().as_ref().map(|typist| {
+                            (
+                                page::Page {
+                                    reading: typist.shown().to_owned(),
+                                    rows: Vec::new(),
+                                    notice: None,
+                                    footer: String::new(),
+                                },
+                                typist.language(),
+                            )
+                        })
                     })
-                })
-                .flatten()
-                .filter(|(page, _)| !page.reading.is_empty());
+                    .flatten()
+                    .filter(|(page, _)| !page.reading.is_empty())
+            });
             match reading {
                 Some((page, language)) => {
                     // The first time in a program, each step is in the log

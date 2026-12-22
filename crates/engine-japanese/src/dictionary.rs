@@ -10,6 +10,12 @@ use std::sync::Arc;
 pub trait Dictionary: Send + Sync {
     /// Candidates for exactly `reading`, best first. Empty if unknown.
     fn lookup(&self, reading: &str) -> Vec<String>;
+
+    /// Whether a dictionary source with entries is loaded. Missing or empty
+    /// dictionaries return `false` so conversion can show a one-time notice.
+    fn is_available(&self) -> bool {
+        true
+    }
 }
 
 /// A shared dictionary: the daemon loads the big file once and hands a clone
@@ -17,6 +23,10 @@ pub trait Dictionary: Send + Sync {
 impl<D: Dictionary + ?Sized> Dictionary for Arc<D> {
     fn lookup(&self, reading: &str) -> Vec<String> {
         (**self).lookup(reading)
+    }
+
+    fn is_available(&self) -> bool {
+        (**self).is_available()
     }
 }
 
@@ -27,6 +37,10 @@ pub struct EmptyDictionary;
 impl Dictionary for EmptyDictionary {
     fn lookup(&self, _reading: &str) -> Vec<String> {
         Vec::new()
+    }
+
+    fn is_available(&self) -> bool {
+        false
     }
 }
 
@@ -105,6 +119,10 @@ impl MemoryDictionary {
 impl Dictionary for MemoryDictionary {
     fn lookup(&self, reading: &str) -> Vec<String> {
         self.entries.get(reading).cloned().unwrap_or_default()
+    }
+
+    fn is_available(&self) -> bool {
+        !self.entries.is_empty()
     }
 }
 

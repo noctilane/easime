@@ -73,6 +73,16 @@ impl CandidateList {
     }
 }
 
+/// One-time hint shown in the candidate UI on the first attempt that cannot
+/// offer dictionary or Hanja candidates, without losing the composition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CandidateNotice {
+    /// No Japanese conversion dictionary is loaded (kana-only conversion).
+    DictionaryMissing,
+    /// No Hanja or symbol candidates exist for the current Hangul composition.
+    NoCandidates,
+}
+
 /// What an engine produced in response to one key event.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EngineOutput {
@@ -82,6 +92,8 @@ pub struct EngineOutput {
     pub preedit: Preedit,
     /// Candidate popup contents, if any.
     pub candidates: Option<CandidateList>,
+    /// One-time notice for the candidate hint line, if any.
+    pub notice: Option<CandidateNotice>,
     /// False means the frontend must forward the key to the application.
     pub handled: bool,
 }

@@ -146,26 +146,17 @@ pub fn render<F: Font>(glyph: char, font: Option<&F>, size: u32) -> Bitmap {
     }
 }
 
-/// Draw the indicator box with colors and border contrast from `palette`.
-pub fn render_with_palette<F: Font>(
-    glyph: char,
-    font: Option<&F>,
+fn fill_rounded_box(
     size: u32,
+    radius_fraction: f32,
+    bg_alpha: f32,
+    bd_alpha: f32,
+    stroke: f32,
     palette: &Palette,
-) -> Bitmap {
-    let size = size.max(8);
+) -> Vec<u8> {
     let stride = size * 4;
     let mut data = vec![0u8; (stride * size) as usize];
-
-    let alpha = if palette.high_contrast {
-        0xFF
-    } else {
-        BACKGROUND[3]
-    };
-    let alpha_f = alpha as f32 / 255.0;
-    let radius = size as f32 * RADIUS;
-    let stroke = ((size / BOX_SIZE).max(1) * if palette.high_contrast { 2 } else { 1 }) as f32;
-
+    let radius = size as f32 * radius_fraction;
     for y in 0..size {
         for x in 0..size {
             let sdf = box_sdf(x as f32 + 0.5, y as f32 + 0.5, size as f32, radius);
@@ -173,8 +164,8 @@ pub fn render_with_palette<F: Font>(
             let inner = (0.5 - (sdf + stroke)).clamp(0.0, 1.0);
             let border = (outer - inner).clamp(0.0, 1.0);
 
-            let bg_a = alpha_f * inner;
-            let bd_a = alpha_f * border;
+            let bg_a = bg_alpha * inner;
+            let bd_a = bd_alpha * border;
             let a = (bg_a + bd_a).clamp(0.0, 1.0);
             let a_u8 = (a * 255.0).round().clamp(0.0, 255.0) as u8;
             let max_rgb = f32::from(a_u8);
@@ -189,11 +180,56 @@ pub fn render_with_palette<F: Font>(
             data[i + 3] = a_u8;
         }
     }
+    data
+}
+
+/// Draw the indicator box with colors and border contrast from `palette`.
+pub fn render_with_palette<F: Font>(
+    glyph: char,
+    font: Option<&F>,
+    size: u32,
+    palette: &Palette,
+) -> Bitmap {
+    let size = size.max(8);
+    let stride = size * 4;
+    let alpha = if palette.high_contrast {
+        1.0
+    } else {
+        BACKGROUND[3] as f32 / 255.0
+    };
+    let stroke = ((size / BOX_SIZE).max(1) * if palette.high_contrast { 2 } else { 1 }) as f32;
+    let mut data = fill_rounded_box(size, RADIUS, alpha, alpha, stroke, palette);
 
     if let Some(font) = font {
         let scale = PxScale::from(size as f32 * GLYPH_SIZE);
         draw_glyph(&mut data, size, glyph, font, scale, palette.text.to_array());
     }
+    Bitmap {
+        width: size,
+        height: size,
+        stride,
+        data,
+    }
+}
+
+/// Draw the indicator box with a short ASCII fallback label (e.g. `"KO"`, `"JA"`)
+/// when no font provides the language's CJK glyph.
+pub fn render_label_with_palette<F: Font>(
+    label: &str,
+    font: &F,
+    size: u32,
+    palette: &Palette,
+) -> Bitmap {
+    let size = size.max(8);
+    let stride = size * 4;
+    let alpha = if palette.high_contrast {
+        1.0
+    } else {
+        BACKGROUND[3] as f32 / 255.0
+    };
+    let stroke = ((size / BOX_SIZE).max(1) * if palette.high_contrast { 2 } else { 1 }) as f32;
+    let mut data = fill_rounded_box(size, RADIUS, alpha, alpha, stroke, palette);
+    draw_label(&mut data, size, label, font, 0.72, palette.text.to_array());
     Bitmap {
         width: size,
         height: size,
@@ -222,8 +258,6 @@ pub fn render_tray_with_palette<F: Font>(
 ) -> Bitmap {
     let size = size.max(8);
     let stride = size * 4;
-    let mut data = vec![0u8; (stride * size) as usize];
-
     let bg_alpha = if palette.high_contrast {
         1.0
     } else {
@@ -235,35 +269,49 @@ pub fn render_tray_with_palette<F: Font>(
         TRAY_BORDER[3] as f32 / 255.0
     };
     let stroke = if palette.high_contrast { 2.0 } else { 1.0 };
-    let radius = size as f32 * TRAY_RADIUS;
-    for y in 0..size {
-        for x in 0..size {
-            let sdf = box_sdf(x as f32 + 0.5, y as f32 + 0.5, size as f32, radius);
-            let outer = (0.5 - sdf).clamp(0.0, 1.0);
-            let inner = (0.5 - (sdf + stroke)).clamp(0.0, 1.0);
-            let border = (outer - inner).clamp(0.0, 1.0);
-
-            let bg_a = bg_alpha * inner;
-            let bd_a = bd_alpha * border;
-            let a = (bg_a + bd_a).clamp(0.0, 1.0);
-            let a_u8 = (a * 255.0).round().clamp(0.0, 255.0) as u8;
-            let max_rgb = f32::from(a_u8);
-            let r = f32::from(palette.surface.r) * bg_a + f32::from(palette.border.r) * bd_a;
-            let g = f32::from(palette.surface.g) * bg_a + f32::from(palette.border.g) * bd_a;
-            let b = f32::from(palette.surface.b) * bg_a + f32::from(palette.border.b) * bd_a;
-
-            let i = (y * stride + x * 4) as usize;
-            data[i] = b.round().clamp(0.0, max_rgb) as u8;
-            data[i + 1] = g.round().clamp(0.0, max_rgb) as u8;
-            data[i + 2] = r.round().clamp(0.0, max_rgb) as u8;
-            data[i + 3] = a_u8;
-        }
-    }
+    let mut data = fill_rounded_box(size, TRAY_RADIUS, bg_alpha, bd_alpha, stroke, palette);
 
     if let Some(font) = font {
         let scale = tray_glyph_scale(glyph, font, size);
         draw_glyph(&mut data, size, glyph, font, scale, palette.text.to_array());
     }
+    Bitmap {
+        width: size,
+        height: size,
+        stride,
+        data,
+    }
+}
+
+/// Draw the task bar badge with a short ASCII fallback label (e.g. `"KO"`, `"JA"`).
+pub fn render_tray_label_with_palette<F: Font>(
+    label: &str,
+    font: &F,
+    size: u32,
+    palette: &Palette,
+) -> Bitmap {
+    let size = size.max(8);
+    let stride = size * 4;
+    let bg_alpha = if palette.high_contrast {
+        1.0
+    } else {
+        TRAY_BACKGROUND[3] as f32 / 255.0
+    };
+    let bd_alpha = if palette.high_contrast {
+        1.0
+    } else {
+        TRAY_BORDER[3] as f32 / 255.0
+    };
+    let stroke = if palette.high_contrast { 2.0 } else { 1.0 };
+    let mut data = fill_rounded_box(size, TRAY_RADIUS, bg_alpha, bd_alpha, stroke, palette);
+    draw_label(
+        &mut data,
+        size,
+        label,
+        font,
+        TRAY_INK_FRACTION,
+        palette.text.to_array(),
+    );
     Bitmap {
         width: size,
         height: size,
@@ -289,6 +337,70 @@ fn tray_glyph_scale<F: Font>(glyph: char, font: &F, size: u32) -> PxScale {
         }
     }
     PxScale::from(size as f32 * 0.85)
+}
+
+/// Composite a short string centred on its combined ink bounds over the box.
+fn draw_label<F: Font>(
+    data: &mut [u8],
+    size: u32,
+    label: &str,
+    font: &F,
+    target_fraction: f32,
+    foreground: [u8; 3],
+) {
+    use ab_glyph::ScaleFont;
+    let ids: Vec<_> = label
+        .chars()
+        .map(|ch| font.glyph_id(ch))
+        .filter(|id| id.0 != 0)
+        .collect();
+    if ids.is_empty() {
+        return;
+    }
+    let ref_px = size as f32;
+    let measure_bounds = |scale: PxScale| {
+        let scaled = font.as_scaled(scale);
+        let mut cursor = 0.0f32;
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        let mut placed = Vec::with_capacity(ids.len());
+        for &id in &ids {
+            if let Some(outlined) =
+                font.outline_glyph(id.with_scale_and_position(scale, point(cursor, 0.0)))
+            {
+                let b = outlined.px_bounds();
+                min_x = min_x.min(b.min.x);
+                min_y = min_y.min(b.min.y);
+                max_x = max_x.max(b.max.x);
+                max_y = max_y.max(b.max.y);
+            }
+            placed.push((id, cursor));
+            cursor += scaled.h_advance(id);
+        }
+        (placed, min_x, min_y, max_x, max_y)
+    };
+    let (_, min_x, min_y, max_x, max_y) = measure_bounds(PxScale::from(ref_px));
+    let (w, h) = (max_x - min_x, max_y - min_y);
+    let max_dim = w.max(h);
+    if !max_dim.is_finite() || max_dim <= 0.0 {
+        return;
+    }
+    let fit = (ref_px * (ref_px * target_fraction) / max_dim).clamp(6.0, ref_px * 0.9);
+    let scale = PxScale::from(fit);
+    let (placed, min_x, min_y, max_x, max_y) = measure_bounds(scale);
+    let (w, h) = (max_x - min_x, max_y - min_y);
+    let ox = (size as f32 - w) / 2.0 - min_x;
+    let oy = (size as f32 - h) / 2.0 - min_y;
+    for (id, x) in placed {
+        let Some(outlined) =
+            font.outline_glyph(id.with_scale_and_position(scale, point(ox + x, oy)))
+        else {
+            continue;
+        };
+        composite_outline(data, size, &outlined, foreground);
+    }
 }
 
 /// Composite the glyph, centred on its ink bounds, over the background.
@@ -324,6 +436,15 @@ fn draw_glyph<F: Font>(
     let Some(outlined) = font.outline_glyph(placed) else {
         return;
     };
+    composite_outline(data, size, &outlined, foreground);
+}
+
+fn composite_outline(
+    data: &mut [u8],
+    size: u32,
+    outlined: &ab_glyph::OutlinedGlyph,
+    foreground: [u8; 3],
+) {
     let bounds = outlined.px_bounds();
     outlined.draw(|gx, gy, coverage| {
         let x = bounds.min.x.floor() as i64 + gx as i64;
@@ -569,5 +690,21 @@ mod tests {
         let hc_bmp = render_tray_with_palette::<FontVec>('A', None, 24, &hc);
         assert_eq!(hc_bmp.argb(12, 12), [0xFF, 0, 0, 0]);
         assert_eq!(hc_bmp.argb(12, 1), [0xFF, 0xFF, 0xFF, 0xFF]);
+    }
+
+    #[test]
+    fn fallback_labels_draw_centered_text_in_box_and_tray() {
+        let Some(font) = any_system_font('A') else {
+            return;
+        };
+        let dark = Palette::dark();
+        for label in ["KO", "JA"] {
+            let popup = render_label_with_palette(label, &font, BOX_SIZE, &dark);
+            assert!(popup.glyph_pixels() > 30, "{label} popup ink");
+            assert_ink_centred(&popup);
+            let tray = render_tray_label_with_palette(label, &font, 24, &dark);
+            assert!(tray.glyph_pixels() > 20, "{label} tray ink");
+            assert_ink_centred(&tray);
+        }
     }
 }

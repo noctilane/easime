@@ -14,10 +14,12 @@
 
 use frontend_wayland::SystemTheme;
 use frontend_wayland::font::Fonts;
-use frontend_wayland::indicator::{Bitmap, render_tray_with_palette};
+use frontend_wayland::indicator::{
+    Bitmap, render_tray_label_with_palette, render_tray_with_palette,
+};
 use ime_core::Language;
 use ime_session::Palette;
-use ime_session::indicator::{language_glyph, language_native_name};
+use ime_session::indicator::{language_fallback_label, language_glyph, language_native_name};
 use ksni::menu::{RadioGroup, RadioItem, StandardItem};
 use ksni::{Category, Icon, MenuItem, Status, ToolTip, Tray};
 use std::collections::HashMap;
@@ -68,22 +70,25 @@ impl Icons {
     }
 
     /// Draw the boxes with a font that has each glyph and colors from `palette`;
-    /// a glyph without a font leaves its box empty (the daemon's log already
-    /// says so for the cursor box).
+    /// when a CJK glyph font is missing, draw its Latin fallback label instead.
     pub fn draw_with_palette(fonts: &Fonts, palette: &Palette) -> Self {
         let mut by_glyph = HashMap::new();
+        let latin = fonts.font_for_tray('A');
         for language in GLYPHS {
             let glyph = language_glyph(language);
             let font = fonts.font_for_tray(glyph);
+            let fallback = language_fallback_label(language);
             let icons = ICON_SIZES
                 .iter()
                 .map(|&size| {
-                    icon_from_bitmap(&render_tray_with_palette(
-                        glyph,
-                        font.as_ref(),
-                        size,
-                        palette,
-                    ))
+                    let bitmap = if let Some(font) = font.as_ref() {
+                        render_tray_with_palette(glyph, Some(font), size, palette)
+                    } else if let Some(latin) = latin.as_ref() {
+                        render_tray_label_with_palette(fallback, latin, size, palette)
+                    } else {
+                        render_tray_with_palette(glyph, font.as_ref(), size, palette)
+                    };
+                    icon_from_bitmap(&bitmap)
                 })
                 .collect();
             by_glyph.insert(glyph, icons);

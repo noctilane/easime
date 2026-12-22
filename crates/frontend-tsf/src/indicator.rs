@@ -131,9 +131,45 @@ unsafe extern "system" fn procedure(
                         face_name(language),
                     );
                     let previous = SelectObject(dc, HGDIOBJ(font.0));
+                    let mut fallback_font = None;
+                    let mut label = glyph.to_owned();
+                    let mut probe_utf16: Vec<u16> = glyph.encode_utf16().collect();
+                    if language != Language::English && probe_utf16.len() == 1 {
+                        let mut index = [0u16; 1];
+                        let missing = windows::Win32::Graphics::Gdi::GetGlyphIndicesW(
+                            dc,
+                            windows::core::PCWSTR(probe_utf16.as_ptr()),
+                            1,
+                            index.as_mut_ptr(),
+                            windows::Win32::Graphics::Gdi::GGI_MARK_NONEXISTING_GLYPHS,
+                        );
+                        if missing == u32::MAX || index[0] == 0xFFFF {
+                            let latin = CreateFontW(
+                                -(glyph_height * 4 / 5),
+                                0,
+                                0,
+                                0,
+                                FW_BOLD.0 as i32,
+                                0,
+                                0,
+                                0,
+                                windows::Win32::Graphics::Gdi::DEFAULT_CHARSET,
+                                windows::Win32::Graphics::Gdi::OUT_DEFAULT_PRECIS,
+                                windows::Win32::Graphics::Gdi::CLIP_DEFAULT_PRECIS,
+                                windows::Win32::Graphics::Gdi::CLEARTYPE_QUALITY,
+                                FF_DONTCARE.0 as u32,
+                                face_name(Language::English),
+                            );
+                            SelectObject(dc, HGDIOBJ(latin.0));
+                            fallback_font = Some(latin);
+                            label = ime_session::indicator::language_fallback_label(language)
+                                .to_owned();
+                        }
+                    }
+                    probe_utf16.clear();
                     SetBkMode(dc, TRANSPARENT);
                     SetTextColor(dc, colorref(palette.text));
-                    let mut text: Vec<u16> = glyph.encode_utf16().collect();
+                    let mut text: Vec<u16> = label.encode_utf16().collect();
                     if !text.is_empty() {
                         DrawTextW(
                             dc,
@@ -144,6 +180,9 @@ unsafe extern "system" fn procedure(
                     }
                     SelectObject(dc, previous);
                     let _ = DeleteObject(HGDIOBJ(font.0));
+                    if let Some(latin) = fallback_font {
+                        let _ = DeleteObject(HGDIOBJ(latin.0));
+                    }
                 });
                 let _ = EndPaint(window, &paint);
             }

@@ -49,6 +49,9 @@ const MARGIN: i32 = 10;
 const HEADER: i32 = 26;
 const ROW: i32 = 28;
 const FOOTER: i32 = 24;
+const PREVIEW_LINE: i32 = 20;
+const NOTICE_LINE: i32 = 18;
+const EXTRA_PAD: i32 = 8;
 /// Where the candidate starts, after the number.
 const CANDIDATE_LEFT: i32 = 40;
 const TEXT_SIZE: i32 = 14;
@@ -61,6 +64,8 @@ struct Shown {
     language: Language,
     scale: f32,
     palette: Palette,
+    preview_lines: Vec<String>,
+    notice_lines: Vec<String>,
 }
 
 type ClickHandler = Rc<dyn Fn(usize)>;
@@ -146,6 +151,71 @@ fn draw(dc: HDC, font: HFONT, text: &str, mut area: RECT) {
     }
 }
 
+/// Draw pre-wrapped `text` in `area` without adding an ellipsis.
+fn draw_plain(dc: HDC, font: HFONT, text: &str, mut area: RECT) {
+    if text.is_empty() {
+        return;
+    }
+    let mut text = wide(text);
+    // SAFETY: a live device context and font; the text and area live for the call.
+    unsafe {
+        let previous = SelectObject(dc, HGDIOBJ(font.0));
+        DrawTextW(
+            dc,
+            &mut text,
+            &mut area,
+            DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
+        );
+        SelectObject(dc, previous);
+    }
+}
+
+fn extra_lines(
+    dc: HDC,
+    text_font: HFONT,
+    candidate_font: HFONT,
+    footer_font: HFONT,
+    page: &Page,
+    width: i32,
+    s: impl Fn(i32) -> i32,
+) -> (Vec<String>, Vec<String>) {
+    let margin = s(MARGIN);
+    let inner_w = (width - 2 * margin).max(1) as u32;
+    let right_limit = width - margin;
+    let mut preview_lines = Vec::new();
+    if let Some(selected) = page.rows.iter().find(|row| row.selected) {
+        let candidate_end = s(CANDIDATE_LEFT) + measure(dc, candidate_font, &selected.text);
+        let text_cut = candidate_end > right_limit;
+        let ann_cut = selected.annotation.as_deref().is_some_and(|ann| {
+            let left = (candidate_end + margin).max(s(80));
+            left + measure(dc, text_font, ann) > right_limit
+        });
+        if text_cut {
+            preview_lines.extend(ime_session::candidate::wrap_text(
+                &selected.text,
+                inner_w,
+                |chunk| measure(dc, text_font, chunk).max(0) as u32,
+            ));
+        }
+        if ann_cut && let Some(ann) = selected.annotation.as_deref() {
+            preview_lines.extend(ime_session::candidate::wrap_text(ann, inner_w, |chunk| {
+                measure(dc, text_font, chunk).max(0) as u32
+            }));
+        }
+    }
+    let notice_lines = page
+        .notice
+        .as_deref()
+        .filter(|text| !text.is_empty())
+        .map(|text| {
+            ime_session::candidate::wrap_text(text, inner_w, |chunk| {
+                measure(dc, footer_font, chunk).max(0) as u32
+            })
+        })
+        .unwrap_or_default();
+    (preview_lines, notice_lines)
+}
+
 fn paint(dc: HDC, window: HWND, shown: &Shown) {
     let s = |value: i32| scaled(value, shown.scale);
     let palette = &shown.palette;
@@ -159,6 +229,7 @@ fn paint(dc: HDC, window: HWND, shown: &Shown) {
     } else {
         palette.selected_muted
     };
+    let border_w = scaled(1, shown.scale).max(1) * if palette.high_contrast { 2 } else { 1 };
     let mut client = RECT::default();
     // SAFETY: our own window and device context.
     unsafe {
@@ -167,7 +238,6 @@ fn paint(dc: HDC, window: HWND, shown: &Shown) {
         FillRect(dc, &client, background);
         let _ = DeleteObject(HGDIOBJ(background.0));
         let border = CreateSolidBrush(colorref(palette.border));
-        let border_w = scaled(1, shown.scale).max(1) * if palette.high_contrast { 2 } else { 1 };
         for inset in 0..border_w {
             let frame = RECT {
                 left: client.left + inset,
@@ -250,17 +320,56 @@ fn paint(dc: HDC, window: HWND, shown: &Shown) {
             );
         }
     }
-    let footer_top = s(HEADER) + shown.page.rows.len() as i32 * s(ROW);
-    // SAFETY: setting GDI text color on our own device context.
-    unsafe {
-        SetTextColor(dc, colorref(muted));
+    let rows_bottom = s(HEADER) + shown.page.rows.len() as i32 * s(ROW);
+    let has_extra = !shown.preview_lines.is_empty() || !shown.notice_lines.is_empty();
+    let mut cursor_y = rows_bottom;
+    if has_extra {
+        // SAFETY: our own device context.
+        unsafe {
+            let divider = CreateSolidBrush(colorref(palette.border));
+            let divider_rect = RECT {
+                left: border_w,
+                top: rows_bottom,
+                right: width - border_w,
+                bottom: rows_bottom + scaled(1, shown.scale).max(1),
+            };
+            FillRect(dc, &divider_rect, divider);
+            let _ = DeleteObject(HGDIOBJ(divider.0));
+            SetTextColor(dc, colorref(palette.text));
+        }
+        cursor_y += s(EXTRA_PAD / 2);
+        for text in &shown.preview_lines {
+            draw_plain(
+                dc,
+                text_font,
+                text,
+                line(cursor_y, s(PREVIEW_LINE), s(MARGIN), width - s(MARGIN)),
+            );
+            cursor_y += s(PREVIEW_LINE);
+        }
+        for text in &shown.notice_lines {
+            draw_plain(
+                dc,
+                footer_font,
+                text,
+                line(cursor_y, s(NOTICE_LINE), s(MARGIN), width - s(MARGIN)),
+            );
+            cursor_y += s(NOTICE_LINE);
+        }
+        cursor_y += s(EXTRA_PAD / 2);
     }
-    draw(
-        dc,
-        footer_font,
-        &shown.page.footer,
-        line(footer_top, s(FOOTER), s(MARGIN), width - s(MARGIN)),
-    );
+    if !shown.page.footer.is_empty() {
+        // SAFETY: setting GDI text color on our own device context.
+        unsafe {
+            SetTextColor(dc, colorref(muted));
+        }
+        draw(
+            dc,
+            footer_font,
+            &shown.page.footer,
+            line(cursor_y, s(FOOTER), s(MARGIN), width - s(MARGIN)),
+        );
+    }
     for font in [text_font, candidate_font, footer_font] {
         // SAFETY: fonts made above, no longer selected.
         unsafe {
@@ -408,6 +517,9 @@ impl CandidateWindow {
             }
             widest = widest.max(needed);
         }
+        let width = (widest + 2 * s(MARGIN)).clamp(s(MIN_WIDTH), s(MAX_WIDTH));
+        let (preview_lines, notice_lines) =
+            extra_lines(dc, text_font, candidate_font, footer_font, page, width, s);
         // SAFETY: fonts made above; the device context taken above.
         unsafe {
             for font in [text_font, candidate_font, footer_font] {
@@ -415,8 +527,16 @@ impl CandidateWindow {
             }
             ReleaseDC(Some(window), dc);
         }
-        let width = (widest + 2 * s(MARGIN)).clamp(s(MIN_WIDTH), s(MAX_WIDTH));
-        let height = s(HEADER) + page.rows.len() as i32 * s(ROW) + s(FOOTER);
+        let has_extra = !preview_lines.is_empty() || !notice_lines.is_empty();
+        let extra_h = if has_extra {
+            s(EXTRA_PAD)
+                + preview_lines.len() as i32 * s(PREVIEW_LINE)
+                + notice_lines.len() as i32 * s(NOTICE_LINE)
+        } else {
+            0
+        };
+        let footer_h = if page.footer.is_empty() { 0 } else { s(FOOTER) };
+        let height = s(HEADER) + page.rows.len() as i32 * s(ROW) + extra_h + footer_h;
         let palette = system_palette();
 
         WINDOWS.with(|windows| {
@@ -427,6 +547,8 @@ impl CandidateWindow {
                 language,
                 scale,
                 palette,
+                preview_lines,
+                notice_lines,
             });
             state.on_click = self.on_click.clone();
             state.on_wheel = self.on_wheel.clone();

@@ -10,7 +10,8 @@ use easime_config::{BackspaceUnit, Config};
 use engine_hangul::{BackspaceMode, HangulEngine};
 use engine_japanese::JapaneseEngine;
 use ime_core::{
-    CandidateList, EngineOutput, InputEngine, Key, KeyEvent, Language, LanguageSwitcher,
+    CandidateList, CandidateNotice, EngineOutput, InputEngine, Key, KeyEvent, Language,
+    LanguageSwitcher,
 };
 use std::collections::HashMap;
 
@@ -32,6 +33,8 @@ pub struct Session {
     applied_backspace: BackspaceUnit,
     /// Candidate list from the active engine's latest output, if any.
     candidates: Option<CandidateList>,
+    /// Active one-time notice for the current conversion or failed lookup.
+    notice: Option<CandidateNotice>,
     log: LogFn,
 }
 
@@ -61,6 +64,7 @@ impl Session {
             applied_languages,
             applied_backspace,
             candidates: None,
+            notice: None,
             log,
         }
     }
@@ -130,14 +134,21 @@ impl Session {
     /// Give a key to the active language. `None` means English: nothing is
     /// composed and the application gets the key untouched.
     pub fn process_key(&mut self, event: KeyEvent) -> Option<EngineOutput> {
+        let was_converting = self.candidates.is_some();
         let output = self.engine().map(|engine| engine.process_key(event));
         self.candidates = output.as_ref().and_then(|o| o.candidates.clone());
+        self.notice = match output.as_ref() {
+            Some(o) if o.notice.is_some() => o.notice,
+            Some(o) if o.candidates.is_some() && was_converting => self.notice,
+            _ => None,
+        };
         output
     }
 
     /// Finish the text in progress and return it for committing.
     pub fn flush(&mut self) -> String {
         self.candidates = None;
+        self.notice = None;
         self.engine().map(|e| e.flush()).unwrap_or_default()
     }
 
@@ -145,6 +156,7 @@ impl Session {
     /// focus).
     pub fn reset(&mut self) {
         self.candidates = None;
+        self.notice = None;
         for engine in self.engines.values_mut() {
             engine.reset();
         }
@@ -153,6 +165,11 @@ impl Session {
     /// The active candidate list, if the current engine is offering choices.
     pub fn candidates(&self) -> Option<&CandidateList> {
         self.candidates.as_ref()
+    }
+
+    /// Active one-time notice to display alongside candidates or by itself.
+    pub fn notice(&self) -> Option<CandidateNotice> {
+        self.notice
     }
 
     /// Move the active candidate selection to zero-based `index` without
@@ -730,5 +747,43 @@ mod tests {
         assert!(session.candidates().is_some());
         session.reset();
         assert!(session.candidates().is_none());
+    }
+
+    #[test]
+    fn session_keeps_dictionary_notice_for_one_conversion_and_clears_after() {
+        let mut session = Session::with_system_languages(
+            &config(Some(vec![Language::Korean, Language::Japanese])),
+            JapaneseDictionary::fixed(Arc::new(engine_japanese::dictionary::EmptyDictionary)),
+            Box::new(|_| {}),
+            &[],
+        );
+        // Korean is active initially; failed lookup shows NoCandidates until the next key.
+        assert_eq!(session.language(), Language::Korean);
+        press(&mut session, "W");
+        let hanja = session.process_key(KeyEvent::new(Key::Hanja)).unwrap();
+        assert_eq!(hanja.notice, Some(CandidateNotice::NoCandidates));
+        assert_eq!(session.notice(), Some(CandidateNotice::NoCandidates));
+        press(&mut session, "k");
+        assert_eq!(session.notice(), None);
+
+        // Japanese missing dictionary keeps its notice while moving within the
+        // first conversion, clears on commit, and does not repeat next time.
+        assert_eq!(
+            session.select_language(Language::Japanese).unwrap().1,
+            Language::Japanese
+        );
+        press(&mut session, "nihon");
+        let first = session.process_key(KeyEvent::new(Key::Space)).unwrap();
+        assert_eq!(first.notice, Some(CandidateNotice::DictionaryMissing));
+        assert_eq!(session.notice(), Some(CandidateNotice::DictionaryMissing));
+        let _ = session.process_key(KeyEvent::new(Key::Down)).unwrap();
+        assert_eq!(session.notice(), Some(CandidateNotice::DictionaryMissing));
+        let _ = session.process_key(KeyEvent::new(Key::Enter)).unwrap();
+        assert_eq!(session.notice(), None);
+
+        press(&mut session, "nihon");
+        let second = session.process_key(KeyEvent::new(Key::Space)).unwrap();
+        assert_eq!(second.notice, None);
+        assert_eq!(session.notice(), None);
     }
 }

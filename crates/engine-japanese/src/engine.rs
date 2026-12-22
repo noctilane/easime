@@ -3,7 +3,7 @@
 use crate::dictionary::{Dictionary, EmptyDictionary};
 use crate::kana::to_katakana;
 use crate::romaji::Romaji;
-use ime_core::{CandidateList, EngineOutput, InputEngine, Key, KeyEvent, Preedit};
+use ime_core::{CandidateList, CandidateNotice, EngineOutput, InputEngine, Key, KeyEvent, Preedit};
 
 /// Which script the engine writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -54,6 +54,7 @@ pub struct JapaneseEngine {
     mode: KanaMode,
     dictionary: Box<dyn Dictionary>,
     conversion: Option<Conversion>,
+    warned_missing_dict: bool,
 }
 
 impl Default for JapaneseEngine {
@@ -63,6 +64,7 @@ impl Default for JapaneseEngine {
             mode: KanaMode::default(),
             dictionary: Box::new(EmptyDictionary),
             conversion: None,
+            warned_missing_dict: false,
         }
     }
 }
@@ -112,6 +114,7 @@ impl JapaneseEngine {
                     annotations: Vec::new(),
                     reading: conv.reading.clone(),
                 }),
+                notice: None,
                 handled,
             };
         }
@@ -119,6 +122,7 @@ impl JapaneseEngine {
             commit,
             preedit: Preedit::new(self.render(self.romaji.preedit())),
             candidates: None,
+            notice: None,
             handled,
         }
     }
@@ -133,7 +137,7 @@ impl JapaneseEngine {
     }
 
     /// Begin converting the kana typed so far.
-    fn start_conversion(&mut self) {
+    fn start_conversion(&mut self) -> Option<CandidateNotice> {
         let mut saved_romaji = self.romaji.clone();
         let reading = self.romaji.flush();
         // A trailing lone 'n' became 'ん' when starting conversion; if the user
@@ -143,6 +147,12 @@ impl JapaneseEngine {
             saved_romaji.restore(&reading);
         }
         let mut candidates = self.dictionary.lookup(&reading);
+        let notice = if !self.dictionary.is_available() && !self.warned_missing_dict {
+            self.warned_missing_dict = true;
+            Some(CandidateNotice::DictionaryMissing)
+        } else {
+            None
+        };
         // Kana is always an option, after what the dictionary suggests.
         let fallbacks = match self.mode {
             KanaMode::Hiragana => [reading.clone(), to_katakana(&reading)],
@@ -159,6 +169,7 @@ impl JapaneseEngine {
             candidates,
             selected: 0,
         });
+        notice
     }
 
     /// Give up the conversion and return to editing the kana.
@@ -274,8 +285,10 @@ impl InputEngine for JapaneseEngine {
         let composing = !self.romaji.is_empty();
         match event.key {
             Key::Space if composing => {
-                self.start_conversion();
-                self.output(String::new(), true)
+                let notice = self.start_conversion();
+                let mut out = self.output(String::new(), true);
+                out.notice = notice;
+                out
             }
             Key::Char(c) if SENTENCE_PUNCTUATION.contains(c) => {
                 self.romaji.push(c);
@@ -951,5 +964,28 @@ mod tests {
         assert_eq!(e.flush(), "");
         let out = key(&mut e, Key::Enter);
         assert!(!out.handled, "nothing left to commit");
+    }
+
+    #[test]
+    fn missing_dictionary_notifies_once_without_breaking_kana_conversion() {
+        let mut e = JapaneseEngine::new();
+        type_keys(&mut e, "nihon");
+        let first = key(&mut e, Key::Space);
+        assert_eq!(first.notice, Some(CandidateNotice::DictionaryMissing));
+        assert!(first.candidates.is_some(), "kana candidates stay available");
+        let moved = key(&mut e, Key::Down);
+        assert_eq!(moved.notice, None);
+        key(&mut e, Key::Enter);
+        e.reset();
+
+        type_keys(&mut e, "nihon");
+        let second = key(&mut e, Key::Space);
+        assert_eq!(second.notice, None, "notice fires only once");
+        assert!(second.candidates.is_some());
+
+        let mut with_dict = engine_with_dictionary();
+        type_keys(&mut with_dict, "nihon");
+        let loaded = key(&mut with_dict, Key::Space);
+        assert_eq!(loaded.notice, None);
     }
 }

@@ -21,6 +21,9 @@ const MARGIN: f32 = 12.0;
 const ROW: u32 = 34;
 const HEADER: u32 = 34;
 const FOOTER: u32 = 30;
+const PREVIEW_LINE: u32 = 24;
+const NOTICE_LINE: u32 = 22;
+const EXTRA_PAD: u32 = 8;
 #[cfg(test)]
 const BACKGROUND: [u8; 3] = [0x20, 0x22, 0x26];
 #[cfg(test)]
@@ -84,7 +87,7 @@ impl Painter {
         language: Language,
         scale: u32,
     ) -> Option<Bitmap> {
-        self.render_scaled_with_palette(list, reading, language, scale, &Palette::dark())
+        self.render_scaled_with_palette(list, reading, language, scale, &Palette::dark(), None)
     }
 
     pub fn render_scaled_with_palette(
@@ -94,6 +97,7 @@ impl Painter {
         language: Language,
         scale: u32,
         palette: &Palette,
+        notice: Option<&str>,
     ) -> Option<Bitmap> {
         let fonts = self.chain(language);
         if font_in(&fonts, 'A').is_none()
@@ -109,7 +113,6 @@ impl Painter {
         let footer_h = FOOTER * su;
         let margin = MARGIN * s;
         let (start, end) = (list.page_start(), list.page_end());
-        let height = header + (end - start) as u32 * row_h + footer_h;
         let labels: Vec<String> = (start..end)
             .map(|index| Self::label(&fonts, &list.items[index]))
             .collect();
@@ -119,6 +122,35 @@ impl Painter {
             list.page_count()
         );
         let width = Self::width_for(&fonts, list, reading, &labels, &footer, su);
+        let inner_w = (width as f32 - 2.0 * margin).max(1.0) as u32;
+        let selected_row = list.selected - start;
+        let preview_lines = Self::preview_lines(
+            &fonts,
+            list,
+            &labels[selected_row],
+            width as f32 - margin,
+            margin,
+            s,
+            inner_w,
+        );
+        let notice_lines = notice
+            .filter(|text| !text.is_empty())
+            .map(|text| {
+                ime_session::candidate::wrap_text(text, inner_w, |chunk| {
+                    Self::measure(&fonts, chunk, 14.0 * s).ceil() as u32
+                })
+            })
+            .unwrap_or_default();
+        let has_extra = !preview_lines.is_empty() || !notice_lines.is_empty();
+        let extra_h = if has_extra {
+            EXTRA_PAD * su
+                + preview_lines.len() as u32 * PREVIEW_LINE * su
+                + notice_lines.len() as u32 * NOTICE_LINE * su
+        } else {
+            0
+        };
+        let rows_bottom = header + (end - start) as u32 * row_h;
+        let height = rows_bottom + extra_h + footer_h;
         let surface = palette.surface.to_array();
         let border = palette.border.to_array();
         let text_color = palette.text.to_array();
@@ -135,23 +167,7 @@ impl Painter {
             palette.selected_muted.to_array()
         };
 
-        let mut bitmap = Bitmap {
-            width,
-            height,
-            stride: width * 4,
-            data: [surface[2], surface[1], surface[0], 255].repeat((width * height) as usize),
-        };
-        let border_px = su * if palette.high_contrast { 2 } else { 1 };
-        let border_bgr = [border[2], border[1], border[0], 255];
-        for y in 0..height {
-            let y_edge = y < border_px || y >= height - border_px;
-            for x in 0..width {
-                if y_edge || x < border_px || x >= width - border_px {
-                    let offset = ((y * width + x) * 4) as usize;
-                    bitmap.data[offset..offset + 4].copy_from_slice(&border_bgr);
-                }
-            }
-        }
+        let mut bitmap = Self::blank_bitmap(width, height, surface, border, su, palette);
         self.text(
             &fonts,
             &mut bitmap,
@@ -161,7 +177,9 @@ impl Painter {
             17.0 * s,
             margin,
             muted_color,
+            true,
         );
+        let border_px = su * if palette.high_contrast { 2 } else { 1 };
         let pad = (4 * su).max(border_px);
         for (row, index) in (start..end).enumerate() {
             let top = header + row as u32 * row_h;
@@ -202,6 +220,7 @@ impl Painter {
                 17.0 * s,
                 margin,
                 row_text,
+                true,
             );
             let label = &labels[row];
             let candidate_end = self.text(
@@ -213,6 +232,7 @@ impl Painter {
                 23.0 * s,
                 margin,
                 row_text,
+                true,
             );
             if let Some(annotation) = list.annotations.get(index) {
                 self.text(
@@ -224,6 +244,46 @@ impl Painter {
                     17.0 * s,
                     margin,
                     row_muted,
+                    true,
+                );
+            }
+        }
+        if has_extra {
+            Self::hline(
+                &mut bitmap,
+                rows_bottom,
+                border_px,
+                width - border_px,
+                su,
+                border,
+            );
+            let mut cursor_y = rows_bottom + (EXTRA_PAD / 2) * su;
+            for line in &preview_lines {
+                cursor_y += PREVIEW_LINE * su;
+                self.text(
+                    &fonts,
+                    &mut bitmap,
+                    line,
+                    margin,
+                    (cursor_y - 6 * su) as f32,
+                    17.0 * s,
+                    margin,
+                    text_color,
+                    false,
+                );
+            }
+            for line in &notice_lines {
+                cursor_y += NOTICE_LINE * su;
+                self.text(
+                    &fonts,
+                    &mut bitmap,
+                    line,
+                    margin,
+                    (cursor_y - 6 * su) as f32,
+                    14.0 * s,
+                    margin,
+                    text_color,
+                    false,
                 );
             }
         }
@@ -236,8 +296,160 @@ impl Painter {
             14.0 * s,
             margin,
             muted_color,
+            true,
         );
         Some(bitmap)
+    }
+
+    /// Render a standalone notice box (for example when Hangul Hanja lookup
+    /// finds no candidates) while keeping the composition untouched.
+    pub fn render_notice_scaled_with_palette(
+        &self,
+        reading: &str,
+        notice: &str,
+        language: Language,
+        scale: u32,
+        palette: &Palette,
+    ) -> Option<Bitmap> {
+        let fonts = self.chain(language);
+        if font_in(&fonts, 'A').is_none() || notice.is_empty() {
+            return None;
+        }
+        let su = scale.max(1);
+        let s = su as f32;
+        let margin = MARGIN * s;
+        let width = WIDTH * su;
+        let inner_w = (width as f32 - 2.0 * margin).max(1.0) as u32;
+        let lines = ime_session::candidate::wrap_text(notice, inner_w, |chunk| {
+            Self::measure(&fonts, chunk, 14.0 * s).ceil() as u32
+        });
+        let header = if reading.is_empty() { 0 } else { HEADER * su };
+        let body = lines.len() as u32 * NOTICE_LINE * su + EXTRA_PAD * su;
+        let height = header + body;
+        let surface = palette.surface.to_array();
+        let border = palette.border.to_array();
+        let text_color = palette.text.to_array();
+        let muted_color = if palette.high_contrast {
+            text_color
+        } else {
+            palette.muted.to_array()
+        };
+        let border_px = su * if palette.high_contrast { 2 } else { 1 };
+        let mut bitmap = Self::blank_bitmap(width, height, surface, border, su, palette);
+        if header > 0 {
+            self.text(
+                &fonts,
+                &mut bitmap,
+                reading,
+                12.0 * s,
+                24.0 * s,
+                17.0 * s,
+                margin,
+                muted_color,
+                true,
+            );
+            Self::hline(
+                &mut bitmap,
+                header,
+                border_px,
+                width - border_px,
+                su,
+                border,
+            );
+        }
+        let mut cursor_y = header + (EXTRA_PAD / 2) * su;
+        for line in &lines {
+            cursor_y += NOTICE_LINE * su;
+            self.text(
+                &fonts,
+                &mut bitmap,
+                line,
+                margin,
+                (cursor_y - 6 * su) as f32,
+                14.0 * s,
+                margin,
+                text_color,
+                false,
+            );
+        }
+        Some(bitmap)
+    }
+
+    fn blank_bitmap(
+        width: u32,
+        height: u32,
+        surface: [u8; 3],
+        border: [u8; 3],
+        su: u32,
+        palette: &Palette,
+    ) -> Bitmap {
+        let mut bitmap = Bitmap {
+            width,
+            height,
+            stride: width * 4,
+            data: [surface[2], surface[1], surface[0], 255].repeat((width * height) as usize),
+        };
+        let border_px = su * if palette.high_contrast { 2 } else { 1 };
+        let border_bgr = [border[2], border[1], border[0], 255];
+        for y in 0..height {
+            let y_edge = y < border_px || y >= height - border_px;
+            for x in 0..width {
+                if y_edge || x < border_px || x >= width - border_px {
+                    let offset = ((y * width + x) * 4) as usize;
+                    bitmap.data[offset..offset + 4].copy_from_slice(&border_bgr);
+                }
+            }
+        }
+        bitmap
+    }
+
+    fn hline(bitmap: &mut Bitmap, y: u32, x0: u32, x1: u32, thickness: u32, color: [u8; 3]) {
+        let bgr = [color[2], color[1], color[0], 255];
+        for dy in 0..thickness {
+            let py = y + dy;
+            if py >= bitmap.height {
+                break;
+            }
+            for x in x0..x1.min(bitmap.width) {
+                let offset = ((py * bitmap.width + x) * 4) as usize;
+                bitmap.data[offset..offset + 4].copy_from_slice(&bgr);
+            }
+        }
+    }
+
+    fn preview_lines(
+        fonts: &[&FontVec],
+        list: &CandidateList,
+        selected_label: &str,
+        limit: f32,
+        margin: f32,
+        s: f32,
+        inner_w: u32,
+    ) -> Vec<String> {
+        let label_end = 52.0 * s + Self::measure(fonts, selected_label, 23.0 * s);
+        let label_truncated = label_end > limit;
+        let annotation = list
+            .annotations
+            .get(list.selected)
+            .filter(|a| !a.is_empty());
+        let annotation_truncated = annotation.is_some_and(|text| {
+            let start = (label_end + margin).max(100.0 * s);
+            start + Self::measure(fonts, text, 17.0 * s) > limit
+        });
+        let mut lines = Vec::new();
+        if label_truncated {
+            lines.extend(ime_session::candidate::wrap_text(
+                selected_label,
+                inner_w,
+                |chunk| Self::measure(fonts, chunk, 17.0 * s).ceil() as u32,
+            ));
+        }
+        if annotation_truncated && let Some(text) = annotation {
+            lines.extend(ime_session::candidate::wrap_text(text, inner_w, |chunk| {
+                Self::measure(fonts, chunk, 17.0 * s).ceil() as u32
+            }));
+        }
+        lines
     }
 
     /// What is drawn for a candidate: itself, or its code points when a
@@ -311,15 +523,16 @@ impl Painter {
         size: f32,
         margin: f32,
         color: [u8; 3],
+        truncate: bool,
     ) -> f32 {
         let limit = bitmap.width as f32 - margin;
         // Text that does not fit ends in an ellipsis instead of being cut off.
-        let ellipsis_width = if font_in(fonts, '…').is_some() {
+        let ellipsis_width = if truncate && font_in(fonts, '…').is_some() {
             Self::measure(fonts, "…", size)
         } else {
             0.0
         };
-        let fits = x + Self::measure(fonts, text, size) <= limit;
+        let fits = !truncate || x + Self::measure(fonts, text, size) <= limit;
         let mut chars = text.chars().collect::<Vec<_>>();
         if !fits && ellipsis_width > 0.0 {
             // Drop characters from the end until the ellipsis fits after them.
@@ -344,7 +557,7 @@ impl Painter {
             let scaled = font.as_scaled(PxScale::from(size));
             let id = font.glyph_id(ch);
             let advance = scaled.h_advance(id);
-            if x + advance > limit + ellipsis_width {
+            if truncate && x + advance > limit + ellipsis_width {
                 break;
             }
             if let Some(outline) =
@@ -478,9 +691,27 @@ mod tests {
             &bitmap.data[offset(bitmap.width - 1, middle)..offset(bitmap.width - 1, middle) + 3],
             &[border.b, border.g, border.r]
         );
-        // How much is shown does not depend on how much was cut off.
+        // The selected row ends in the same ellipsis regardless of tail length,
+        // while the wrapped preview below grows taller to show all of it.
         let other = painter.render(&longer, "", Language::Korean).unwrap();
-        assert_eq!(bitmap.data, other.data, "both end in the same ellipsis");
+        assert!(
+            bitmap.height > HEADER + ROW + FOOTER,
+            "preview area expands height: {}",
+            bitmap.height
+        );
+        assert!(
+            other.height >= bitmap.height,
+            "longer candidate is at least as tall: {} vs {}",
+            other.height,
+            bitmap.height
+        );
+        fn row_bytes(bmp: &Bitmap) -> &[u8] {
+            let start = (HEADER * bmp.stride) as usize;
+            let end = ((HEADER + ROW) * bmp.stride) as usize;
+            &bmp.data[start..end]
+        }
+        assert_eq!(row_bytes(&bitmap), row_bytes(&other));
+        assert_ne!(bitmap.data, other.data, "preview shows the full text");
     }
 
     #[test]
@@ -623,7 +854,7 @@ mod tests {
         let accent = ime_session::Rgb::new(0xE9, 0x54, 0x20);
         let light = Palette::from_system(false, Some(accent), false);
         let bmp = painter
-            .render_scaled_with_palette(&list, "한", Language::Korean, 1, &light)
+            .render_scaled_with_palette(&list, "한", Language::Korean, 1, &light, None)
             .unwrap();
         let pixel_at = |x: u32, y: u32| -> [u8; 3] {
             let offset = (y * bmp.stride + x * 4) as usize;
@@ -641,7 +872,7 @@ mod tests {
 
         let hc = Palette::from_system(true, None, true);
         let hc_bmp = painter
-            .render_scaled_with_palette(&list, "한", Language::Korean, 1, &hc)
+            .render_scaled_with_palette(&list, "한", Language::Korean, 1, &hc, None)
             .unwrap();
         let hc_offset = ((HEADER + ROW / 2) * hc_bmp.stride + (hc_bmp.width - 2) * 4) as usize;
         assert_eq!(
@@ -652,6 +883,48 @@ mod tests {
             ],
             hc.border.to_array(),
             "high contrast draws a 2px outer border"
+        );
+    }
+
+    #[test]
+    fn notice_lines_expand_candidates_and_draw_standalone_hint() {
+        let painter = Painter::new();
+        assert!(painter.available(), "candidate tests require a system font");
+        let list = CandidateList {
+            items: vec!["にほん".into()],
+            selected: 0,
+            ..CandidateList::default()
+        };
+        let dark = Palette::dark();
+        let plain = painter
+            .render_scaled_with_palette(&list, "にほん", Language::Japanese, 1, &dark, None)
+            .unwrap();
+        let with_notice = painter
+            .render_scaled_with_palette(
+                &list,
+                "にほん",
+                Language::Japanese,
+                1,
+                &dark,
+                Some("No dictionary found; converting to kana only."),
+            )
+            .unwrap();
+        assert!(with_notice.height > plain.height);
+
+        let standalone = painter
+            .render_notice_scaled_with_palette(
+                "ㅉ",
+                "No conversion candidates.",
+                Language::Korean,
+                1,
+                &dark,
+            )
+            .unwrap();
+        assert!(standalone.glyph_pixels() > 20);
+        assert!(
+            painter
+                .render_notice_scaled_with_palette("ㅉ", "", Language::Korean, 1, &dark)
+                .is_none()
         );
     }
 }

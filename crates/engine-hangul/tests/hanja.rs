@@ -59,7 +59,11 @@ fn unavailable_candidates_preserve_the_composition() {
     engine.process_key(KeyEvent::ch('W'));
     let out = key(&mut engine, Key::Hanja);
     assert!(out.handled && out.commit.is_empty() && out.candidates.is_none());
+    assert_eq!(out.notice, Some(ime_core::CandidateNotice::NoCandidates));
     assert_eq!(out.preedit.text, "ㅉ");
+    let second = key(&mut engine, Key::Hanja);
+    assert!(second.handled && second.candidates.is_none());
+    assert_eq!(second.notice, None, "notice fires only once");
     assert_eq!(engine.process_key(KeyEvent::ch('k')).preedit.text, "짜");
 }
 

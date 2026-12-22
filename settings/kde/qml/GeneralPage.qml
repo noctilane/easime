@@ -206,6 +206,26 @@ Kirigami.ScrollablePage {
                 }
             }
 
+            Kirigami.InlineMessage {
+                objectName: "missing-korean-font"
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                visible: EasimeSettings.languages.split(",").indexOf("korean") >= 0
+                    && EasimeSettings.missingFonts.split(",").indexOf("korean") >= 0
+                type: Kirigami.MessageType.Information
+                text: Tr.t("한국어 글꼴이 없어 상태 박스를 KO로 표시합니다. 한글 글꼴(예: Noto Sans CJK KR)을 설치하면 '한'으로 표시됩니다.")
+            }
+
+            Kirigami.InlineMessage {
+                objectName: "missing-japanese-font"
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                visible: EasimeSettings.languages.split(",").indexOf("japanese") >= 0
+                    && EasimeSettings.missingFonts.split(",").indexOf("japanese") >= 0
+                type: Kirigami.MessageType.Information
+                text: Tr.t("日本語 글꼴이 없어 상태 박스를 JA로 표시합니다. 일본어 글꼴(예: Noto Sans CJK JP)을 설치하면 'あ'로 표시됩니다.")
+            }
+
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
                 Kirigami.FormData.label: Tr.t("처음부터 다시")

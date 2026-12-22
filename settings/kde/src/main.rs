@@ -3,6 +3,7 @@
 
 mod activation;
 mod backend;
+mod fonts;
 mod view;
 
 // Shared with the other OSes' settings apps (crates/easime-settings-model).

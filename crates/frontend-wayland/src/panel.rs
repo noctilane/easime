@@ -41,9 +41,12 @@
 
 use crate::app::App;
 use crate::font::Fonts;
-use crate::indicator::{BOX_SIZE, Bitmap, glyph_for, render_with_palette};
-use ime_core::{CandidateList, Language, Os};
+use crate::indicator::{
+    BOX_SIZE, Bitmap, glyph_for, render_label_with_palette, render_with_palette,
+};
+use ime_core::{CandidateList, CandidateNotice, Language, Os};
 use ime_session::Palette;
+use ime_session::indicator::language_fallback_label;
 use ime_session::theme::{kdeglobals_path_for, parse_kdeglobals};
 use rustix::fs::{MemfdFlags, ftruncate, memfd_create};
 use std::collections::{HashMap, HashSet};
@@ -123,28 +126,39 @@ fn fonts() -> &'static Fonts {
     FONTS.get_or_init(Fonts::load_system)
 }
 
-type IndicatorCache = Mutex<HashMap<(char, i32, Palette), Bitmap>>;
+type IndicatorCache = Mutex<HashMap<(Language, i32, Palette), Bitmap>>;
 
 fn indicator_bitmaps() -> &'static IndicatorCache {
     static BITMAPS: OnceLock<IndicatorCache> = OnceLock::new();
     BITMAPS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn indicator_bitmap(glyph: char, scale: i32, palette: &Palette) -> Bitmap {
+fn indicator_bitmap(language: Language, scale: i32, palette: &Palette) -> Bitmap {
     let scale = scale.max(1);
-    let key = (glyph, scale, *palette);
+    let key = (language, scale, *palette);
     if let Some(cached) = indicator_bitmaps().lock().unwrap().get(&key).cloned() {
         return cached;
     }
-    let font = fonts().font_for(glyph);
-    if font.is_none() {
-        static LOGGED: OnceLock<Mutex<HashSet<char>>> = OnceLock::new();
+    let glyph = glyph_for(language);
+    let size = BOX_SIZE * scale as u32;
+    let bitmap = if let Some(font) = fonts().font_for(glyph) {
+        render_with_palette(glyph, Some(&font), size, palette)
+    } else if let Some(latin) = fonts().font_for('A') {
+        let fallback = language_fallback_label(language);
+        static LOGGED: OnceLock<Mutex<HashSet<Language>>> = OnceLock::new();
         let logged = LOGGED.get_or_init(|| Mutex::new(HashSet::new()));
-        if logged.lock().unwrap().insert(glyph) {
-            crate::log!("no font has {glyph:?}; its indicator box will be empty");
+        if logged.lock().unwrap().insert(language) {
+            crate::log!("no font has {glyph:?}; showing fallback label {fallback:?}");
         }
-    }
-    let bitmap = render_with_palette(glyph, font.as_ref(), BOX_SIZE * scale as u32, palette);
+        render_label_with_palette(fallback, &latin, size, palette)
+    } else {
+        static LOGGED: OnceLock<Mutex<HashSet<Language>>> = OnceLock::new();
+        let logged = LOGGED.get_or_init(|| Mutex::new(HashSet::new()));
+        if logged.lock().unwrap().insert(language) {
+            crate::log!("no font has {glyph:?} or Latin fallback; its indicator box will be empty");
+        }
+        render_with_palette(glyph, None::<&ab_glyph::FontVec>, size, palette)
+    };
     indicator_bitmaps()
         .lock()
         .unwrap()
@@ -186,6 +200,12 @@ enum PanelContent {
         list: CandidateList,
         reading: String,
         language: Language,
+        notice: Option<CandidateNotice>,
+    },
+    Notice {
+        reading: String,
+        notice: CandidateNotice,
+        language: Language,
     },
 }
 
@@ -203,7 +223,7 @@ pub struct Panel {
     input_panel: ZwpInputPanelV1,
     qh: QueueHandle<App>,
     surface: Option<PanelSurface>,
-    buffers: HashMap<(char, i32), WlBuffer>,
+    buffers: HashMap<(Language, i32), WlBuffer>,
     mapped: bool,
     shown: PanelContent,
     preferred_scale: Option<i32>,
@@ -249,7 +269,7 @@ impl Panel {
         let _ = fonts();
         let scale = self.effective_scale();
         for language in LANGUAGES {
-            let _ = indicator_bitmap(glyph_for(language), scale, &self.theme.palette);
+            let _ = indicator_bitmap(language, scale, &self.theme.palette);
         }
     }
 
@@ -318,8 +338,16 @@ impl Panel {
                 list,
                 reading,
                 language,
+                notice,
             } => {
-                let _ = self.show_candidates(&list, &reading, language);
+                let _ = self.show_candidates(&list, &reading, language, notice);
+            }
+            PanelContent::Notice {
+                reading,
+                notice,
+                language,
+            } => {
+                let _ = self.show_notice(&reading, notice, language);
             }
         }
     }
@@ -345,7 +373,6 @@ impl Panel {
 
     /// Show the box for `language` (replacing whatever is shown).
     pub fn show(&mut self, language: Language) {
-        let glyph = glyph_for(language);
         let scale = self.effective_scale();
         let palette = self.theme.current();
         if palette != self.buffer_palette {
@@ -354,11 +381,11 @@ impl Panel {
             }
             self.buffer_palette = palette;
         }
-        let bitmap = indicator_bitmap(glyph, scale, &palette);
-        if !self.buffers.contains_key(&(glyph, scale)) {
+        let bitmap = indicator_bitmap(language, scale, &palette);
+        if !self.buffers.contains_key(&(language, scale)) {
             match make_buffer(&self.shm, &bitmap, &self.qh) {
                 Ok(buffer) => {
-                    self.buffers.insert((glyph, scale), buffer);
+                    self.buffers.insert((language, scale), buffer);
                 }
                 Err(e) => {
                     crate::log!("indicator buffer failed: {e}");
@@ -366,7 +393,7 @@ impl Panel {
                 }
             }
         }
-        let buffer = self.buffers[&(glyph, scale)].clone();
+        let buffer = self.buffers[&(language, scale)].clone();
         let surface = &self.ensure_surface().surface;
         surface.attach(Some(&buffer), 0, 0);
         if surface.version() >= 3 {
@@ -400,19 +427,67 @@ impl Panel {
         list: &CandidateList,
         reading: &str,
         language: Language,
+        notice: Option<CandidateNotice>,
     ) -> bool {
         let scale = self.effective_scale();
         let palette = self.theme.current();
+        let tags = easime_config::system_language_tags();
+        let notice_text = notice.map(|n| ime_session::candidate::notice_text(n, &tags));
         let Some(bitmap) = self.painter.render_scaled_with_palette(
             list,
             reading,
             language,
             scale as u32,
             &palette,
+            notice_text,
         ) else {
             return false;
         };
-        let buffer = match make_buffer(&self.shm, &bitmap, &self.qh) {
+        if !self.commit_dynamic_buffer(&bitmap, scale) {
+            return false;
+        }
+        self.shown = PanelContent::Candidates {
+            list: list.clone(),
+            reading: reading.to_owned(),
+            language,
+            notice,
+        };
+        true
+    }
+
+    /// Show a standalone one-time hint box (e.g. when no Hanja candidates exist).
+    pub fn show_notice(
+        &mut self,
+        reading: &str,
+        notice: CandidateNotice,
+        language: Language,
+    ) -> bool {
+        let scale = self.effective_scale();
+        let palette = self.theme.current();
+        let tags = easime_config::system_language_tags();
+        let text = ime_session::candidate::notice_text(notice, &tags);
+        let Some(bitmap) = self.painter.render_notice_scaled_with_palette(
+            reading,
+            text,
+            language,
+            scale as u32,
+            &palette,
+        ) else {
+            return false;
+        };
+        if !self.commit_dynamic_buffer(&bitmap, scale) {
+            return false;
+        }
+        self.shown = PanelContent::Notice {
+            reading: reading.to_owned(),
+            notice,
+            language,
+        };
+        true
+    }
+
+    fn commit_dynamic_buffer(&mut self, bitmap: &Bitmap, scale: i32) -> bool {
+        let buffer = match make_buffer(&self.shm, bitmap, &self.qh) {
             Ok(buffer) => buffer,
             Err(error) => {
                 crate::log!("candidate buffer failed: {error}");
@@ -439,11 +514,6 @@ impl Panel {
             previous.destroy();
         }
         self.mapped = true;
-        self.shown = PanelContent::Candidates {
-            list: list.clone(),
-            reading: reading.to_owned(),
-            language,
-        };
         true
     }
 

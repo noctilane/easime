@@ -526,6 +526,18 @@ var table = {
     "ja": "キャンセル",
     "zh-Hant": "取消",
     "zh-Hans": "取消"
+  },
+  "한국어 글꼴이 없어 상태 박스를 KO로 표시합니다. 한글 글꼴(예: Noto Sans CJK KR)을 설치하면 '한'으로 표시됩니다.": {
+    "en": "No Korean font is installed, so the indicator box shows KO. Install a Korean font (for example, Noto Sans CJK KR) to display '한'.",
+    "ja": "韓国語フォントが見つからないため、状態ボックスに KO と表示します。韓国語フォント（例: Noto Sans CJK KR）をインストールすると「한」と表示されます。",
+    "zh-Hant": "找不到韓文字型，狀態框會顯示 KO。安裝韓文字型（例如 Noto Sans CJK KR）後即可顯示「한」。",
+    "zh-Hans": "找不到韩文字体，状态框会显示 KO。安装韩文字体（例如 Noto Sans CJK KR）后即可显示「한」。"
+  },
+  "日本語 글꼴이 없어 상태 박스를 JA로 표시합니다. 일본어 글꼴(예: Noto Sans CJK JP)을 설치하면 'あ'로 표시됩니다.": {
+    "en": "No Japanese font is installed, so the indicator box shows JA. Install a Japanese font (for example, Noto Sans CJK JP) to display 'あ'.",
+    "ja": "日本語フォントが見つからないため、状態ボックスに JA と表示します。日本語フォント（例: Noto Sans CJK JP）をインストールすると「あ」と表示されます。",
+    "zh-Hant": "找不到日文字型，狀態框會顯示 JA。安裝日文字型（例如 Noto Sans CJK JP）後即可顯示「あ」。",
+    "zh-Hans": "找不到日文字体，状态框会显示 JA。安装日文字体（例如 Noto Sans CJK JP）后即可显示「あ」。"
   }
 };
 // END TABLE
