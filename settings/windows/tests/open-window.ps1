@@ -137,7 +137,11 @@ try {
     Write-Host "what UI Automation sees on the Languages page: $($names -join ' | ')"
     Check (@($names | Where-Object { $_ -like "Switching order:*" }).Count -gt 0) "the Languages page shows the switching order"
 
-    $japanese = Find $root ([string]::new([char[]](0x65E5, 0x672C, 0x8A9E)))   # the Japanese name of Japanese
+    $jpName = [string]::new([char[]](0x65E5, 0x672C, 0x8A9E))   # the Japanese name of Japanese
+    $jpCond = New-Object System.Windows.Automation.PropertyCondition($Automation::NameProperty, $jpName)
+    $japanese = $root.FindAll($Descendants, $jpCond) | Where-Object {
+        $_.GetSupportedPatterns() -contains [System.Windows.Automation.TogglePattern]::Pattern
+    } | Select-Object -First 1
     Check ($null -ne $japanese) "the Japanese switch is there"
     $toggle = $japanese.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
     $before = $toggle.Current.ToggleState
