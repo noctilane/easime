@@ -630,8 +630,8 @@ impl Settings {
             ToggleSwitch::new()
                 .is_on(learning)
                 .on_toggled(context.callback(Message::JapaneseLearning))
-                .slot(ToggleSwitchSlot::Header, w.t("변환 학습:"))
-                .automation_name(w.t("마지막으로 고른 후보를 첫 후보로 기억하기")),
+                .automation_name(w.t("마지막으로 고른 후보를 첫 후보로 기억하기"))
+                .slot(ToggleSwitchSlot::Header, w.t("변환 학습:")),
             paragraph(w.t(
                 "같은 읽기에서 마지막으로 고른 후보만 이 기기에 저장합니다. 외부로 전송하지 않습니다.",
             )),

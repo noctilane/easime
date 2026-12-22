@@ -1581,8 +1581,13 @@ fn candidate_mouse_and_behavior(app: &Application, context: &ITfContext) {
     app.letters("nihon");
     assert!(app.press(VK_SPACE, 0x39, Some(" ")), "Space converts again");
     let elem = behavior();
+    // Learning promoted the just-finalized ニホン to slot 0: [ニホン, 日本, にほん].
+    assert_eq!(
+        app.candidate_list().unwrap().items,
+        ["ニホン", "日本", "にほん"]
+    );
     // SAFETY: live element on the service's thread.
-    unsafe { elem.SetSelection(1) }.expect("SetSelection(1)");
+    unsafe { elem.SetSelection(2) }.expect("SetSelection(2)");
     assert_eq!(app.text(), format!("{before}にほん"));
     // SAFETY: live element on the service's thread.
     unsafe { elem.Abort() }.expect("Abort");
@@ -1761,7 +1766,9 @@ fn a_reading_kept_out_of_the_document(app: &Application, context: &ITfContext) {
     assert!(app.press(VK_SPACE, 0x39, Some(" ")));
     assert_eq!(app.text(), before);
     let listed = app.candidate_list().expect("the candidates are up");
-    assert_eq!(listed.items, ["日本", "にほん", "ニホン"]);
+    // The earlier UI-element test committed にほん, so learning promotes it first.
+    assert_eq!(listed.items, ["にほん", "日本", "ニホン"]);
+    assert!(app.press(VK_SPACE, 0x39, Some(" ")));
     assert!(app.press(VK_RETURN, 0x1C, Some("\n")));
     assert_eq!(app.text(), format!("{before}日本"));
     assert_eq!(compositions(context), 0);
