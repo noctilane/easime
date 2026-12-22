@@ -255,10 +255,15 @@ impl App {
         self.set_clipboard_enabled(config.clipboard.enabled);
         if let Some(leftover) = self.session.apply_config(config) {
             self.stop_repeat();
-            self.apply(EngineOutput {
-                commit: leftover,
-                ..EngineOutput::default()
-            });
+            if self.clipboard_popup.is_open() {
+                self.clipboard_popup.apply_search_composition(&leftover, "");
+                self.render_clipboard();
+            } else {
+                self.apply(EngineOutput {
+                    commit: leftover,
+                    ..EngineOutput::default()
+                });
+            }
         }
         notify_language(&self.session);
     }
@@ -894,22 +899,47 @@ impl App {
             _ if !mods.ctrl && !mods.alt && !mods.meta => {
                 let keysym = case_from_shift(keysym, self.shift_held());
                 let event = translate(keysym, mods);
-                if matches!(event.key, Key::Char(_) | Key::Space) {
-                    if let Some(out) = self.session.process_key(event) {
-                        self.clipboard_popup
-                            .apply_search_composition(&out.commit, &out.preedit.text);
-                        self.render_clipboard();
-                    } else {
-                        let ch = match event.key {
-                            Key::Char(c) => c,
-                            Key::Space => ' ',
-                            _ => unreachable!(),
-                        };
-                        let mut buf = [0u8; 4];
-                        self.clipboard_popup
-                            .push_search_text(ch.encode_utf8(&mut buf));
+                match event.key {
+                    Key::Char(c) => {
+                        if let Some(out) = self.session.process_key(event) {
+                            self.clipboard_popup
+                                .apply_search_composition(&out.commit, &out.preedit.text);
+                            if !out.handled {
+                                let mut buf = [0u8; 4];
+                                self.clipboard_popup
+                                    .push_search_text(c.encode_utf8(&mut buf));
+                            }
+                        } else {
+                            let mut buf = [0u8; 4];
+                            self.clipboard_popup
+                                .push_search_text(c.encode_utf8(&mut buf));
+                        }
                         self.render_clipboard();
                     }
+                    Key::Space => {
+                        if let Some(out) = self.session.process_key(event) {
+                            self.clipboard_popup
+                                .apply_search_composition(&out.commit, &out.preedit.text);
+                            if !out.handled {
+                                self.clipboard_popup.push_search_text(" ");
+                            }
+                        } else {
+                            self.clipboard_popup.push_search_text(" ");
+                        }
+                        self.render_clipboard();
+                    }
+                    Key::ConvertHiragana | Key::ConvertKatakana | Key::ConvertHalfwidthAscii
+                        if self.clipboard_popup.is_search_composing() =>
+                    {
+                        if let Some(out) = self.session.process_key(event)
+                            && out.handled
+                        {
+                            self.clipboard_popup
+                                .apply_search_composition(&out.commit, &out.preedit.text);
+                            self.render_clipboard();
+                        }
+                    }
+                    _ => {}
                 }
             }
             _ => {}
@@ -950,6 +980,11 @@ impl App {
     fn language_changed(&mut self, leftover: String, language: Language) {
         log!("language -> {language:?}");
         notify_language(&self.session);
+        if self.clipboard_popup.is_open() {
+            self.clipboard_popup.apply_search_composition(&leftover, "");
+            self.render_clipboard();
+            return;
+        }
         self.apply(EngineOutput {
             commit: leftover,
             ..EngineOutput::default()
