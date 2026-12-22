@@ -105,8 +105,8 @@ mod platform {
     use std::sync::atomic::{AtomicU64, Ordering};
     use windows::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows::Win32::System::Memory::{
-        CreateFileMappingW, FILE_MAP_ALL_ACCESS, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
-        PAGE_READWRITE, UnmapViewOfFile,
+        CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS,
+        MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile,
     };
     use windows::core::{Error, PCWSTR};
 
@@ -139,7 +139,7 @@ mod platform {
             let view = unsafe {
                 MapViewOfFile(
                     handle,
-                    FILE_MAP_ALL_ACCESS,
+                    FILE_MAP_READ | FILE_MAP_WRITE,
                     0,
                     0,
                     std::mem::size_of::<u64>(),

@@ -832,6 +832,12 @@ impl TextService {
         if !shared_mode::should_apply(self.shared_seq.get(), remote) {
             return;
         }
+        let needs_reload = self.typist.borrow().as_ref().is_some_and(|typist| {
+            !typist.has_composition() && !typist.cycle().contains(&remote.language)
+        });
+        if needs_reload {
+            self.reload_settings(None);
+        }
         let (applied, changed) = {
             let mut typist = self.typist.borrow_mut();
             let Some(typist) = typist.as_mut() else {
@@ -1525,6 +1531,7 @@ impl TextService {
         // composition of this one).
         self.leave_other_context(context);
         self.reload_settings(Some(context));
+        self.sync_shared_mode(true);
         self.keep_open();
         let outcome = match self.typist.borrow_mut().as_mut() {
             Some(typist) => typist.key_down(key, &keyboard_state()),
@@ -1704,11 +1711,21 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
     ) -> Result<BOOL> {
         guarded("OnTestKeyUp", Ok(false.into()), || {
             if keys_not_ours(context.as_ref()) {
+                if let Some(typist) = self.typist.borrow_mut().as_mut() {
+                    typist.clear_hanja_tap();
+                }
                 return Ok(false.into());
             }
             let key = KeyInfo::from_message(wparam.0 as u16, lparam.0);
-            let (wanted, hanja_tap) = match self.typist.borrow().as_ref() {
-                Some(typist) => (typist.test_key_up(key), typist.hanja_tap_ready(key)),
+            let (wanted, hanja_tap) = match self.typist.borrow_mut().as_mut() {
+                Some(typist) => {
+                    let wanted = typist.test_key_up(key);
+                    let ready = typist.hanja_tap_ready(key);
+                    if !ready {
+                        typist.clear_hanja_tap_for(key);
+                    }
+                    (wanted, ready)
+                }
                 None => (false, false),
             };
             if hanja_tap && let Some(context) = context.as_ref() {

@@ -265,6 +265,13 @@ impl Typist {
         self.hanja_tap = None;
     }
 
+    /// Clear `hanja_tap` if `key` is the armed Right Ctrl key being released.
+    pub fn clear_hanja_tap_for(&mut self, key: KeyInfo) {
+        if self.hanja_tap == Some(key.vk) {
+            self.hanja_tap = None;
+        }
+    }
+
     /// Whether releasing `key` will open Hanja/symbol candidates (or show the
     /// one-time no-candidates notice) from an armed lone Right Ctrl tap.
     pub fn hanja_tap_ready(&self, key: KeyInfo) -> bool {
@@ -1194,9 +1201,34 @@ mod tests {
     fn many_keys() -> Vec<(KeyInfo, KeyboardState)> {
         let mut vks: Vec<u16> = (0x41..=0x5A).chain(0x30..=0x39).collect();
         vks.extend([
-            VK_BACK, 0x09, VK_RETURN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RMENU, VK_HANGUL, VK_HANJA,
-            VK_ESCAPE, VK_SPACE, 0x21, 0x22, 0x25, 0x26, 0x27, 0x28, 0x14, 0x5B, 0x70, 0x60, 0x6A,
-            0xBA, 0xBC,
+            VK_BACK,
+            0x09,
+            VK_RETURN,
+            VK_SHIFT,
+            VK_CONTROL,
+            crate::keys::VK_RCONTROL,
+            VK_MENU,
+            VK_RMENU,
+            VK_HANGUL,
+            VK_HANJA,
+            VK_ESCAPE,
+            VK_SPACE,
+            0x21,
+            0x22,
+            0x25,
+            0x26,
+            0x27,
+            0x28,
+            0x14,
+            0x5B,
+            0x70,
+            0x75,
+            0x76,
+            0x79,
+            0x60,
+            0x6A,
+            0xBA,
+            0xBC,
         ]);
         let states = [
             NO_KEYS,
@@ -1231,8 +1263,45 @@ mod tests {
 
     #[test]
     fn asking_and_acting_agree_for_every_key_in_every_state() {
-        // States worth being in: idle, composing a syllable, English.
-        let prepare: [fn(&mut Typist); 4] = [
+        let check_all = |make: fn() -> Typist, prepare: &[fn(&mut Typist)]| {
+            for (&prepare, window) in prepare.iter().flat_map(|p| [(p, false), (p, true)]) {
+                for (key, state) in many_keys() {
+                    let mut asked = make();
+                    asked.set_candidate_window(window);
+                    prepare(&mut asked);
+                    let mut plain = make();
+                    plain.set_candidate_window(window);
+                    prepare(&mut plain);
+                    let wanted = asked.test_key_down(key, &state);
+                    let finishes = asked.finishes_composition(key, &state);
+                    // Asking must not change anything.
+                    let _ = asked.test_key_up(key);
+                    let acted = asked.key_down(key, &state);
+                    let direct = plain.key_down(key, &state);
+                    assert_eq!(acted, direct, "asking changed the result for {key:?}");
+                    assert_eq!(
+                        wanted, acted.eaten,
+                        "the test and the key disagree about {key:?}: {acted:?}"
+                    );
+                    assert!(!(wanted && finishes), "{key:?} is taken or passed on");
+                    if !wanted && !finishes {
+                        assert!(
+                            acted.edit.is_none() && acted.switched_to.is_none(),
+                            "{key:?} is said to be left alone but did {acted:?}"
+                        );
+                    }
+                    if finishes {
+                        assert!(
+                            acted.switched_to.is_none(),
+                            "{key:?} only finishes the composition: {acted:?}"
+                        );
+                    }
+                }
+            }
+        };
+
+        // Korean states: idle, jamo, syllable, English.
+        let korean_states: [fn(&mut Typist); 4] = [
             |_| {},
             |t| {
                 t.key_down(letter('g'), &NO_KEYS);
@@ -1246,41 +1315,30 @@ mod tests {
                 t.key_down(named(VK_HANGUL, 0x72), &NO_KEYS);
             },
         ];
-        // With and without a candidate window (which lets the Hanja key in).
-        for (prepare, window) in prepare.into_iter().flat_map(|p| [(p, false), (p, true)]) {
-            for (key, state) in many_keys() {
-                let mut asked = korean();
-                asked.set_candidate_window(window);
-                prepare(&mut asked);
-                let mut plain = korean();
-                plain.set_candidate_window(window);
-                prepare(&mut plain);
-                let wanted = asked.test_key_down(key, &state);
-                let finishes = asked.finishes_composition(key, &state);
-                // Asking must not change anything.
-                let _ = asked.test_key_up(key);
-                let acted = asked.key_down(key, &state);
-                let direct = plain.key_down(key, &state);
-                assert_eq!(acted, direct, "asking changed the result for {key:?}");
-                assert_eq!(
-                    wanted, acted.eaten,
-                    "the test and the key disagree about {key:?}: {acted:?}"
-                );
-                assert!(!(wanted && finishes), "{key:?} is taken or passed on");
-                if !wanted && !finishes {
-                    assert!(
-                        acted.edit.is_none() && acted.switched_to.is_none(),
-                        "{key:?} is said to be left alone but did {acted:?}"
-                    );
+        check_all(korean, &korean_states);
+
+        // Japanese states: idle, composing, F7 quick preview, converting.
+        let japanese_states: [fn(&mut Typist); 4] = [
+            |_| {},
+            |t| {
+                for c in "nihon".chars() {
+                    t.key_down(letter(c), &NO_KEYS);
                 }
-                if finishes {
-                    assert!(
-                        acted.switched_to.is_none(),
-                        "{key:?} only finishes the composition: {acted:?}"
-                    );
+            },
+            |t| {
+                for c in "nihon".chars() {
+                    t.key_down(letter(c), &NO_KEYS);
                 }
-            }
-        }
+                t.key_down(named(0x76, 0x41), &NO_KEYS);
+            },
+            |t| {
+                for c in "koushou".chars() {
+                    t.key_down(letter(c), &NO_KEYS);
+                }
+                t.key_down(named(VK_SPACE, 0x39), &NO_KEYS);
+            },
+        ];
+        check_all(japanese, &japanese_states);
     }
 
     #[test]
@@ -1574,6 +1632,14 @@ mod tests {
             },
             &held(&[VK_CONTROL]),
         );
+        assert!(!field.typist.hanja_tap_ready(rctrl));
+
+        // Releasing Right Ctrl when not ready clears the armed tap immediately.
+        field.typist.set_candidate_window(false);
+        field.typist.observe_key_down(rctrl, &held(&[VK_CONTROL]));
+        assert!(!field.typist.hanja_tap_ready(rctrl));
+        field.typist.clear_hanja_tap_for(rctrl);
+        field.typist.set_candidate_window(true);
         assert!(!field.typist.hanja_tap_ready(rctrl));
 
         // Direct key_down path also works and setting=false disables it.
