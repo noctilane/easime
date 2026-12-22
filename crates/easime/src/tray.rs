@@ -12,9 +12,11 @@
 //! input method only sends "the language is now X" through a channel, and a
 //! worker thread talks to D-Bus, so a slow desktop shell can never delay typing.
 
+use frontend_wayland::SystemTheme;
 use frontend_wayland::font::Fonts;
-use frontend_wayland::indicator::{Bitmap, render_tray};
+use frontend_wayland::indicator::{Bitmap, render_tray_with_palette};
 use ime_core::Language;
+use ime_session::Palette;
 use ime_session::indicator::{language_glyph, language_native_name};
 use ksni::menu::{RadioGroup, RadioItem, StandardItem};
 use ksni::{Category, Icon, MenuItem, Status, ToolTip, Tray};
@@ -59,16 +61,30 @@ pub struct Icons {
 }
 
 impl Icons {
-    /// Draw the boxes with a font that has each glyph; a glyph without a font
-    /// leaves its box empty (the daemon's log already says so for the cursor box).
+    /// Draw the boxes with the default dark palette.
+    #[cfg(test)]
     pub fn draw(fonts: &Fonts) -> Self {
+        Self::draw_with_palette(fonts, &Palette::dark())
+    }
+
+    /// Draw the boxes with a font that has each glyph and colors from `palette`;
+    /// a glyph without a font leaves its box empty (the daemon's log already
+    /// says so for the cursor box).
+    pub fn draw_with_palette(fonts: &Fonts, palette: &Palette) -> Self {
         let mut by_glyph = HashMap::new();
         for language in GLYPHS {
             let glyph = language_glyph(language);
             let font = fonts.font_for_tray(glyph);
             let icons = ICON_SIZES
                 .iter()
-                .map(|&size| icon_from_bitmap(&render_tray(glyph, font.as_ref(), size)))
+                .map(|&size| {
+                    icon_from_bitmap(&render_tray_with_palette(
+                        glyph,
+                        font.as_ref(),
+                        size,
+                        palette,
+                    ))
+                })
                 .collect();
             by_glyph.insert(glyph, icons);
         }
@@ -178,6 +194,11 @@ impl LanguageTray {
     pub fn set_language(&mut self, language: Language, cycle: Vec<Language>) {
         self.language = language;
         self.cycle = cycle;
+    }
+
+    /// Replace rendered badge icons when the system theme changed.
+    pub fn set_icons(&mut self, icons: Icons) {
+        self.icons = icons;
     }
 }
 
@@ -294,7 +315,10 @@ pub fn start_with(actions: Actions) -> Sender<LanguageNews> {
         .name("easime-tray".into())
         .spawn(move || {
             use ksni::blocking::TrayMethods;
-            let icons = Icons::draw(&Fonts::load_system());
+            let fonts = Fonts::load_system();
+            let mut theme = SystemTheme::new();
+            let mut palette = theme.current();
+            let icons = Icons::draw_with_palette(&fonts, &palette);
             let labels = labels_for(&easime_config::system_language_tags());
             let tray = LanguageTray::new(
                 Language::English,
@@ -318,8 +342,18 @@ pub fn start_with(actions: Actions) -> Sender<LanguageNews> {
                 while let Ok(next) = receiver.try_recv() {
                     (language, cycle) = next;
                 }
+                let next_palette = theme.current();
+                let new_icons = (next_palette != palette).then(|| {
+                    palette = next_palette;
+                    Icons::draw_with_palette(&fonts, &palette)
+                });
                 if handle
-                    .update(|tray| tray.set_language(language, cycle.clone()))
+                    .update(|tray| {
+                        tray.set_language(language, cycle.clone());
+                        if let Some(icons) = new_icons {
+                            tray.set_icons(icons);
+                        }
+                    })
                     .is_none()
                 {
                     frontend_wayland::log!("tray: the icon service stopped");

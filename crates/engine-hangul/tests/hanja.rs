@@ -197,3 +197,21 @@ fn consonant_hanja_escape_returns_to_editable_consonant() {
     assert!(next.commit.is_empty());
     assert_eq!(next.preedit.text, "마");
 }
+
+#[test]
+fn left_and_right_arrows_turn_candidate_pages() {
+    let mut engine = HangulEngine::new();
+    engine.process_key(KeyEvent::ch('f')); // ㄹ (94 symbol entries)
+    let opened = key(&mut engine, Key::Hanja);
+    assert_eq!(opened.candidates.as_ref().unwrap().selected, 0);
+    assert!(engine.takes_key(KeyEvent::new(Key::Right)));
+    assert!(engine.takes_key(KeyEvent::new(Key::Left)));
+
+    let next = key(&mut engine, Key::Right);
+    assert!(next.handled && next.commit.is_empty());
+    assert_eq!(next.candidates.as_ref().unwrap().selected, 9);
+
+    let prev = key(&mut engine, Key::Left);
+    assert!(prev.handled && prev.commit.is_empty());
+    assert_eq!(prev.candidates.as_ref().unwrap().selected, 0);
+}

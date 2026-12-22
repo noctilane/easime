@@ -16,6 +16,10 @@ pub enum KanaMode {
 /// Punctuation keys that are part of the romaji table.
 const PUNCTUATION: &str = "-,./[]~?!";
 
+/// Sentence punctuation marks that finish the current reading or choice and
+/// commit immediately instead of staying stuck in preedit.
+const SENTENCE_PUNCTUATION: &str = ",.?![]";
+
 /// Candidates per page, the same as the candidate window draws.
 const PAGE_SIZE: usize = CandidateList::PAGE_SIZE;
 
@@ -230,6 +234,12 @@ impl JapaneseEngine {
                     self.output(String::new(), true)
                 }
             }
+            Key::Char(c) if SENTENCE_PUNCTUATION.contains(c) => {
+                let mut commit = self.finish();
+                self.romaji.push(c);
+                commit.push_str(&self.finish());
+                self.output(commit, true)
+            }
             Key::Char(c) if c.is_ascii_alphabetic() || PUNCTUATION.contains(c) => {
                 // Typing on: commit the choice and start the next word or mark.
                 let commit = self.finish();
@@ -266,6 +276,11 @@ impl InputEngine for JapaneseEngine {
             Key::Space if composing => {
                 self.start_conversion();
                 self.output(String::new(), true)
+            }
+            Key::Char(c) if SENTENCE_PUNCTUATION.contains(c) => {
+                self.romaji.push(c);
+                let commit = self.finish();
+                self.output(commit, true)
             }
             Key::Char(c) if self.accepts_reading_char(c) => {
                 self.romaji.push(c);
@@ -429,9 +444,13 @@ mod tests {
     }
 
     #[test]
-    fn punctuation_joins_the_composition() {
+    fn word_marks_join_the_composition() {
         let mut e = JapaneseEngine::new();
-        assert_eq!(type_keys(&mut e, "a,"), (String::new(), "あ、".into()));
+        assert_eq!(type_keys(&mut e, "a-"), (String::new(), "あー".into()));
+        e.reset();
+        assert_eq!(type_keys(&mut e, "a/"), (String::new(), "あ・".into()));
+        e.reset();
+        assert_eq!(type_keys(&mut e, "a~"), (String::new(), "あ〜".into()));
     }
 
     #[test]
@@ -594,14 +613,51 @@ mod tests {
     }
 
     #[test]
-    fn typing_punctuation_while_converting_commits_the_choice_and_composes_japanese_mark() {
+    fn sentence_punctuation_commits_immediately_while_word_marks_compose() {
+        // Idle sentence punctuation commits immediately without needing Enter.
+        let mut e = JapaneseEngine::new();
+        for (ch, expected) in [
+            (',', "、"),
+            ('.', "。"),
+            ('?', "？"),
+            ('!', "！"),
+            ('[', "「"),
+            (']', "」"),
+        ] {
+            let out = e.process_key(KeyEvent::ch(ch));
+            assert!(out.handled);
+            assert_eq!(out.commit, expected);
+            assert!(out.preedit.is_empty());
+        }
+
+        // Composing text + '.' commits kana + '。' immediately (pending 'n' -> 'ん').
+        type_keys(&mut e, "nihon");
+        let out = e.process_key(KeyEvent::ch('.'));
+        assert!(out.handled);
+        assert_eq!(out.commit, "にほん。");
+        assert!(out.preedit.is_empty());
+
+        // Long vowel mark '-' stays in the reading.
+        assert_eq!(type_keys(&mut e, "ra-men"), ("".into(), "らーめn".into()));
+        assert_eq!(e.flush(), "らーめん");
+
+        // Converting + '.' commits candidate + '。' immediately.
         let mut e = engine_with_dictionary();
         type_keys(&mut e, "nihon");
         key(&mut e, Key::Space);
         let out = e.process_key(KeyEvent::ch('.'));
+        assert_eq!(out.commit, "日本。");
+        assert!(out.handled);
+        assert!(out.preedit.is_empty());
+        assert!(out.candidates.is_none());
+
+        // Converting + '-' commits candidate and starts a new reading.
+        type_keys(&mut e, "nihon");
+        key(&mut e, Key::Space);
+        let out = e.process_key(KeyEvent::ch('-'));
         assert_eq!(out.commit, "日本");
         assert!(out.handled);
-        assert_eq!(out.preedit.text, "。");
+        assert_eq!(out.preedit.text, "ー");
         assert!(out.candidates.is_none());
     }
 

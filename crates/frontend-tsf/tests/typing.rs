@@ -55,7 +55,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyIcon, DestroyWindow, DispatchMessageW, FindWindowW, GetClientRect,
     GetWindowRect, IsWindowVisible, MSG, PM_REMOVE, PeekMessageW, PostMessageW, SendMessageW,
     SetForegroundWindow, TranslateMessage, WINDOW_EX_STYLE, WM_CANCELMODE, WM_KEYDOWN, WM_KEYUP,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 use windows::core::{
     BOOL, ComObject, GUID, HRESULT, IUnknown, Interface, OutRef, PCWSTR, PWSTR, Ref, Result,
@@ -1510,6 +1510,20 @@ fn candidate_mouse_and_behavior(app: &Application, context: &ITfContext) {
 
     // SAFETY: our own thread's visible candidate window.
     let hwnd = unsafe { FindWindowW(w!("EasimeCandidates"), None) }.expect("candidate HWND");
+    // Mouse wheel scrolls pages down (+1 page) and back up (-1 page).
+    let wheel_down = WPARAM(((-120i16 as u16) as usize) << 16);
+    let wheel_up = WPARAM(((120i16 as u16) as usize) << 16);
+    // SAFETY: synchronous wheel messages sent to our own window.
+    unsafe {
+        let _ = SendMessageW(hwnd, WM_MOUSEWHEEL, Some(wheel_down), Some(LPARAM(0)));
+    }
+    assert_eq!(app.candidate_list().unwrap().selection, 9);
+    // SAFETY: as above.
+    unsafe {
+        let _ = SendMessageW(hwnd, WM_MOUSEWHEEL, Some(wheel_up), Some(LPARAM(0)));
+    }
+    assert_eq!(app.candidate_list().unwrap().selection, 0);
+
     let mut client = RECT::default();
     // SAFETY: valid window and client RECT pointer.
     unsafe { GetClientRect(hwnd, &mut client) }.expect("candidate client rect");

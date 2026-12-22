@@ -3,7 +3,7 @@
 //!
 //! Like the mode box ([`crate::indicator`]) it is a window of the
 //! application's own thread that never takes the focus. It is drawn with GDI
-//! in the dark colours of the Linux window, with the Windows font of the
+//! in the system colours, with the Windows font of the
 //! language being converted, because the same Han character has a different
 //! shape in Japanese and in Korean. The chosen candidate is marked by a sign
 //! (`>`) as well as its background. Its size follows the screen's scale; a
@@ -31,7 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetForegroundWindow,
     GetWindowRect, HWND_TOPMOST, MA_NOACTIVATE, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE,
     SWP_SHOWWINDOW, SetWindowPos, ShowWindow, UnregisterClassW, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEACTIVATE, WM_PAINT, WNDCLASSEXW, WS_BORDER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WM_MOUSEACTIVATE, WM_MOUSEWHEEL, WM_PAINT, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
@@ -64,11 +64,13 @@ struct Shown {
 }
 
 type ClickHandler = Rc<dyn Fn(usize)>;
+type WheelHandler = Rc<dyn Fn(bool)>;
 
 #[derive(Default)]
 struct WindowState {
     shown: Option<Shown>,
     on_click: Option<ClickHandler>,
+    on_wheel: Option<WheelHandler>,
 }
 
 thread_local! {
@@ -330,6 +332,22 @@ unsafe extern "system" fn procedure(
             }
             LRESULT(0)
         }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam.0 >> 16) & 0xffff) as i16;
+            if delta != 0 {
+                let forward = delta < 0;
+                let handler = WINDOWS.with(|windows| {
+                    windows
+                        .borrow()
+                        .get(&(window.0 as usize))
+                        .and_then(|state| state.on_wheel.clone())
+                });
+                if let Some(handler) = handler {
+                    handler(forward);
+                }
+            }
+            LRESULT(0)
+        }
         // SAFETY: the default processing of a window of ours.
         _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
     }
@@ -361,6 +379,7 @@ pub fn fallback_anchor() -> Option<Rect> {
 pub struct CandidateWindow {
     window: Option<HWND>,
     on_click: Option<ClickHandler>,
+    on_wheel: Option<WheelHandler>,
 }
 
 impl CandidateWindow {
@@ -410,6 +429,7 @@ impl CandidateWindow {
                 palette,
             });
             state.on_click = self.on_click.clone();
+            state.on_wheel = self.on_wheel.clone();
         });
         let (x, y) = placement::window_position(caret, width, height, work_area_of(caret));
         // SAFETY: our own window; plain numbers.
@@ -465,9 +485,25 @@ impl CandidateWindow {
         }
     }
 
+    /// Set the callback run when the mouse wheel scrolls over the window
+    /// (`true` = next page, `false` = previous page).
+    pub fn set_wheel_handler(&mut self, handler: Option<WheelHandler>) {
+        self.on_wheel = handler.clone();
+        if let Some(window) = self.window {
+            WINDOWS.with(|windows| {
+                windows
+                    .borrow_mut()
+                    .entry(window.0 as usize)
+                    .or_default()
+                    .on_wheel = handler;
+            });
+        }
+    }
+
     /// Destroy the window on the thread that made it (TSF `Deactivate`, drop).
     pub fn destroy(&mut self) {
         self.on_click = None;
+        self.on_wheel = None;
         if let Some(window) = self.window.take() {
             WINDOWS.with(|windows| windows.borrow_mut().remove(&(window.0 as usize)));
             // SAFETY: our own window, on the thread that made it.
@@ -518,7 +554,7 @@ fn create_window() -> Option<HWND> {
             WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
             PCWSTR(class.as_ptr()),
             w!("easime"),
-            WS_POPUP | WS_BORDER,
+            WS_POPUP,
             0,
             0,
             MIN_WIDTH,

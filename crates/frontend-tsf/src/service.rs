@@ -1081,6 +1081,7 @@ impl TextService {
                 match action {
                     CandidateAction::Select(index) => typist.select_candidate(index),
                     CandidateAction::Choose(index) => typist.choose_candidate(index),
+                    CandidateAction::Page(forward) => typist.turn_candidate_page(forward),
                     CandidateAction::Finalize => typist.finalize_candidates(),
                     CandidateAction::Abort => typist.abort_candidates(),
                 }

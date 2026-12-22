@@ -43,6 +43,7 @@ pub const ELEMENT_GUID: GUID = GUID::from_u128(0xB7D99758_921F_4B1F_B963_ACB42AD
 pub enum CandidateAction {
     Select(usize),
     Choose(usize),
+    Page(bool),
     Finalize,
     Abort,
 }
@@ -219,13 +220,18 @@ impl Candidates {
         }
     }
 
-    /// Set the callback run when a candidate row is clicked or when an
-    /// application drives `ITfCandidateListUIElementBehavior`.
+    /// Set the callback run when a candidate row is clicked, scrolled, or when
+    /// an application drives `ITfCandidateListUIElementBehavior`.
     pub fn set_handler(&self, handler: Option<Rc<dyn Fn(CandidateAction)>>) {
         let mut shared = self.shared.borrow_mut();
         shared.handler = handler.clone();
-        shared.window.set_click_handler(handler.map(|handler| {
-            Rc::new(move |index| handler(CandidateAction::Choose(index))) as Rc<dyn Fn(usize)>
+        shared
+            .window
+            .set_click_handler(handler.clone().map(|handler| {
+                Rc::new(move |index| handler(CandidateAction::Choose(index))) as Rc<dyn Fn(usize)>
+            }));
+        shared.window.set_wheel_handler(handler.map(|handler| {
+            Rc::new(move |forward| handler(CandidateAction::Page(forward))) as Rc<dyn Fn(bool)>
         }));
     }
 

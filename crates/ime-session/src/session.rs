@@ -212,6 +212,13 @@ impl Session {
         self.process_key(KeyEvent::new(Key::Enter))
     }
 
+    /// Jump one candidate page forward (`PageDown`) or backward (`PageUp`).
+    pub fn turn_candidate_page(&mut self, forward: bool) -> Option<EngineOutput> {
+        self.candidates.as_ref()?;
+        let key = if forward { Key::PageDown } else { Key::PageUp };
+        self.process_key(KeyEvent::new(key))
+    }
+
     /// What the plain switch key does: go between English and the language
     /// last typed in, or to the next language of the cycle, as the settings say
     /// ([`ime_core::SwitchMode`]). The text in progress is finished first and
@@ -656,6 +663,11 @@ mod tests {
 
         // Moving to the already selected index is a no-op.
         assert_eq!(session.move_candidate_to(10), None);
+
+        let back = session.turn_candidate_page(false).unwrap();
+        assert_eq!(back.candidates.as_ref().unwrap().selected, 0);
+        let next = session.turn_candidate_page(true).unwrap();
+        assert_eq!(next.candidates.as_ref().unwrap().selected, 9);
 
         // Choose directly across pages commits and clears candidates.
         let committed = session.choose_candidate(3).unwrap();

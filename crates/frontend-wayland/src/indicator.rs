@@ -23,8 +23,6 @@ const TRAY_BACKGROUND: [u8; 4] = [0x20, 0x24, 0x2C, 0xF8];
 const TRAY_BORDER: [u8; 4] = [0x60, 0x68, 0x78, 0x90];
 /// Glyph colour: light.
 const FOREGROUND: [u8; 3] = [0xF2, 0xF2, 0xF2];
-/// Glyph colour in the task bar: pure white for maximum legibility at 16–24 px.
-const TRAY_FOREGROUND: [u8; 3] = [0xFF, 0xFF, 0xFF];
 /// Corner radius as a fraction of the box size.
 const RADIUS: f32 = 0.22;
 /// Corner radius for the task bar badge.
@@ -204,7 +202,7 @@ pub fn render_with_palette<F: Font>(
     }
 }
 
-/// Draw the task bar badge with `glyph` in it.
+/// Draw the task bar badge with `glyph` in it using the default dark palette.
 ///
 /// Unlike the 48×48 cursor-adjacent popup (`render`), the task bar icon is
 /// shown at 16–24 px alongside full-bleed system tray icons. It therefore
@@ -212,36 +210,59 @@ pub fn render_with_palette<F: Font>(
 /// of the badge, uses pure white ink, and adds a subtle 1 px border so the
 /// badge remains distinct on dark panels.
 pub fn render_tray<F: Font>(glyph: char, font: Option<&F>, size: u32) -> Bitmap {
+    render_tray_with_palette(glyph, font, size, &Palette::dark())
+}
+
+/// Draw the task bar badge with colors and border contrast from `palette`.
+pub fn render_tray_with_palette<F: Font>(
+    glyph: char,
+    font: Option<&F>,
+    size: u32,
+    palette: &Palette,
+) -> Bitmap {
     let size = size.max(8);
     let stride = size * 4;
     let mut data = vec![0u8; (stride * size) as usize];
 
+    let bg_alpha = if palette.high_contrast {
+        1.0
+    } else {
+        TRAY_BACKGROUND[3] as f32 / 255.0
+    };
+    let bd_alpha = if palette.high_contrast {
+        1.0
+    } else {
+        TRAY_BORDER[3] as f32 / 255.0
+    };
+    let stroke = if palette.high_contrast { 2.0 } else { 1.0 };
     let radius = size as f32 * TRAY_RADIUS;
     for y in 0..size {
         for x in 0..size {
             let sdf = box_sdf(x as f32 + 0.5, y as f32 + 0.5, size as f32, radius);
             let outer = (0.5 - sdf).clamp(0.0, 1.0);
-            let inner = (0.5 - (sdf + 1.0)).clamp(0.0, 1.0);
+            let inner = (0.5 - (sdf + stroke)).clamp(0.0, 1.0);
             let border = (outer - inner).clamp(0.0, 1.0);
 
-            let bg_a = TRAY_BACKGROUND[3] as f32 / 255.0 * inner;
-            let bd_a = TRAY_BORDER[3] as f32 / 255.0 * border;
-            let a = bg_a + bd_a;
-            let r = TRAY_BACKGROUND[0] as f32 * bg_a + TRAY_BORDER[0] as f32 * bd_a;
-            let g = TRAY_BACKGROUND[1] as f32 * bg_a + TRAY_BORDER[1] as f32 * bd_a;
-            let b = TRAY_BACKGROUND[2] as f32 * bg_a + TRAY_BORDER[2] as f32 * bd_a;
+            let bg_a = bg_alpha * inner;
+            let bd_a = bd_alpha * border;
+            let a = (bg_a + bd_a).clamp(0.0, 1.0);
+            let a_u8 = (a * 255.0).round().clamp(0.0, 255.0) as u8;
+            let max_rgb = f32::from(a_u8);
+            let r = f32::from(palette.surface.r) * bg_a + f32::from(palette.border.r) * bd_a;
+            let g = f32::from(palette.surface.g) * bg_a + f32::from(palette.border.g) * bd_a;
+            let b = f32::from(palette.surface.b) * bg_a + f32::from(palette.border.b) * bd_a;
 
             let i = (y * stride + x * 4) as usize;
-            data[i] = b.round().clamp(0.0, 255.0) as u8;
-            data[i + 1] = g.round().clamp(0.0, 255.0) as u8;
-            data[i + 2] = r.round().clamp(0.0, 255.0) as u8;
-            data[i + 3] = (a * 255.0).round().clamp(0.0, 255.0) as u8;
+            data[i] = b.round().clamp(0.0, max_rgb) as u8;
+            data[i + 1] = g.round().clamp(0.0, max_rgb) as u8;
+            data[i + 2] = r.round().clamp(0.0, max_rgb) as u8;
+            data[i + 3] = a_u8;
         }
     }
 
     if let Some(font) = font {
         let scale = tray_glyph_scale(glyph, font, size);
-        draw_glyph(&mut data, size, glyph, font, scale, TRAY_FOREGROUND);
+        draw_glyph(&mut data, size, glyph, font, scale, palette.text.to_array());
     }
     Bitmap {
         width: size,
@@ -533,5 +554,20 @@ mod tests {
             let drawn = render_with_palette('A', Some(&font), BOX_SIZE, &light);
             assert_ne!(empty.data, drawn.data, "dark glyph drawn on light box");
         }
+    }
+
+    #[test]
+    fn render_tray_with_palette_supports_light_and_high_contrast() {
+        let light = Palette::light();
+        let light_bmp = render_tray_with_palette::<FontVec>('A', None, 24, &light);
+        let [_, r, g, b] = light_bmp.argb(12, 12);
+        assert!(
+            r > 0x90 && g > 0x90 && b > 0x90,
+            "light tray surface: {r},{g},{b}"
+        );
+        let hc = Palette::from_system(true, None, true);
+        let hc_bmp = render_tray_with_palette::<FontVec>('A', None, 24, &hc);
+        assert_eq!(hc_bmp.argb(12, 12), [0xFF, 0, 0, 0]);
+        assert_eq!(hc_bmp.argb(12, 1), [0xFF, 0xFF, 0xFF, 0xFF]);
     }
 }

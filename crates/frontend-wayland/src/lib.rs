@@ -22,6 +22,7 @@ pub mod watch;
 pub use app::{
     RunError, observe_language, run, run_on, run_watching, run_with, run_with_dictionary,
 };
+pub use panel::SystemTheme;
 
 /// Ask the running input method to switch to `language` (ignored if it is not
 /// one of the cycle). Callable from any thread; the input method does it on its

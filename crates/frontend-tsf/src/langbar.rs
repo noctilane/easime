@@ -27,7 +27,9 @@ use crate::indicator::{dpi, face_name};
 use crate::profiles::CLSID;
 use crate::registration::guid;
 use crate::service::Alive;
+use crate::theme::taskbar_palette;
 use ime_core::Language;
+use ime_session::Palette;
 use ime_session::indicator::{language_glyph, language_native_name};
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -507,8 +509,6 @@ pub(crate) fn icon_size() -> i32 {
     (16.0 * dpi() as f32 / 96.0).round().clamp(16.0, 48.0) as i32
 }
 
-const BADGE: [u8; 3] = [0x20, 0x22, 0x26];
-
 /// Whether pixel (`x`, `y`) of a `size` square is inside the rounded badge
 /// (corner radius a fifth of the side).
 fn in_badge(x: i32, y: i32, size: i32) -> bool {
@@ -521,13 +521,33 @@ fn in_badge(x: i32, y: i32, size: i32) -> bool {
     dx * dx + dy * dy <= radius * radius
 }
 
-/// Mix the badge colour with white by `coverage` (0 to 255), as BGRA with full opacity.
-fn badge_pixel(coverage: u8) -> u32 {
-    let mix = |badge: u8| -> u32 {
-        let (b, c) = (badge as u32, coverage as u32);
-        (b * (255 - c) + 255 * c) / 255
+/// Whether pixel (`x`, `y`) lies on the badge's outer border of `thickness` px.
+fn is_badge_border(x: i32, y: i32, size: i32, thickness: i32) -> bool {
+    if !in_badge(x, y, size) {
+        return false;
+    }
+    let inner = size - 2 * thickness;
+    inner <= 0 || !in_badge(x - thickness, y - thickness, inner)
+}
+
+/// Mix the badge background with its text color by `coverage` (0 to 255), as
+/// BGRA with full opacity.
+fn badge_pixel(coverage: u8, palette: &Palette) -> u32 {
+    let mix = |bg: u8, fg: u8| -> u32 {
+        let (b, f, c) = (bg as u32, fg as u32, coverage as u32);
+        (b * (255 - c) + f * c) / 255
     };
-    0xFF00_0000 | (mix(BADGE[0]) << 16) | (mix(BADGE[1]) << 8) | mix(BADGE[2])
+    0xFF00_0000
+        | (mix(palette.surface.r, palette.text.r) << 16)
+        | (mix(palette.surface.g, palette.text.g) << 8)
+        | mix(palette.surface.b, palette.text.b)
+}
+
+fn border_pixel(palette: &Palette) -> u32 {
+    0xFF00_0000
+        | ((palette.border.r as u32) << 16)
+        | ((palette.border.g as u32) << 8)
+        | (palette.border.b as u32)
 }
 
 /// How much of the icon's side the letter's ink takes at most, tall and wide:
@@ -733,12 +753,16 @@ fn glyph_coverage(language: Language, size: i32) -> Option<Vec<u8>> {
     }
 }
 
-/// The icon for `language`: its letter in white on the dark badge, as large as
-/// the badge allows, with the alpha the taskbar needs. `None` if Windows would
-/// not make the pieces. The caller owns the icon.
+/// The icon for `language`: its letter on a rounded badge following the Windows
+/// taskbar theme (light/dark/high-contrast), as large as the badge allows, with
+/// the alpha the taskbar needs. `None` if Windows would not make the pieces.
+/// The caller owns the icon.
 pub(crate) fn render_icon(language: Language) -> Option<HICON> {
     let size = icon_size();
     let coverage = glyph_coverage(language, size)?;
+    let palette = taskbar_palette();
+    let border_w = if palette.high_contrast { 2 } else { 1 };
+    let border = border_pixel(&palette);
     // SAFETY: a canvas made here, written within its `size * size` pixels, and
     // freed below once the icon has its own copy.
     unsafe {
@@ -747,8 +771,10 @@ pub(crate) fn render_icon(language: Language) -> Option<HICON> {
         for y in 0..size {
             for x in 0..size {
                 let at = (y * size + x) as usize;
-                pixels[at] = if in_badge(x, y, size) {
-                    badge_pixel(coverage[at])
+                pixels[at] = if is_badge_border(x, y, size, border_w) {
+                    border
+                } else if in_badge(x, y, size) {
+                    badge_pixel(coverage[at], &palette)
                 } else {
                     0
                 };
@@ -788,12 +814,25 @@ mod tests {
         assert!(!in_badge(0, 0, size), "the corner is cut off");
         assert!(in_badge(size / 2, size / 2, size));
         assert!(in_badge(size / 2, 0, size), "the middle of an edge stays");
+        assert!(is_badge_border(size / 2, 0, size, 1));
+        assert!(!is_badge_border(size / 2, size / 2, size, 1));
     }
 
     #[test]
-    fn a_letter_is_white_on_the_badge() {
-        assert_eq!(badge_pixel(0), 0xFF20_2226, "no letter: the badge colour");
-        assert_eq!(badge_pixel(255), 0xFFFF_FFFF, "all letter: white");
+    fn badge_pixels_follow_dark_light_and_high_contrast_palettes() {
+        let dark = Palette::dark();
+        assert_eq!(badge_pixel(0, &dark), 0xFF20_2226);
+        assert_eq!(badge_pixel(255, &dark), 0xFFF2_F2F2);
+        assert_eq!(border_pixel(&dark), 0xFF48_4C54);
+
+        let light = Palette::light();
+        assert_eq!(badge_pixel(0, &light), 0xFFF7_F8FA);
+        assert_eq!(badge_pixel(255, &light), 0xFF18_1A1F);
+
+        let hc = Palette::from_system(true, None, true);
+        assert_eq!(badge_pixel(0, &hc), 0xFF00_0000);
+        assert_eq!(badge_pixel(255, &hc), 0xFFFF_FFFF);
+        assert_eq!(border_pixel(&hc), 0xFFFF_FFFF);
     }
 
     const CYCLE: [Language; 3] = [Language::English, Language::Korean, Language::Japanese];

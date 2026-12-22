@@ -309,6 +309,13 @@ impl Typist {
             .map_or_else(Outcome::passed, |output| self.apply_output(output))
     }
 
+    /// Jump one candidate page forward (`PageDown`) or backward (`PageUp`).
+    pub fn turn_candidate_page(&mut self, forward: bool) -> Outcome {
+        self.session
+            .turn_candidate_page(forward)
+            .map_or_else(Outcome::passed, |output| self.apply_output(output))
+    }
+
     /// Cancel the open conversion back to its reading (`Abort`).
     pub fn abort_candidates(&mut self) -> Outcome {
         if self.candidates.is_none() {
@@ -1344,6 +1351,16 @@ mod tests {
         assert!(field.typist.candidates().is_none());
         assert_eq!(field.composing, 1);
         assert!(field.text.ends_with('한'));
+
+        // Turn candidate page forward and back (mouse wheel path).
+        assert!(field.press(named(VK_HANJA, 0x71), &NO_KEYS, None));
+        let paged = field.typist.turn_candidate_page(true);
+        assert!(paged.eaten);
+        assert_eq!(field.typist.candidates().unwrap().selected, 9);
+        let back = field.typist.turn_candidate_page(false);
+        assert!(back.eaten);
+        assert_eq!(field.typist.candidates().unwrap().selected, 0);
+        let _ = field.typist.abort_candidates();
     }
 
     #[test]

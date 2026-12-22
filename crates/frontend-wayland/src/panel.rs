@@ -71,14 +71,14 @@ const LANGUAGES: [Language; 5] = [
     Language::ChineseTraditional,
 ];
 
-struct SystemTheme {
+pub struct SystemTheme {
     path: Option<PathBuf>,
     stamp: Option<(SystemTime, u64)>,
     palette: Palette,
 }
 
 impl SystemTheme {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let mut theme = Self {
@@ -90,7 +90,7 @@ impl SystemTheme {
         theme
     }
 
-    fn current(&mut self) -> Palette {
+    pub fn current(&mut self) -> Palette {
         let Some(path) = &self.path else {
             return self.palette;
         };
@@ -109,6 +109,12 @@ impl SystemTheme {
             self.stamp = stamp;
         }
         self.palette
+    }
+}
+
+impl Default for SystemTheme {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

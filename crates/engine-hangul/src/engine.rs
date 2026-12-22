@@ -68,10 +68,10 @@ impl HangulEngine {
         match key {
             Key::Down | Key::Space => list.selected = (list.selected + 1) % count,
             Key::Up => list.selected = (list.selected + count - 1) % count,
-            Key::PageDown => {
+            Key::PageDown | Key::Right => {
                 list.selected = ((list.selected / page_size + 1) * page_size).min(count - 1);
             }
-            Key::PageUp => {
+            Key::PageUp | Key::Left => {
                 list.selected = (list.selected / page_size).saturating_sub(1) * page_size;
             }
             Key::Enter => return Some(self.commit_candidate()),
@@ -160,6 +160,8 @@ impl InputEngine for HangulEngine {
                     | Key::Up
                     | Key::PageDown
                     | Key::PageUp
+                    | Key::Left
+                    | Key::Right
                     | Key::Enter
                     | Key::Escape
                     | Key::Backspace

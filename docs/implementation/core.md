@@ -22,11 +22,11 @@
 
 - 두벌식 표준 자판, 겹모음(ㅘ ㅙ ㅚ ㅝ ㅞ ㅟ ㅢ), 겹받침, 종성의 다음 음절 초성 이동(`갑`+`ㅏ` → `가바`, `값`+`ㅏ` → `갑사`).
 - 백스페이스는 자모 단위가 기본(`한` → `하` → `ㅎ`)이고 설정에서 글자 단위로 바꿀 수 있다.
-- **한자·기호 변환(조합 중 한 글자·자음)**: 한자 키 → ↑↓/Space 이동, PgUp/PgDn 쪽 이동, Enter 또는 현재 쪽의 1–9로 확정, Esc/Backspace는 한글 조합으로 복귀. 후보가 없거나 후보창을 띄울 수 없으면 글자를 잃지 않는다. 한자 데이터는 `data/hanja/single-syllable.txt`(libhangul `hanja.txt`의 한 글자 항목), 자음 기호 데이터는 `data/hanja/mssymbol.txt`(libhangul 원본 그대로: `ㄱ`–`ㅎ`·`ㄲ`·`ㄸ`·`ㅃ`·`ㅆ` 18자, 988개 기호, 원본 라이선스 보존). 단어·선택 영역·확정한 글자의 재변환과 한자 키가 없는 키보드의 대체 키는 후속이다.
+- **한자·기호 변환(조합 중 한 글자·자음)**: 한자 키 → ↑↓/Space 이동, PgUp/PgDn·←→ 쪽 이동, Enter 또는 현재 쪽의 1–9로 확정, Esc/Backspace는 한글 조합으로 복귀. 후보가 없거나 후보창을 띄울 수 없으면 글자를 잃지 않는다. 한자 데이터는 `data/hanja/single-syllable.txt`(libhangul `hanja.txt`의 한 글자 항목), 자음 기호 데이터는 `data/hanja/mssymbol.txt`(libhangul 원본 그대로: `ㄱ`–`ㅎ`·`ㄲ`·`ㄸ`·`ㅃ`·`ㅆ` 18자, 988개 기호, 원본 라이선스 보존). 단어·선택 영역·확정한 글자의 재변환과 한자 키가 없는 키보드의 대체 키는 후속이다.
 
 ## 일본어 엔진 (`engine-japanese`)
 
-- 로마자 → 히라가나/가타카나(`'`는 대기 중인 `n` 뒤에서만 읽기 구분으로 받아 `kan'i → かんい`를 만든다). Space로 변환을 시작하고, 후보는 Space/↑↓로 순환, Enter로 확정, Esc/Backspace로 가나로 복귀, 숫자로 선택한다. 변환은 **단어 단위**이며 문절 분할과 문맥 변환, 학습은 없다.
+- 로마자 → 히라가나/가타카나(`'`는 대기 중인 `n` 뒤에서만 읽기 구분으로 받아 `kan'i → かんい`를 만든다). 문장부호(`,`, `.`, `?`, `!`, `[`, `]`)는 현재 읽기나 선택한 후보와 함께 즉시 확정하고(`nihon.` → `にほん。`), 장음·가운데점·물결(`-`, `/`, `~`)은 읽기에 남긴다. Space로 변환을 시작하고, 후보는 Space/↑↓로 순환, Enter로 확정, Esc/Backspace로 가나로 복귀, 숫자로 선택한다. 변환은 **단어 단위**이며 문절 분할과 문맥 변환, 학습은 없다.
 - **사전**: `Dictionary` trait, `MemoryDictionary`(TSV), `FileDictionary`(이진, 로드 약 0.1초, Windows는 읽기 전용 메모리 매핑), `LayeredDictionary`, `load_default()`. 사전 폴더는 OS별이다(`loader.rs`, `ime-core::Os`): Linux는 `~/.local/share/easime/dictionary`와 `/usr/share/easime/dictionary`, Windows는 `%APPDATA%\easime\dictionary`와 DLL 옆 `dictionary`. 사전이 없으면 가나(히라가나·가타카나)만 후보로 나온다.
 - **데이터**: Mozc OSS 사전(BSD-3, IPAdic·오키나와 사전 포함)을 `scripts/fetch-mozc-dictionary.sh`(고정 커밋, SHA-256 검증)로 받아 `scripts/build-dictionary.sh sample|mozc`로 이진 사전을 만든다. 저장소에는 데이터가 없고 원본 라이선스만 `data/mozc/`와 [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)에 있다. 패키지와 CI는 실제 Mozc 사전을 쓰고 `おおさか → 大阪` 조회를 확인한다.
 - 후보창의 키 안내(PgUp/PgDn, 1–9, Enter, Esc)가 한국어와 같도록 쪽 이동과 쪽 기준 숫자 선택을 같게 맞췄다. 마지막 쪽에서 범위를 벗어난 숫자는 확정하지 않고 무시한다.

@@ -78,6 +78,27 @@ pub fn system_palette() -> Palette {
     ime_session::theme::from_windows(apps_use_light_theme, accent_abgr, None)
 }
 
+/// Active Windows palette for the taskbar mode icon (`SystemUsesLightTheme`,
+/// falling back to `AppsUseLightTheme`; High Contrast overrides both).
+pub fn taskbar_palette() -> Palette {
+    if let Some(hc) = read_high_contrast() {
+        return ime_session::theme::from_windows(None, None, Some(hc));
+    }
+    let system_light = read_hkcu_dword(
+        w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+        w!("SystemUsesLightTheme"),
+    )
+    .or_else(|| {
+        read_hkcu_dword(
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+        )
+    })
+    .map(|v| v != 0);
+    let accent_abgr = read_hkcu_dword(w!("Software\\Microsoft\\Windows\\DWM"), w!("AccentColor"));
+    ime_session::theme::from_windows(system_light, accent_abgr, None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
