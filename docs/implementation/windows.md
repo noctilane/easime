@@ -1,6 +1,6 @@
 # Windows 구현 현황
 
-기준: 2026-12-18. 한눈에 보는 현황은 [status.md](../status.md), 코어와 OS 어댑터의 경계는 [platforms.md](../platforms.md), 시험 절차는 [Windows 시험 절차서](../testing/windows.md)다.
+기준: 2026-12-22. 한눈에 보는 현황은 [status.md](../status.md), 코어와 OS 어댑터의 경계는 [platforms.md](../platforms.md), 시험 절차는 [Windows 시험 절차서](../testing/windows.md)다.
 
 **실제 Windows PC에서는 형님이 W1–W14를 실제 PC에서 시험해 문제가 없다고 보고했다(2026-11-09; 앱·Windows 버전·배율·사용한 설치 파일은 기록하지 않았다).** 확인한 것은 [Windows 시험 절차서](../testing/windows.md)의 입력 시험(타자, Space·Enter·숫자, 삭제, 한/영 전환과 모드 상자, 창 이동, 복사·붙여넣기, 오른쪽 Alt, 비밀번호 칸, 스토어 앱, 한자 후보창, 일본어 변환)이다. 설정 앱(W16)도 문제 없다고 보고되었다. 후보를 직접 그리는 게임(W15)과 런타임 없는 PC의 `setup.exe`(W17)는 시험하지 않았고(W17은 그런 PC를 만들기가 어렵다), 사용 중 업그레이드(W18)는 설치 중 "Files in Use" 창이 뜨고 [Ignore]를 누르면 메모장을 비롯한 타자 앱이 닫히지 않았다고 보고되었다(재시작 뒤의 상태와 제거 경로는 기록이 없다). 아래의 "CI 확인"은 GitHub Actions의 실제 Windows(빌드 26100)에서 실제 TSF와 Windows Installer를 쓰되, 응용 프로그램은 TSF 규칙을 지키는 가짜(창과 문서)로 흉내 낸 것이다. 메모장·브라우저·메신저·게임의 결과가 아니다.
 

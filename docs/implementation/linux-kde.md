@@ -1,6 +1,6 @@
 # Linux (KDE Plasma 6) 구현 현황
 
-기준: 2026-12-18. 한눈에 보는 현황은 [status.md](../status.md), 실제 KDE에서 시험하는 절차와 기록은 [KDE 시험 절차서](../testing/kde.md)다.
+기준: 2026-12-22. 한눈에 보는 현황은 [status.md](../status.md), 실제 KDE에서 시험하는 절차와 기록은 [KDE 시험 절차서](../testing/kde.md)다.
 
 실제 KDE 시험 결과와 앱별 확인 범위는 [KDE 시험 기록](../testing/kde.md#기록-양식)을 따른다.
 
