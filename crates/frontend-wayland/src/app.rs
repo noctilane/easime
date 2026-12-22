@@ -147,6 +147,7 @@ pub(crate) struct App {
     /// The switch key. The key is the evdev code; the token is what forwarding
     /// a held-back press to the application needs: its serial and time.
     toggle: ToggleTracker<u32, (u32, u32)>,
+    right_ctrl_hanja: bool,
     /// The right Ctrl key (evdev code) while it is down and nothing else has
     /// been pressed since: released like that, it is a tap and means Hanja.
     hanja_tap: Option<u32>,
@@ -220,6 +221,7 @@ impl App {
             repeat_info: RepeatInfo::default(),
             repeating: None,
             toggle: ToggleTracker::with_setting(config.shortcuts.toggle_key),
+            right_ctrl_hanja: config.shortcuts.right_ctrl_hanja,
             hanja_tap: None,
             timer: Timer::new()?,
             settings: None,
@@ -245,6 +247,10 @@ impl App {
     fn apply_config(&mut self, config: &Config) {
         log!("applying new settings");
         self.toggle.set_setting(config.shortcuts.toggle_key);
+        self.right_ctrl_hanja = config.shortcuts.right_ctrl_hanja;
+        if !self.right_ctrl_hanja {
+            self.hanja_tap = None;
+        }
         self.set_indicator(IndicatorSettings::from_config(config));
         self.set_clipboard_enabled(config.clipboard.enabled);
         if let Some(leftover) = self.session.apply_config(config) {
@@ -709,7 +715,11 @@ impl App {
         if is_modifier_keysym(keysym) {
             // Right Ctrl alone, with no modifier held: it may turn out to be a
             // tap. It is forwarded as always, so Ctrl shortcuts keep working.
-            if keysym == KEY_CONTROL_R && !self.current_modifiers().any() && !self.shift_held() {
+            if self.right_ctrl_hanja
+                && keysym == KEY_CONTROL_R
+                && !self.current_modifiers().any()
+                && !self.shift_held()
+            {
                 self.hanja_tap = Some(key);
             }
             self.forward_key(serial, time, key, KeyAction::Pressed);

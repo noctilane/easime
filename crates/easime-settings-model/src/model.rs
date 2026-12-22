@@ -245,6 +245,10 @@ impl Model {
         self.change(|config| config.shortcuts.toggle_key = key)
     }
 
+    pub fn set_right_ctrl_hanja(&mut self, enabled: bool) -> Result<(), Failure> {
+        self.change(|config| config.shortcuts.right_ctrl_hanja = enabled)
+    }
+
     /// What the plain switch key does with three or more languages on.
     pub fn set_switch_mode(&mut self, mode: SwitchMode) -> Result<(), Failure> {
         self.change(|config| config.languages.switch = mode)
@@ -354,9 +358,17 @@ fn save_changes(path: &Path, next: &Config) -> Result<(), Failure> {
         let code = switch_mode_code(next.languages.switch);
         set(&mut doc, "languages", "switch", Value::from(code));
     }
-    if on_disk.shortcuts != next.shortcuts {
+    if on_disk.shortcuts.toggle_key != next.shortcuts.toggle_key {
         let code = toggle_key_code(next.shortcuts.toggle_key);
         set(&mut doc, "shortcuts", "toggle_key", Value::from(code));
+    }
+    if on_disk.shortcuts.right_ctrl_hanja != next.shortcuts.right_ctrl_hanja {
+        set(
+            &mut doc,
+            "shortcuts",
+            "right_ctrl_hanja",
+            Value::from(next.shortcuts.right_ctrl_hanja),
+        );
     }
     if on_disk.korean != next.korean {
         let code = backspace_code(next.korean.backspace);
@@ -828,5 +840,18 @@ extra = \"keep me\"
         assert!(text.contains("[clipboard]"), "{text}");
         assert!(text.contains("enabled = true"), "{text}");
         assert!(open(&dir).config().clipboard.enabled);
+    }
+
+    #[test]
+    fn right_ctrl_hanja_defaults_on_and_saves() {
+        let dir = TempDir::new();
+        let mut model = open(&dir);
+        assert!(model.config().shortcuts.right_ctrl_hanja);
+        model.set_right_ctrl_hanja(false).unwrap();
+        assert!(!model.config().shortcuts.right_ctrl_hanja);
+        let text = fs::read_to_string(dir.file()).unwrap();
+        assert!(text.contains("[shortcuts]"), "{text}");
+        assert!(text.contains("right_ctrl_hanja = false"), "{text}");
+        assert!(!open(&dir).config().shortcuts.right_ctrl_hanja);
     }
 }

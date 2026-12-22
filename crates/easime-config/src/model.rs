@@ -71,10 +71,30 @@ impl Languages {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Shortcuts {
     pub toggle_key: ToggleKey,
+    /// Treat tapping Right Ctrl alone (without pressing another key) as Hanja.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub right_ctrl_hanja: bool,
+}
+
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Self {
+            toggle_key: ToggleKey::default(),
+            right_ctrl_hanja: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -275,6 +295,7 @@ mod tests {
             },
             shortcuts: Shortcuts {
                 toggle_key: ToggleKey::Hangul,
+                right_ctrl_hanja: false,
             },
             korean: Korean {
                 backspace: BackspaceUnit::Syllable,

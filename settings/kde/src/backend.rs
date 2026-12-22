@@ -31,6 +31,7 @@ pub mod qobject {
         #[qproperty(QString, languages)]
         #[qproperty(bool, languages_follow_system, cxx_name = "languagesFollowSystem")]
         #[qproperty(QString, toggle_key, cxx_name = "toggleKey")]
+        #[qproperty(bool, right_ctrl_hanja, cxx_name = "rightCtrlHanja")]
         #[qproperty(QString, switch_mode, cxx_name = "switchMode")]
         #[qproperty(QString, backspace)]
         #[qproperty(bool, japanese_learning, cxx_name = "japaneseLearning")]
@@ -59,6 +60,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "applyToggleKey"]
         fn set_toggle_key_code(self: Pin<&mut EasimeSettings>, code: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "applyRightCtrlHanja"]
+        fn apply_right_ctrl_hanja(self: Pin<&mut EasimeSettings>, enabled: bool);
 
         #[qinvokable]
         #[cxx_name = "applySwitchMode"]
@@ -124,6 +129,7 @@ pub struct EasimeSettingsRust {
     languages: QString,
     languages_follow_system: bool,
     toggle_key: QString,
+    right_ctrl_hanja: bool,
     switch_mode: QString,
     backspace: QString,
     japanese_learning: bool,
@@ -162,6 +168,7 @@ impl Default for EasimeSettingsRust {
             languages: QString::from(view.languages.as_str()),
             languages_follow_system: view.languages_follow_system,
             toggle_key: QString::from(view.toggle_key.as_str()),
+            right_ctrl_hanja: view.right_ctrl_hanja,
             switch_mode: QString::from(view.switch_mode.as_str()),
             backspace: QString::from(view.backspace.as_str()),
             japanese_learning: view.japanese_learning,
@@ -221,6 +228,7 @@ impl qobject::EasimeSettings {
             .set_languages_follow_system(view.languages_follow_system);
         self.as_mut()
             .set_toggle_key(QString::from(view.toggle_key.as_str()));
+        self.as_mut().set_right_ctrl_hanja(view.right_ctrl_hanja);
         self.as_mut()
             .set_switch_mode(QString::from(view.switch_mode.as_str()));
         self.as_mut()
@@ -257,6 +265,13 @@ impl qobject::EasimeSettings {
         let key = toggle_key_from_code(&code.to_string());
         self.run(|model| {
             model.set_toggle_key(key.ok_or_else(invalid)?)?;
+            Ok(Outcome::Done("saved", String::new()))
+        });
+    }
+
+    fn apply_right_ctrl_hanja(self: Pin<&mut Self>, enabled: bool) {
+        self.run(|model| {
+            model.set_right_ctrl_hanja(enabled)?;
             Ok(Outcome::Done("saved", String::new()))
         });
     }

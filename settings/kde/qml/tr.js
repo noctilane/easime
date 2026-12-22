@@ -622,6 +622,24 @@ var table = {
     "ja": "ディスクには保存せず、画像は対象外です。パスワードマネージャーの印が付いた項目は除外します(すべての機密情報の除外を保証するものではありません)。Plasma KlipperのMeta+Vショートカットと競合する可能性がありますが、ショートカットは自動で変更しません。",
     "zh-Hant": "不會儲存至磁碟，亦不記錄圖片。標記為密碼管理器的項目會被排除（無法保證排除所有敏感資訊）。Super+V 可能與 Plasma Klipper 的 Meta+V 快捷鍵衝突，但不會自動變更快捷鍵。",
     "zh-Hans": "不会保存到磁盘，也不记录图片。标记为密码管理器的项目会被排除（无法保证排除所有敏感信息）。Super+V 可能与 Plasma Klipper 的 Meta+V 快捷键冲突，但不会自动更改快捷键。"
+  },
+  "한자/기호 변환:": {
+    "en": "Hanja / symbols:",
+    "ja": "漢字 / 記号変換:",
+    "zh-Hant": "漢字 / 符號轉換：",
+    "zh-Hans": "汉字 / 符号转换："
+  },
+  "오른쪽 Ctrl을 혼자 눌렀다 떼면 한자/기호 후보 열기": {
+    "en": "Tap right Ctrl alone to open Hanja/symbol candidates",
+    "ja": "右Ctrlキーの単独タップで漢字/記号候補を開く",
+    "zh-Hant": "單獨輕按右 Ctrl 鍵開啟漢字/符號候選",
+    "zh-Hans": "单独轻按右 Ctrl 键打开汉字/符号候选"
+  },
+  "오른쪽 Ctrl과 다른 키를 함께 누르는 단축키는 그대로 동작합니다.": {
+    "en": "Shortcuts combining right Ctrl with other keys continue to work normally.",
+    "ja": "右Ctrlと他のキーを組み合わせるショートカットはそのまま動作します。",
+    "zh-Hant": "右 Ctrl 搭配其他按鍵的快捷鍵仍會照常運作。",
+    "zh-Hans": "右 Ctrl 搭配其他按键的快捷键仍会照常工作。"
   }
 };
 // END TABLE

@@ -65,6 +65,25 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.WordWrap
                 text: Tr.t("전환 키를 한 번 누르면 영어와 마지막으로 쓴 언어 사이를 오갑니다. 한국어와 영어를 섞어 쓸 때 늘 한 번이면 됩니다. Shift를 누른 채 전환 키를 누르면 다음 언어로 갑니다. 순환을 고르면 전환 키가 영어, 한국어, 일본어 순서로 한 바퀴씩 돕니다. 켠 언어가 영어와 하나뿐이면 두 방식이 같습니다.")
             }
+
+            QQC2.CheckBox {
+                id: rightCtrlHanja
+                objectName: "right-ctrl-hanja"
+                Kirigami.FormData.label: Tr.t("한자/기호 변환:")
+                text: Tr.t("오른쪽 Ctrl을 혼자 눌렀다 떼면 한자/기호 후보 열기")
+                checked: EasimeSettings.rightCtrlHanja
+                onToggled: {
+                    EasimeSettings.applyRightCtrlHanja(checked)
+                    checked = Qt.binding(() => EasimeSettings.rightCtrlHanja)
+                }
+            }
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                wrapMode: Text.WordWrap
+                text: Tr.t("오른쪽 Ctrl과 다른 키를 함께 누르는 단축키는 그대로 동작합니다.")
+            }
         }
     }
 }

@@ -100,6 +100,11 @@ pub fn toggle_role(key: KeyInfo) -> KeyRole {
     }
 }
 
+/// True for the right Ctrl key (either `VK_RCONTROL` or extended `VK_CONTROL`).
+pub fn is_right_ctrl(key: KeyInfo) -> bool {
+    key.vk == VK_RCONTROL || (key.vk == VK_CONTROL && key.extended)
+}
+
 /// True for the keys that only change what other keys mean: they are never
 /// text and never reach an engine.
 pub fn is_modifier(vk: u16) -> bool {
@@ -266,6 +271,11 @@ fn down(state: &KeyboardState, vk: u16) -> bool {
 /// at the keys themselves.
 pub fn shift_held(state: &KeyboardState) -> bool {
     down(state, VK_SHIFT)
+}
+
+/// Whether the left Ctrl key is explicitly down.
+pub fn left_ctrl_held(state: &KeyboardState) -> bool {
+    down(state, VK_LCONTROL)
 }
 
 /// The non-Shift modifiers held.

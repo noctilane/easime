@@ -127,6 +127,9 @@ pub struct Typist {
     session: Session,
     toggle_key: ToggleKey,
     toggle: ToggleTracker<u16, ()>,
+    right_ctrl_hanja: bool,
+    /// Right Ctrl virtual key while held alone; released like that, it triggers Hanja.
+    hanja_tap: Option<u16>,
     /// Keys whose press was taken, so their release is taken too.
     taken_presses: HashSet<u16>,
     /// The composition last asked for (what the document shows as composing).
@@ -143,10 +146,20 @@ impl Typist {
             session,
             toggle_key,
             toggle: ToggleTracker::with_setting(toggle_key),
+            right_ctrl_hanja: true,
+            hanja_tap: None,
             taken_presses: HashSet::new(),
             shown: String::new(),
             candidate_window: false,
             candidates: None,
+        }
+    }
+
+    /// Enable or disable treating a lone Right Ctrl tap as Hanja/symbol conversion.
+    pub fn set_right_ctrl_hanja(&mut self, enabled: bool) {
+        self.right_ctrl_hanja = enabled;
+        if !enabled {
+            self.hanja_tap = None;
         }
     }
 
@@ -226,8 +239,44 @@ impl Typist {
         keys::key_event(key, state).filter(|event| event.key != Key::Hanja || self.candidate_window)
     }
 
+    /// Track a lone Right Ctrl press from `OnTestKeyDown` or `OnKeyDown`.
+    /// Strict TSF hosts skip `OnKeyDown` when `OnTestKeyDown` returns `false`,
+    /// so the service observes presses there without changing `test_key_down`.
+    pub fn observe_key_down(&mut self, key: KeyInfo, state: &KeyboardState) {
+        if key.repeat {
+            if self.hanja_tap == Some(key.vk) {
+                self.hanja_tap = None;
+            }
+        } else if self.right_ctrl_hanja
+            && keys::is_right_ctrl(key)
+            && !keys::modifiers(state).alt
+            && !keys::modifiers(state).meta
+            && !keys::shift_held(state)
+            && !keys::left_ctrl_held(state)
+        {
+            self.hanja_tap = Some(key.vk);
+        } else {
+            self.hanja_tap = None;
+        }
+    }
+
+    /// Clear any pending lone Right Ctrl tap (for example in a password field).
+    pub fn clear_hanja_tap(&mut self) {
+        self.hanja_tap = None;
+    }
+
+    /// Whether releasing `key` will open Hanja/symbol candidates (or show the
+    /// one-time no-candidates notice) from an armed lone Right Ctrl tap.
+    pub fn hanja_tap_ready(&self, key: KeyInfo) -> bool {
+        self.hanja_tap == Some(key.vk)
+            && self.right_ctrl_hanja
+            && self.candidate_window
+            && self.session.takes_key(ime_core::KeyEvent::new(Key::Hanja))
+    }
+
     /// `OnKeyDown`: take the key (or not) and say what to do with the document.
     pub fn key_down(&mut self, key: KeyInfo, state: &KeyboardState) -> Outcome {
+        self.observe_key_down(key, state);
         let role = match keys::toggle_role(key) {
             // Shift is allowed: a right Alt tap with Shift is the other gesture
             // (the next language). Ctrl with it is AltGr, Win a shortcut.
@@ -341,6 +390,21 @@ impl Typist {
         if self.taken_presses.remove(&key.vk) {
             return Outcome::eaten();
         }
+        if self.hanja_tap == Some(key.vk) {
+            let ready = self.hanja_tap_ready(key);
+            self.hanja_tap = None;
+            if ready
+                && let Some(output) = self
+                    .session
+                    .process_key(ime_core::KeyEvent::new(Key::Hanja))
+                && output.handled
+            {
+                let mut outcome = self.apply_output(output);
+                // Never swallow Ctrl's release: let the app see Ctrl go up cleanly.
+                outcome.eaten = false;
+                return outcome;
+            }
+        }
         match self.toggle.on_release(key.vk) {
             Decision::Toggle => self.switch(false),
             Decision::Next => self.switch(true),
@@ -410,6 +474,7 @@ impl Typist {
     /// keeps whatever text it shows, which is what the composition was.
     pub fn forget(&mut self) {
         self.toggle.clear();
+        self.hanja_tap = None;
         self.taken_presses.clear();
         self.session.reset();
         self.shown.clear();
@@ -422,6 +487,7 @@ impl Typist {
     pub fn apply_config(&mut self, config: &easime_config::Config) -> Option<Edit> {
         self.toggle_key = config.shortcuts.toggle_key;
         self.toggle.set_setting(self.toggle_key);
+        self.set_right_ctrl_hanja(config.shortcuts.right_ctrl_hanja);
         let leftover = self.session.apply_config(config)?;
         self.finished(leftover)
     }
@@ -1431,5 +1497,60 @@ mod tests {
         assert_eq!(field.text, "ㅉ");
         field.press(named(VK_HANJA, 0x73), &NO_KEYS, None);
         assert_eq!(field.typist.notice(), None, "fires only once");
+    }
+
+    #[test]
+    fn right_ctrl_tap_opens_hanja_without_eating_release_and_respects_setting() {
+        let rctrl = KeyInfo {
+            vk: VK_CONTROL,
+            scan: 0x1D,
+            extended: true,
+            repeat: false,
+        };
+        let mut field = Field::new(korean());
+        field.typist.set_candidate_window(true);
+        field.type_letters("a");
+
+        // Strict TSF path: OnTestKeyDown observes press without eating it.
+        field.typist.observe_key_down(rctrl, &held(&[VK_CONTROL]));
+        assert!(!field.typist.test_key_down(rctrl, &held(&[VK_CONTROL])));
+        assert!(field.typist.hanja_tap_ready(rctrl));
+        let out = field.typist.key_up(rctrl);
+        assert!(!out.eaten, "Ctrl release must reach the application");
+        assert!(field.typist.candidates().is_some(), "opens symbol list");
+        let _ = field.typist.abort_candidates();
+
+        // Pressing another key cancels the tap (e.g. Right Ctrl+C shortcut).
+        field.typist.observe_key_down(rctrl, &held(&[VK_CONTROL]));
+        field
+            .typist
+            .observe_key_down(letter('c'), &held(&[VK_CONTROL]));
+        assert!(!field.typist.hanja_tap_ready(rctrl));
+        assert!(field.typist.key_up(rctrl).edit.is_none());
+
+        // Holding Left Ctrl cancels the tap.
+        field
+            .typist
+            .observe_key_down(rctrl, &held(&[VK_CONTROL, crate::keys::VK_LCONTROL]));
+        assert!(!field.typist.hanja_tap_ready(rctrl));
+
+        // Repeat cancels the tap.
+        field.typist.observe_key_down(rctrl, &held(&[VK_CONTROL]));
+        field.typist.observe_key_down(
+            KeyInfo {
+                repeat: true,
+                ..rctrl
+            },
+            &held(&[VK_CONTROL]),
+        );
+        assert!(!field.typist.hanja_tap_ready(rctrl));
+
+        // Direct key_down path also works and setting=false disables it.
+        field.typist.key_down(rctrl, &NO_KEYS);
+        field.typist.set_right_ctrl_hanja(false);
+        assert!(!field.typist.hanja_tap_ready(rctrl));
+        assert!(field.typist.key_up(rctrl).edit.is_none());
+        field.typist.key_down(rctrl, &NO_KEYS);
+        assert!(!field.typist.hanja_tap_ready(rctrl));
     }
 }

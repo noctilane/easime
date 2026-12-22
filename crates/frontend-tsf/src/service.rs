@@ -611,6 +611,7 @@ fn make_typist() -> (Typist, Option<ConfigReloader>, Appearance) {
     let session = Session::new(&cycle, dictionary, Box::new(diag::log));
     let reloader = easime_config::config_path().map(|path| ConfigReloader::new(path, CONFIG_POLL));
     let mut typist = Typist::new(session, config.shortcuts.toggle_key);
+    typist.set_right_ctrl_hanja(config.shortcuts.right_ctrl_hanja);
     // The service shows candidates itself (`candidate`); a conversion whose
     // window cannot be shown is taken back (`show_candidates`).
     typist.set_candidate_window(true);
@@ -1583,15 +1584,23 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             let why = why_not_ours(context.as_ref());
             self.note_keys(why, context.as_ref());
             if why.is_some() {
+                if let Some(typist) = self.typist.borrow_mut().as_mut() {
+                    typist.clear_hanja_tap();
+                }
                 return Ok(false.into());
             }
             let key = KeyInfo::from_message(wparam.0 as u16, lparam.0);
             let state = keyboard_state();
-            let (wanted, finishes) = match self.typist.borrow().as_ref() {
-                Some(typist) => (
-                    typist.test_key_down(key, &state),
-                    typist.finishes_composition(key, &state),
-                ),
+            let (wanted, finishes) = match self.typist.borrow_mut().as_mut() {
+                Some(typist) => {
+                    // Observe presses here because strict TSF hosts skip
+                    // OnKeyDown when OnTestKeyDown returns false (as modifiers must).
+                    typist.observe_key_down(key, &state);
+                    (
+                        typist.test_key_down(key, &state),
+                        typist.finishes_composition(key, &state),
+                    )
+                }
                 None => (false, false),
             };
             diag::log_key(|| format!("test key down {key:?} -> {wanted} (finishes: {finishes})"));
@@ -1626,10 +1635,25 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 return Ok(false.into());
             }
             let key = KeyInfo::from_message(wparam.0 as u16, lparam.0);
-            let wanted = match self.typist.borrow().as_ref() {
-                Some(typist) => typist.test_key_up(key),
-                None => false,
+            let (wanted, hanja_tap) = match self.typist.borrow().as_ref() {
+                Some(typist) => (typist.test_key_up(key), typist.hanja_tap_ready(key)),
+                None => (false, false),
             };
+            if hanja_tap && let Some(context) = context.as_ref() {
+                // Trigger on TestKeyUp and answer false so strict TSF hosts
+                // fire the tap while every app still receives Ctrl release.
+                self.leave_other_context(context);
+                let outcome = match self.typist.borrow_mut().as_mut() {
+                    Some(typist) => typist.key_up(key),
+                    None => return Ok(false.into()),
+                };
+                diag::log_key(|| format!("test key up (hanja tap) {key:?} -> {outcome:?}"));
+                self.during(Doing::Key, || {
+                    self.perform(context, &outcome);
+                    self.show_candidates(context);
+                });
+                return Ok(false.into());
+            }
             Ok(wanted.into())
         })
     }
