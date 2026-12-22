@@ -375,6 +375,247 @@ impl Painter {
         Some(bitmap)
     }
 
+    /// Render the in-memory clipboard history popup inside the shared overlay
+    /// surface (reusing the active theme palette and font fallback chain).
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_clipboard_with_palette(
+        &self,
+        items: &[String],
+        selected: usize,
+        query: &str,
+        composing: &str,
+        paused: bool,
+        strings: &ime_session::ClipboardStrings,
+        language: Language,
+        scale: u32,
+        palette: &Palette,
+    ) -> Option<Bitmap> {
+        let fonts = self.chain(language);
+        font_in(&fonts, 'A')?;
+        let su = scale.max(1);
+        let s = su as f32;
+        let margin = MARGIN * s;
+        let width = (520u32) * su;
+        let inner_w = (width as f32 - 2.0 * margin).max(1.0) as u32;
+        let header_h = HEADER * su;
+        let search_h = 32 * su;
+        let row_h = ROW * su;
+        let footer_h = FOOTER * su;
+        let page_size = 9usize;
+        let total = items.len();
+        let selected_idx = selected.min(total.saturating_sub(1));
+        let page = if total == 0 {
+            0
+        } else {
+            selected_idx / page_size
+        };
+        let page_count = if total == 0 {
+            1
+        } else {
+            total.div_ceil(page_size)
+        };
+        let start = page * page_size;
+        let end = (start + page_size).min(total);
+        let body_h = if total == 0 {
+            48 * su
+        } else {
+            (end - start) as u32 * row_h
+        };
+        let preview_lines = items
+            .get(selected_idx)
+            .filter(|text| text.contains('\n') || text.chars().count() > 48)
+            .map(|text| {
+                let mut lines = ime_session::candidate::wrap_text(text, inner_w, |chunk| {
+                    Self::measure(&fonts, chunk, 14.0 * s).ceil() as u32
+                });
+                if lines.len() > 3 {
+                    lines.truncate(3);
+                    if let Some(last) = lines.last_mut() {
+                        last.push('…');
+                    }
+                }
+                lines
+            })
+            .unwrap_or_default();
+        let extra_h = if preview_lines.is_empty() {
+            0
+        } else {
+            EXTRA_PAD * su + preview_lines.len() as u32 * NOTICE_LINE * su
+        };
+        let height = header_h + search_h + body_h + extra_h + footer_h;
+        let surface = palette.surface.to_array();
+        let border = palette.border.to_array();
+        let text_color = palette.text.to_array();
+        let muted_color = if palette.high_contrast {
+            text_color
+        } else {
+            palette.muted.to_array()
+        };
+        let border_px = su * if palette.high_contrast { 2 } else { 1 };
+        let mut bitmap = Self::blank_bitmap(width, height, surface, border, su, palette);
+
+        let title = if paused {
+            format!("{} ({})", strings.title, strings.paused)
+        } else {
+            strings.title.to_owned()
+        };
+        self.text(
+            &fonts,
+            &mut bitmap,
+            &title,
+            margin,
+            24.0 * s,
+            16.0 * s,
+            margin,
+            text_color,
+            true,
+        );
+        Self::hline(
+            &mut bitmap,
+            header_h,
+            border_px,
+            width - border_px,
+            su,
+            border,
+        );
+
+        let search_text = if query.is_empty() && composing.is_empty() {
+            "> ".to_owned()
+        } else if composing.is_empty() {
+            format!("> {query}")
+        } else {
+            format!("> {query}[{composing}]")
+        };
+        let search_color = if query.is_empty() && composing.is_empty() {
+            muted_color
+        } else {
+            text_color
+        };
+        self.text(
+            &fonts,
+            &mut bitmap,
+            &search_text,
+            margin,
+            (header_h + 22 * su) as f32,
+            15.0 * s,
+            margin,
+            search_color,
+            true,
+        );
+        Self::hline(
+            &mut bitmap,
+            header_h + search_h,
+            border_px,
+            width - border_px,
+            su,
+            border,
+        );
+
+        let list_top = header_h + search_h;
+        if total == 0 {
+            let msg = if query.is_empty() && composing.is_empty() {
+                strings.empty
+            } else {
+                strings.no_match
+            };
+            self.text(
+                &fonts,
+                &mut bitmap,
+                msg,
+                margin,
+                (list_top + 29 * su) as f32,
+                15.0 * s,
+                margin,
+                muted_color,
+                true,
+            );
+        } else {
+            for (row, idx) in (start..end).enumerate() {
+                let top = list_top + row as u32 * row_h;
+                let is_selected = idx == selected_idx;
+                let (row_text, row_muted) = if is_selected {
+                    let sel = palette.selected_bg.to_array();
+                    let sel_bgr = [sel[2], sel[1], sel[0], 255];
+                    for y in top..(top + row_h).min(height - border_px) {
+                        for x in border_px..(width - border_px) {
+                            let offset = ((y * width + x) * 4) as usize;
+                            bitmap.data[offset..offset + 4].copy_from_slice(&sel_bgr);
+                        }
+                    }
+                    let fg = palette.selected_text.to_array();
+                    (fg, fg)
+                } else {
+                    (text_color, muted_color)
+                };
+                let prefix = if is_selected { ">" } else { " " };
+                self.text(
+                    &fonts,
+                    &mut bitmap,
+                    prefix,
+                    margin,
+                    (top + 24 * su) as f32,
+                    16.0 * s,
+                    margin,
+                    row_muted,
+                    true,
+                );
+                let summary = ime_session::clipboard::preview_row(&items[idx], 60);
+                self.text(
+                    &fonts,
+                    &mut bitmap,
+                    &summary,
+                    margin + 18.0 * s,
+                    (top + 24 * su) as f32,
+                    16.0 * s,
+                    margin,
+                    row_text,
+                    true,
+                );
+            }
+        }
+
+        let rows_bottom = list_top + body_h;
+        if !preview_lines.is_empty() {
+            Self::hline(
+                &mut bitmap,
+                rows_bottom,
+                border_px,
+                width - border_px,
+                su,
+                border,
+            );
+            let mut cursor_y = rows_bottom + (EXTRA_PAD / 2) * su;
+            for line in &preview_lines {
+                cursor_y += NOTICE_LINE * su;
+                self.text(
+                    &fonts,
+                    &mut bitmap,
+                    line,
+                    margin,
+                    (cursor_y - 6 * su) as f32,
+                    14.0 * s,
+                    margin,
+                    muted_color,
+                    false,
+                );
+            }
+        }
+
+        let footer = format!("{}/{}  {}", page + 1, page_count, strings.footer);
+        self.text(
+            &fonts,
+            &mut bitmap,
+            &footer,
+            margin,
+            (height - 10 * su) as f32,
+            13.0 * s,
+            margin,
+            muted_color,
+            true,
+        );
+        Some(bitmap)
+    }
+
     fn blank_bitmap(
         width: u32,
         height: u32,
@@ -926,5 +1167,42 @@ mod tests {
                 .render_notice_scaled_with_palette("ㅉ", "", Language::Korean, 1, &dark)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn clipboard_popup_renders_empty_and_multiline_preview() {
+        let painter = Painter::new();
+        assert!(painter.available(), "candidate tests require a system font");
+        let dark = Palette::dark();
+        let strings = ime_session::ClipboardStrings::for_locale("en_US.UTF-8");
+        let empty = painter
+            .render_clipboard_with_palette(
+                &[],
+                0,
+                "",
+                "",
+                false,
+                &strings,
+                Language::Korean,
+                1,
+                &dark,
+            )
+            .unwrap();
+        let items = vec!["first line\nsecond line".to_owned(), "plain".to_owned()];
+        let filled = painter
+            .render_clipboard_with_palette(
+                &items,
+                0,
+                "",
+                "",
+                true,
+                &strings,
+                Language::Korean,
+                1,
+                &dark,
+            )
+            .unwrap();
+        assert!(empty.glyph_pixels() > 20);
+        assert!(filled.height > empty.height);
     }
 }

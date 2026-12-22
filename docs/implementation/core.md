@@ -9,11 +9,11 @@
 | 크레이트 | 하는 일 | 상태 |
 |---|---|---|
 | `ime-core` | 키 이벤트(`LanguageSwitcher`의 `toggle`/`advance`, `SwitchMode`), `InputEngine`(`wants_key`, `takes_key` 포함), `EngineOutput`(`CandidateNotice` 포함), `CandidateList`(9개 쪽, 번호 1–9), `Language`/`LanguageSwitcher`, `Os` | 완료. `ime_core::contract`가 모든 엔진이 같은 약속을 지키는지 시험 |
-| `ime-session` | `Session`(언어 전환·후보 조작·`notice` 유지/해제, 설정 재적용 시 조합 유지), `ToggleTracker`, `JapaneseDictionary`, `indicator`(`language_glyph`·`language_fallback_label`), `candidate`(`wrap_text`·`notice_text`), `theme`(`Palette`, 4.5:1 대비 보정) | 완료 |
+| `ime-session` | `Session`(언어 전환·후보 조작·`notice` 유지/해제, 설정 재적용 시 조합 유지), `ToggleTracker`, `JapaneseDictionary`, `indicator`(`language_glyph`·`language_fallback_label`), `candidate`(`wrap_text`·`notice_text`), `clipboard`(메모리 전용 50개, 비밀번호 힌트 제외, 팝업 상태), `theme`(`Palette`, 4.5:1 대비 보정) | 완료 |
 | `engine-hangul` | 두벌식, 겹모음·겹받침, 자모/글자 단위 백스페이스, 조합 중 한 글자 한자·자음 기호 변환(후보 없음 1회 알림) | 완료. 한자 변환은 실제 KDE 재검증 필요, 자음 기호·알림은 실제 PC/KDE 확인 전 |
 | `engine-japanese` | 로마자 → 히라가나/가타카나, Space로 단어 단위 사전 변환(사전 없음 1회 알림), 사전 로더 | 완료. 실제 데스크톱에서는 시험하지 않음 |
 | `easime-dict-tool` | Mozc OSS 사전 → easime 이진 사전 변환기 | 완료 |
-| `easime-config` | TOML 설정, OS별 경로, 원자적 저장, 시스템 언어 읽기, 언어 기본값 | 완료 |
+| `easime-config` | TOML 설정(`[clipboard] enabled = false` 기본 포함), OS별 경로, 원자적 저장, 시스템 언어 읽기, 언어 기본값 | 완료 |
 | `easime-settings-model` | 설정 앱이 보여 주는 값과 변경을 저장하는 규칙, 일본어 사전 상태. UI 툴킷 없음 | 완료 (2026-11-09 `settings/kde`에서 분리, KDE와 Windows 설정 앱이 공유) |
 | `easime-cli` | 터미널 데모 | 완료 |
 | `engine-chinese` | 병음 → 간체/번체 | **없음** ([architecture.md](../architecture.md)) |

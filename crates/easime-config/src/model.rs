@@ -117,6 +117,15 @@ impl Default for Appearance {
     }
 }
 
+/// In-memory clipboard history settings (Linux/Wayland today).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Clipboard {
+    /// Keep recent plain-text copies in memory for the clipboard popup.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub enabled: bool,
+}
+
 /// All settings.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -126,6 +135,7 @@ pub struct Config {
     pub korean: Korean,
     pub japanese: Japanese,
     pub appearance: Appearance,
+    pub clipboard: Clipboard,
 }
 
 impl Config {
@@ -274,8 +284,10 @@ mod tests {
                 indicator_box: false,
                 indicator_ms: 400,
             },
+            clipboard: Clipboard { enabled: true },
         };
         assert_eq!(Config::from_toml(&c.to_toml()).unwrap(), c);
+        assert!(!Config::default().clipboard.enabled);
     }
 
     #[test]

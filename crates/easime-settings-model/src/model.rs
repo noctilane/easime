@@ -277,6 +277,10 @@ impl Model {
         self.change(|config| config.appearance.indicator_ms = milliseconds)
     }
 
+    pub fn set_clipboard_enabled(&mut self, enabled: bool) -> Result<(), Failure> {
+        self.change(|config| config.clipboard.enabled = enabled)
+    }
+
     /// Replace the settings with the defaults. The old file is kept next to it
     /// with `.bak` added; its path is returned. This is the way out of a file
     /// that cannot be read.
@@ -373,6 +377,14 @@ fn save_changes(path: &Path, next: &Config) -> Result<(), Failure> {
     if on_disk.appearance.indicator_ms != next.appearance.indicator_ms {
         let ms = i64::from(next.appearance.indicator_ms);
         set(&mut doc, "appearance", "indicator_ms", Value::from(ms));
+    }
+    if on_disk.clipboard.enabled != next.clipboard.enabled {
+        set(
+            &mut doc,
+            "clipboard",
+            "enabled",
+            Value::from(next.clipboard.enabled),
+        );
     }
     write_atomic(path, &doc.to_string())
 }
@@ -803,5 +815,18 @@ extra = \"keep me\"
         assert!(Model::clear_japanese_learning(Some(&history)).unwrap());
         assert!(!history.exists());
         assert!(Model::clear_japanese_learning(None).is_err());
+    }
+
+    #[test]
+    fn clipboard_enabled_defaults_off_and_saves() {
+        let dir = TempDir::new();
+        let mut model = open(&dir);
+        assert!(!model.config().clipboard.enabled);
+        model.set_clipboard_enabled(true).unwrap();
+        assert!(model.config().clipboard.enabled);
+        let text = fs::read_to_string(dir.file()).unwrap();
+        assert!(text.contains("[clipboard]"), "{text}");
+        assert!(text.contains("enabled = true"), "{text}");
+        assert!(open(&dir).config().clipboard.enabled);
     }
 }

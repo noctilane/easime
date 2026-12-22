@@ -228,6 +228,30 @@ Kirigami.ScrollablePage {
 
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
+                Kirigami.FormData.label: Tr.t("클립보드 기록")
+            }
+
+            QQC2.CheckBox {
+                id: clipboardEnabled
+                objectName: "clipboard-enabled"
+                Kirigami.FormData.label: Tr.t("기록 사용:")
+                text: Tr.t("복사한 텍스트를 메모리에 보관하기 (최대 50개, Super+V)")
+                checked: EasimeSettings.clipboardEnabled
+                onToggled: {
+                    EasimeSettings.applyClipboardEnabled(checked)
+                    checked = Qt.binding(() => EasimeSettings.clipboardEnabled)
+                }
+            }
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                wrapMode: Text.WordWrap
+                text: Tr.t("디스크나 이미지에는 저장하지 않으며 비밀번호 관리자 표시가 붙은 항목은 제외합니다(모든 민감정보 제외를 보장하지는 않습니다). Plasma Klipper의 Meta+V 단축키와 겹칠 수 있으며 단축키는 자동으로 바꾸지 않습니다.")
+            }
+
+            Kirigami.Separator {
+                Kirigami.FormData.isSection: true
                 Kirigami.FormData.label: Tr.t("처음부터 다시")
             }
 

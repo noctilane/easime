@@ -36,6 +36,7 @@ pub mod qobject {
         #[qproperty(bool, japanese_learning, cxx_name = "japaneseLearning")]
         #[qproperty(bool, indicator_box, cxx_name = "indicatorBox")]
         #[qproperty(i32, indicator_ms, cxx_name = "indicatorMs")]
+        #[qproperty(bool, clipboard_enabled, cxx_name = "clipboardEnabled")]
         #[qproperty(QString, problem_kind, cxx_name = "problemKind")]
         #[qproperty(QString, problem_detail, cxx_name = "problemDetail")]
         #[qproperty(QString, result_kind, cxx_name = "resultKind")]
@@ -84,6 +85,10 @@ pub mod qobject {
         fn set_indicator_milliseconds(self: Pin<&mut EasimeSettings>, milliseconds: i32);
 
         #[qinvokable]
+        #[cxx_name = "applyClipboardEnabled"]
+        fn set_clipboard_enabled(self: Pin<&mut EasimeSettings>, enabled: bool);
+
+        #[qinvokable]
         #[cxx_name = "applyActivation"]
         fn apply_activation(self: Pin<&mut EasimeSettings>);
 
@@ -124,6 +129,7 @@ pub struct EasimeSettingsRust {
     japanese_learning: bool,
     indicator_box: bool,
     indicator_ms: i32,
+    clipboard_enabled: bool,
     problem_kind: QString,
     problem_detail: QString,
     result_kind: QString,
@@ -161,6 +167,7 @@ impl Default for EasimeSettingsRust {
             japanese_learning: view.japanese_learning,
             indicator_box: view.indicator_box,
             indicator_ms: view.indicator_ms,
+            clipboard_enabled: view.clipboard_enabled,
             problem_kind: QString::from(view.problem_kind.as_str()),
             problem_detail: QString::from(view.problem_detail.as_str()),
             result_kind: QString::default(),
@@ -221,6 +228,7 @@ impl qobject::EasimeSettings {
         self.as_mut().set_japanese_learning(view.japanese_learning);
         self.as_mut().set_indicator_box(view.indicator_box);
         self.as_mut().set_indicator_ms(view.indicator_ms);
+        self.as_mut().set_clipboard_enabled(view.clipboard_enabled);
         self.as_mut()
             .set_problem_kind(QString::from(view.problem_kind.as_str()));
         self.as_mut()
@@ -302,6 +310,13 @@ impl qobject::EasimeSettings {
         self.run(|model| {
             let milliseconds = u32::try_from(milliseconds).map_err(|_| invalid())?;
             model.set_indicator_ms(milliseconds)?;
+            Ok(Outcome::Done("saved", String::new()))
+        });
+    }
+
+    fn set_clipboard_enabled(self: Pin<&mut Self>, enabled: bool) {
+        self.run(|model| {
+            model.set_clipboard_enabled(enabled)?;
             Ok(Outcome::Done("saved", String::new()))
         });
     }

@@ -8,6 +8,7 @@
 
 pub mod app;
 mod candidate;
+mod clipboard;
 mod control;
 pub mod font;
 pub mod indicator;
@@ -35,4 +36,19 @@ pub fn select_language(language: ime_core::Language) {
 /// switch key.
 pub fn next_language() {
     control::send(control::Command::Next);
+}
+
+/// Ask the running input method to open or close the clipboard history popup.
+pub fn toggle_clipboard() {
+    control::send(control::Command::ToggleClipboard);
+}
+
+/// Ask the running input method to pause or resume clipboard history capture.
+pub fn toggle_clipboard_pause() {
+    control::send(control::Command::ToggleClipboardPause);
+}
+
+/// Ask the running input method to clear all in-memory clipboard history.
+pub fn clear_clipboard() {
+    control::send(control::Command::ClearClipboard);
 }

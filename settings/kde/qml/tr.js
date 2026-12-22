@@ -598,6 +598,30 @@ var table = {
     "ja": "消去する日本語の学習履歴はありません。",
     "zh-Hant": "沒有可清除的日語學習記錄。",
     "zh-Hans": "没有可清除的日语学习记录。"
+  },
+  "클립보드 기록": {
+    "en": "Clipboard history",
+    "ja": "クリップボード履歴",
+    "zh-Hant": "剪貼簿紀錄",
+    "zh-Hans": "剪贴板记录"
+  },
+  "기록 사용:": {
+    "en": "Keep history:",
+    "ja": "履歴を保持:",
+    "zh-Hant": "保留紀錄：",
+    "zh-Hans": "保留记录："
+  },
+  "복사한 텍스트를 메모리에 보관하기 (최대 50개, Super+V)": {
+    "en": "Keep copied text in memory (up to 50 items, Super+V)",
+    "ja": "コピーしたテキストをメモリに保持する (最大50件、Super+V)",
+    "zh-Hant": "將複製的文字保存在記憶體中（最多 50 筆，Super+V）",
+    "zh-Hans": "将复制的文本保存在内存中（最多 50 条，Super+V）"
+  },
+  "디스크나 이미지에는 저장하지 않으며 비밀번호 관리자 표시가 붙은 항목은 제외합니다(모든 민감정보 제외를 보장하지는 않습니다). Plasma Klipper의 Meta+V 단축키와 겹칠 수 있으며 단축키는 자동으로 바꾸지 않습니다.": {
+    "en": "Nothing is saved to disk and images are skipped. Entries marked by password managers are excluded (this cannot guarantee every secret is excluded). Super+V may conflict with Plasma Klipper's Meta+V shortcut; shortcuts are never changed automatically.",
+    "ja": "ディスクには保存せず、画像は対象外です。パスワードマネージャーの印が付いた項目は除外します(すべての機密情報の除外を保証するものではありません)。Plasma KlipperのMeta+Vショートカットと競合する可能性がありますが、ショートカットは自動で変更しません。",
+    "zh-Hant": "不會儲存至磁碟，亦不記錄圖片。標記為密碼管理器的項目會被排除（無法保證排除所有敏感資訊）。Super+V 可能與 Plasma Klipper 的 Meta+V 快捷鍵衝突，但不會自動變更快捷鍵。",
+    "zh-Hans": "不会保存到磁盘，也不记录图片。标记为密码管理器的项目会被排除（无法保证排除所有敏感信息）。Super+V 可能与 Plasma Klipper 的 Meta+V 快捷键冲突，但不会自动更改快捷键。"
   }
 };
 // END TABLE

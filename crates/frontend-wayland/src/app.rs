@@ -12,6 +12,7 @@
 //! language cycle, the switch key) is shared, in `ime-session`. See
 //! `docs/platforms.md` for what another OS has to provide instead.
 
+use crate::clipboard::ClipboardWatcher;
 use crate::control;
 use crate::log;
 use crate::panel::Panel;
@@ -19,15 +20,18 @@ use crate::protocol::client::zwp_input_method_context_v1::{self, ZwpInputMethodC
 use crate::protocol::client::zwp_input_method_v1::{self, ZwpInputMethodV1};
 use crate::protocol::client::zwp_input_panel_surface_v1::ZwpInputPanelSurfaceV1;
 use crate::protocol::client::zwp_input_panel_v1::ZwpInputPanelV1;
+use crate::protocol::data_control::ext_data_control_manager_v1::ExtDataControlManagerV1;
 use crate::repeat::RepeatInfo;
 use crate::timer::Timer;
 use crate::translate::{
-    KEY_CONTROL_R, case_from_shift, is_modifier_keysym, toggle_role, translate,
+    KEY_BACKSPACE, KEY_CONTROL_R, KEY_DELETE, KEY_DOWN, KEY_ESCAPE, KEY_KP_ENTER, KEY_PAGE_DOWN,
+    KEY_PAGE_UP, KEY_RETURN, KEY_UP, case_from_shift, is_modifier_keysym, toggle_role, translate,
 };
 use crate::watch::ConfigWatcher;
 use easime_config::Config;
 use engine_japanese::Dictionary;
 use ime_core::{EngineOutput, Key, KeyEvent, Language, Modifiers};
+use ime_session::clipboard::{ClipboardHistory, ClipboardPopup, ClipboardStrings, PopupAction};
 use ime_session::{Decision, Held, JapaneseDictionary, Session, ToggleTracker};
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
@@ -47,6 +51,7 @@ use wayland_client::protocol::wl_keyboard::{self, KeyState, KeymapFormat, WlKeyb
 use wayland_client::protocol::wl_output::{self, WlOutput};
 use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
+use wayland_client::protocol::wl_seat::WlSeat;
 use wayland_client::protocol::wl_shm::WlShm;
 use wayland_client::protocol::wl_shm_pool::WlShmPool;
 use wayland_client::protocol::wl_surface::{self, WlSurface};
@@ -157,6 +162,13 @@ pub(crate) struct App {
     indicator_timer: Timer,
     candidates_visible: bool,
     notice_visible: bool,
+    qh: QueueHandle<App>,
+    clipboard_enabled: bool,
+    clipboard: ClipboardHistory,
+    clipboard_popup: ClipboardPopup,
+    pub(crate) clipboard_watcher: ClipboardWatcher,
+    clipboard_visible: bool,
+    clipboard_strings: ClipboardStrings,
 }
 
 /// The `[appearance]` settings the indicator box needs.
@@ -186,6 +198,7 @@ impl App {
         config: &Config,
         dictionary: JapaneseDictionary,
         learning_path: Option<PathBuf>,
+        qh: QueueHandle<App>,
     ) -> std::io::Result<Self> {
         let session = Session::with_system_languages_and_learning(
             config,
@@ -194,6 +207,8 @@ impl App {
             &easime_config::system_languages(),
             learning_path,
         );
+        let tags = easime_config::system_language_tags();
+        let locale = tags.first().map(String::as_str).unwrap_or("en");
         Ok(Self {
             session,
             context: None,
@@ -214,6 +229,13 @@ impl App {
             indicator_timer: Timer::new()?,
             candidates_visible: false,
             notice_visible: false,
+            qh,
+            clipboard_enabled: config.clipboard.enabled,
+            clipboard: ClipboardHistory::new(),
+            clipboard_popup: ClipboardPopup::new(),
+            clipboard_watcher: ClipboardWatcher::default(),
+            clipboard_visible: false,
+            clipboard_strings: ClipboardStrings::for_locale(locale),
         })
     }
 
@@ -224,6 +246,7 @@ impl App {
         log!("applying new settings");
         self.toggle.set_setting(config.shortcuts.toggle_key);
         self.set_indicator(IndicatorSettings::from_config(config));
+        self.set_clipboard_enabled(config.clipboard.enabled);
         if let Some(leftover) = self.session.apply_config(config) {
             self.stop_repeat();
             self.apply(EngineOutput {
@@ -232,6 +255,20 @@ impl App {
             });
         }
         notify_language(&self.session);
+    }
+
+    fn set_clipboard_enabled(&mut self, enabled: bool) {
+        if self.clipboard_enabled == enabled {
+            return;
+        }
+        self.clipboard_enabled = enabled;
+        self.clipboard_watcher.set_enabled(enabled, &self.qh);
+        if !enabled {
+            self.close_clipboard();
+            self.clipboard.clear();
+            self.clipboard.set_paused(false);
+            self.clipboard_watcher.set_paused(false);
+        }
     }
 
     /// Take new indicator settings: turning it off hides a visible box.
@@ -251,6 +288,7 @@ impl App {
             || self.context.is_none()
             || self.candidates_visible
             || self.notice_visible
+            || self.clipboard_visible
         {
             return;
         }
@@ -270,9 +308,96 @@ impl App {
         let _ = self.indicator_timer.disarm();
         if !self.candidates_visible
             && !self.notice_visible
+            && !self.clipboard_visible
             && let Some(panel) = &mut self.panel
         {
             panel.hide();
+        }
+    }
+
+    fn open_clipboard(&mut self) {
+        if !self.clipboard_enabled || self.context.is_none() {
+            return;
+        }
+        if !self.panel.as_ref().is_some_and(Panel::can_show_candidates) {
+            return;
+        }
+        // Finish any active typing composition first so nothing is lost when
+        // opening the clipboard popup.
+        self.stop_repeat();
+        let leftover = self.session.flush();
+        self.candidates_visible = false;
+        self.notice_visible = false;
+        self.apply(EngineOutput {
+            commit: leftover,
+            ..EngineOutput::default()
+        });
+        let _ = self.indicator_timer.disarm();
+        self.clipboard_popup.open();
+        self.clipboard_visible = true;
+        self.render_clipboard();
+    }
+
+    fn close_clipboard(&mut self) {
+        if !self.clipboard_popup.is_open() && !self.clipboard_visible {
+            return;
+        }
+        self.clipboard_popup.close();
+        self.clipboard_visible = false;
+        self.session.reset();
+        if !self.candidates_visible
+            && !self.notice_visible
+            && let Some(panel) = &mut self.panel
+        {
+            panel.hide();
+        }
+    }
+
+    fn toggle_clipboard(&mut self) {
+        if self.clipboard_popup.is_open() {
+            self.close_clipboard();
+        } else {
+            self.open_clipboard();
+        }
+    }
+
+    fn toggle_clipboard_pause(&mut self) {
+        let paused = self.clipboard.toggle_paused();
+        self.clipboard_watcher.set_paused(paused);
+        if self.clipboard_popup.is_open() {
+            self.render_clipboard();
+        }
+    }
+
+    fn clear_clipboard(&mut self) {
+        self.clipboard.clear();
+        self.clipboard_popup.clamp_selection(&self.clipboard);
+        if self.clipboard_popup.is_open() {
+            self.render_clipboard();
+        }
+    }
+
+    fn render_clipboard(&mut self) {
+        let items: Vec<String> = self
+            .clipboard
+            .filtered(self.clipboard_popup.query())
+            .into_iter()
+            .map(|(_, text)| text.to_owned())
+            .collect();
+        let language = self.session.language();
+        let shown = self.panel.as_mut().is_some_and(|panel| {
+            panel.show_clipboard(
+                &items,
+                self.clipboard_popup.selected(),
+                self.clipboard_popup.query(),
+                self.clipboard_popup.composing(),
+                self.clipboard.is_paused(),
+                &self.clipboard_strings,
+                language,
+            )
+        });
+        if !shown {
+            self.close_clipboard();
         }
     }
 
@@ -380,11 +505,19 @@ impl App {
 
     /// Finish any composition and drop the current context and keyboard grab.
     fn release_focus(&mut self) {
+        let was_clipboard = self.clipboard_popup.is_open();
+        self.clipboard_popup.close();
+        self.clipboard_visible = false;
         self.candidates_visible = false;
         self.notice_visible = false;
         self.hide_indicator();
         self.stop_repeat();
-        let leftover = self.session.flush();
+        let leftover = if was_clipboard {
+            self.session.reset();
+            String::new()
+        } else {
+            self.session.flush()
+        };
         // Release the grab first. The proxy reports version 1 (it inherits the
         // context's), but the compositor's wl_keyboard is newer and the client
         // library does not enforce `since` on requests.
@@ -583,12 +716,43 @@ impl App {
             return;
         }
 
+        let mods = self.current_modifiers();
+        if self.clipboard_enabled
+            && mods.meta
+            && !mods.ctrl
+            && !mods.alt
+            && matches!(keysym, 0x76 | 0x56)
+        {
+            self.toggle_clipboard();
+            self.swallowed.insert(
+                key,
+                Swallowed {
+                    event: None,
+                    serial,
+                    time,
+                },
+            );
+            return;
+        }
+        if self.clipboard_popup.is_open() {
+            self.on_clipboard_key(keysym, mods);
+            self.swallowed.insert(
+                key,
+                Swallowed {
+                    event: None,
+                    serial,
+                    time,
+                },
+            );
+            return;
+        }
+
         // The user has seen which language it is and goes on typing: the box
         // does not wait for its time. (The switch keys returned above.)
         self.hide_indicator();
 
         let keysym = case_from_shift(keysym, self.shift_held());
-        let event = translate(keysym, self.current_modifiers());
+        let event = translate(keysym, mods);
         if event.key == Key::Hanja && !self.panel.as_ref().is_some_and(Panel::can_show_candidates) {
             // Keep the composition intact when conversion cannot be shown.
             self.forward_key(serial, time, key, KeyAction::Pressed);
@@ -621,6 +785,117 @@ impl App {
             self.start_repeat(key);
         } else {
             self.forward_key(serial, time, key, KeyAction::Pressed);
+        }
+    }
+
+    /// Every key while the clipboard popup is open stays inside the popup so
+    /// search text and temporary selection never leak to the target app.
+    fn on_clipboard_key(&mut self, keysym: u32, mods: Modifiers) {
+        if mods.ctrl && !mods.alt && !mods.meta && matches!(keysym, 0x70 | 0x50) {
+            self.toggle_clipboard_pause();
+            return;
+        }
+        if mods.ctrl && self.shift_held() && keysym == KEY_DELETE {
+            self.clear_clipboard();
+            return;
+        }
+        match keysym {
+            KEY_ESCAPE => {
+                if self.clipboard_popup.is_search_composing() {
+                    self.session.reset();
+                }
+                match self.clipboard_popup.escape() {
+                    PopupAction::Closed => self.close_clipboard(),
+                    PopupAction::Updated => self.render_clipboard(),
+                    _ => {}
+                }
+            }
+            KEY_RETURN | KEY_KP_ENTER => {
+                if self.clipboard_popup.is_search_composing() {
+                    let commit = self
+                        .session
+                        .process_key(KeyEvent::new(Key::Enter))
+                        .map(|out| out.commit)
+                        .unwrap_or_default();
+                    if !commit.is_empty() {
+                        self.clipboard_popup.apply_search_composition(&commit, "");
+                    } else {
+                        let _ = self.clipboard_popup.confirm(&self.clipboard);
+                    }
+                    self.session.reset();
+                    self.render_clipboard();
+                    return;
+                }
+                if let PopupAction::Paste(text) = self.clipboard_popup.confirm(&self.clipboard) {
+                    self.close_clipboard();
+                    if let Some(context) = &self.context {
+                        context.commit_string(self.commit_serial, text);
+                    }
+                }
+            }
+            KEY_UP => {
+                if self.clipboard_popup.move_selection(-1, &self.clipboard) == PopupAction::Updated
+                {
+                    self.render_clipboard();
+                }
+            }
+            KEY_DOWN => {
+                if self.clipboard_popup.move_selection(1, &self.clipboard) == PopupAction::Updated {
+                    self.render_clipboard();
+                }
+            }
+            KEY_PAGE_UP => {
+                if self.clipboard_popup.move_selection(-9, &self.clipboard) == PopupAction::Updated
+                {
+                    self.render_clipboard();
+                }
+            }
+            KEY_PAGE_DOWN => {
+                if self.clipboard_popup.move_selection(9, &self.clipboard) == PopupAction::Updated {
+                    self.render_clipboard();
+                }
+            }
+            KEY_DELETE => {
+                if self.clipboard_popup.delete_selected(&mut self.clipboard) == PopupAction::Updated
+                {
+                    self.render_clipboard();
+                }
+            }
+            KEY_BACKSPACE => {
+                if self.clipboard_popup.is_search_composing() {
+                    if let Some(out) = self.session.process_key(KeyEvent::new(Key::Backspace)) {
+                        self.clipboard_popup
+                            .apply_search_composition(&out.commit, &out.preedit.text);
+                    } else {
+                        self.clipboard_popup.apply_search_composition("", "");
+                    }
+                    self.render_clipboard();
+                } else if self.clipboard_popup.backspace_search() == PopupAction::Updated {
+                    self.render_clipboard();
+                }
+            }
+            _ if !mods.ctrl && !mods.alt && !mods.meta => {
+                let keysym = case_from_shift(keysym, self.shift_held());
+                let event = translate(keysym, mods);
+                if matches!(event.key, Key::Char(_) | Key::Space) {
+                    if let Some(out) = self.session.process_key(event) {
+                        self.clipboard_popup
+                            .apply_search_composition(&out.commit, &out.preedit.text);
+                        self.render_clipboard();
+                    } else {
+                        let ch = match event.key {
+                            Key::Char(c) => c,
+                            Key::Space => ' ',
+                            _ => unreachable!(),
+                        };
+                        let mut buf = [0u8; 4];
+                        self.clipboard_popup
+                            .push_search_text(ch.encode_utf8(&mut buf));
+                        self.render_clipboard();
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -663,7 +938,7 @@ impl App {
         self.show_indicator();
     }
 
-    /// Things asked of us from another thread (the tray icon).
+    /// Things asked of us from another thread (the tray icon, clipboard reader).
     fn on_commands(&mut self) {
         for command in control::take() {
             match command {
@@ -673,6 +948,17 @@ impl App {
                     }
                 }
                 control::Command::Next => self.toggle_language(),
+                control::Command::ToggleClipboard => self.toggle_clipboard(),
+                control::Command::ToggleClipboardPause => self.toggle_clipboard_pause(),
+                control::Command::ClearClipboard => self.clear_clipboard(),
+                control::Command::ClipboardCaptured { text, mimes } => {
+                    if self.clipboard_enabled {
+                        let refs: Vec<&str> = mimes.iter().map(String::as_str).collect();
+                        if self.clipboard.record(&text, &refs) && self.clipboard_popup.is_open() {
+                            self.render_clipboard();
+                        }
+                    }
+                }
             }
         }
     }
@@ -777,6 +1063,23 @@ impl Dispatch<WlRegistry, GlobalListContents> for App {
             } if interface == WlOutput::interface().name => {
                 let output = registry.bind::<WlOutput, _, _>(name, version.min(4), qh, ());
                 app.outputs.insert(name, output);
+            }
+            wl_registry::Event::Global {
+                name,
+                interface,
+                version,
+            } if interface == WlSeat::interface().name => {
+                let seat = registry.bind::<WlSeat, _, _>(name, version.min(9), qh, ());
+                app.clipboard_watcher.set_seat(seat, qh);
+            }
+            wl_registry::Event::Global {
+                name,
+                interface,
+                version,
+            } if interface == ExtDataControlManagerV1::interface().name => {
+                let manager =
+                    registry.bind::<ExtDataControlManagerV1, _, _>(name, version.min(1), qh, ());
+                app.clipboard_watcher.set_manager(manager, qh);
             }
             wl_registry::Event::GlobalRemove { name } => {
                 if let Some(output) = app.outputs.remove(&name) {
@@ -900,8 +1203,10 @@ impl Dispatch<ZwpInputMethodContextV1, ()> for App {
             zwp_input_method_context_v1::Event::Reset => {
                 // The application discarded its text state.
                 app.stop_repeat();
+                app.close_clipboard();
                 app.session.reset();
                 app.candidates_visible = false;
+                app.notice_visible = false;
                 app.hide_indicator();
             }
             _ => {}
@@ -1060,7 +1365,8 @@ fn serve(
     })?;
     log!("bound zwp_input_method_v1");
 
-    let mut app = App::new(config, dictionary, learning_path).map_err(|e| startup(&e))?;
+    let mut app =
+        App::new(config, dictionary, learning_path, qh.clone()).map_err(|e| startup(&e))?;
     notify_language(&app.session);
     app.panel = bind_panel(&globals, &qh);
     let registry = globals.registry();
@@ -1069,8 +1375,21 @@ fn serve(
             let output =
                 registry.bind::<WlOutput, _, _>(global.name, global.version.min(4), &qh, ());
             app.outputs.insert(global.name, output);
+        } else if global.interface == WlSeat::interface().name {
+            let seat = registry.bind::<WlSeat, _, _>(global.name, global.version.min(9), &qh, ());
+            app.clipboard_watcher.set_seat(seat, &qh);
+        } else if global.interface == ExtDataControlManagerV1::interface().name {
+            let manager = registry.bind::<ExtDataControlManagerV1, _, _>(
+                global.name,
+                global.version.min(1),
+                &qh,
+                (),
+            );
+            app.clipboard_watcher.set_manager(manager, &qh);
         }
     }
+    app.clipboard_watcher
+        .set_enabled(config.clipboard.enabled, &qh);
     if app.indicator.enabled
         && let Some(panel) = &app.panel
     {

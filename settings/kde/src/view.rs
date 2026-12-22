@@ -74,6 +74,7 @@ pub struct View {
     pub japanese_learning: bool,
     pub indicator_box: bool,
     pub indicator_ms: i32,
+    pub clipboard_enabled: bool,
     /// Empty when the settings were read fine.
     pub problem_kind: String,
     pub problem_detail: String,
@@ -96,6 +97,7 @@ impl View {
             japanese_learning: config.japanese.learning,
             indicator_box: config.appearance.indicator_box,
             indicator_ms: i32::try_from(config.appearance.indicator_ms).unwrap_or(i32::MAX),
+            clipboard_enabled: config.clipboard.enabled,
             problem_kind,
             problem_detail,
         }
@@ -124,6 +126,7 @@ mod tests {
         assert_eq!(view.backspace, "jamo");
         assert!(view.indicator_box);
         assert_eq!(view.indicator_ms, 1000);
+        assert!(!view.clipboard_enabled);
         assert_eq!(view.problem_kind, "");
     }
 

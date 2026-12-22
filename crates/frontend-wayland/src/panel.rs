@@ -207,6 +207,15 @@ enum PanelContent {
         notice: CandidateNotice,
         language: Language,
     },
+    Clipboard {
+        items: Vec<String>,
+        selected: usize,
+        query: String,
+        composing: String,
+        paused: bool,
+        strings: ime_session::ClipboardStrings,
+        language: Language,
+    },
 }
 
 struct PanelSurface {
@@ -349,6 +358,19 @@ impl Panel {
             } => {
                 let _ = self.show_notice(&reading, notice, language);
             }
+            PanelContent::Clipboard {
+                items,
+                selected,
+                query,
+                composing,
+                paused,
+                strings,
+                language,
+            } => {
+                let _ = self.show_clipboard(
+                    &items, selected, &query, &composing, paused, &strings, language,
+                );
+            }
         }
     }
 
@@ -481,6 +503,48 @@ impl Panel {
         self.shown = PanelContent::Notice {
             reading: reading.to_owned(),
             notice,
+            language,
+        };
+        true
+    }
+
+    /// Show the in-memory clipboard history popup inside the shared overlay.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show_clipboard(
+        &mut self,
+        items: &[String],
+        selected: usize,
+        query: &str,
+        composing: &str,
+        paused: bool,
+        strings: &ime_session::ClipboardStrings,
+        language: Language,
+    ) -> bool {
+        let scale = self.effective_scale();
+        let palette = self.theme.current();
+        let Some(bitmap) = self.painter.render_clipboard_with_palette(
+            items,
+            selected,
+            query,
+            composing,
+            paused,
+            strings,
+            language,
+            scale as u32,
+            &palette,
+        ) else {
+            return false;
+        };
+        if !self.commit_dynamic_buffer(&bitmap, scale) {
+            return false;
+        }
+        self.shown = PanelContent::Clipboard {
+            items: items.to_vec(),
+            selected,
+            query: query.to_owned(),
+            composing: composing.to_owned(),
+            paused,
+            strings: *strings,
             language,
         };
         true

@@ -153,6 +153,9 @@ fn the_icon_registers_shows_the_language_and_follows_it() {
         next_language: Box::new(move || {
             let _ = next.send("next".to_owned());
         }),
+        toggle_clipboard: Box::new(|| {}),
+        toggle_clipboard_pause: Box::new(|| {}),
+        clear_clipboard: Box::new(|| {}),
     });
     news.send((Language::Korean, vec![Language::English, Language::Korean]))
         .unwrap();

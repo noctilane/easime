@@ -12,7 +12,7 @@ pub use locale::{
     system_language_tags_in, system_languages, system_languages_in,
 };
 pub use model::{
-    Appearance, BackspaceUnit, Config, Japanese, Korean, Languages, Shortcuts, ToggleKey,
+    Appearance, BackspaceUnit, Clipboard, Config, Japanese, Korean, Languages, Shortcuts, ToggleKey,
 };
 pub use store::{
     StoreError, config_path, config_path_for, learning_path, learning_path_for, log_path,

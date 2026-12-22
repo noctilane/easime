@@ -109,22 +109,40 @@ impl Icons {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Labels {
     pub settings: &'static str,
+    pub clipboard_open: &'static str,
+    pub clipboard_pause: &'static str,
+    pub clipboard_clear: &'static str,
 }
 
 const ENGLISH: Labels = Labels {
     settings: "easime Settings",
+    clipboard_open: "Clipboard history",
+    clipboard_pause: "Pause / resume clipboard",
+    clipboard_clear: "Clear clipboard history",
 };
 const KOREAN: Labels = Labels {
     settings: "easime 설정",
+    clipboard_open: "클립보드 기록",
+    clipboard_pause: "클립보드 일시정지 / 재개",
+    clipboard_clear: "클립보드 기록 비우기",
 };
 const JAPANESE: Labels = Labels {
     settings: "easime 設定",
+    clipboard_open: "クリップボード履歴",
+    clipboard_pause: "クリップボード一時停止 / 再開",
+    clipboard_clear: "クリップボード履歴を消去",
 };
 const TRADITIONAL_CHINESE: Labels = Labels {
     settings: "easime 設定",
+    clipboard_open: "剪貼簿紀錄",
+    clipboard_pause: "暫停 / 繼續剪貼簿紀錄",
+    clipboard_clear: "清除剪貼簿紀錄",
 };
 const SIMPLIFIED_CHINESE: Labels = Labels {
     settings: "easime 设置",
+    clipboard_open: "剪贴板记录",
+    clipboard_pause: "暂停 / 继续剪贴板记录",
+    clipboard_clear: "清空剪贴板记录",
 };
 
 /// The labels for the first of `tags` that is one of the five display
@@ -155,6 +173,12 @@ pub struct Actions {
     pub select_language: Box<dyn Fn(Language) + Send>,
     /// A click on the icon: the next language, as the switch key does.
     pub next_language: Box<dyn Fn() + Send>,
+    /// Open or close the in-memory clipboard history popup.
+    pub toggle_clipboard: Box<dyn Fn() + Send>,
+    /// Pause or resume clipboard capture.
+    pub toggle_clipboard_pause: Box<dyn Fn() + Send>,
+    /// Clear in-memory clipboard history.
+    pub clear_clipboard: Box<dyn Fn() + Send>,
 }
 
 impl Actions {
@@ -164,6 +188,9 @@ impl Actions {
             open_settings: Box::new(open_settings_window),
             select_language: Box::new(frontend_wayland::select_language),
             next_language: Box::new(frontend_wayland::next_language),
+            toggle_clipboard: Box::new(frontend_wayland::toggle_clipboard),
+            toggle_clipboard_pause: Box::new(frontend_wayland::toggle_clipboard_pause),
+            clear_clipboard: Box::new(frontend_wayland::clear_clipboard),
         }
     }
 }
@@ -176,6 +203,7 @@ pub struct LanguageTray {
     icons: Icons,
     labels: &'static Labels,
     actions: Actions,
+    clipboard_enabled: bool,
 }
 
 impl LanguageTray {
@@ -192,6 +220,7 @@ impl LanguageTray {
             icons,
             labels,
             actions,
+            clipboard_enabled: false,
         }
     }
 
@@ -199,6 +228,11 @@ impl LanguageTray {
     pub fn set_language(&mut self, language: Language, cycle: Vec<Language>) {
         self.language = language;
         self.cycle = cycle;
+    }
+
+    /// Show or hide clipboard history actions based on settings.
+    pub fn set_clipboard_enabled(&mut self, enabled: bool) {
+        self.clipboard_enabled = enabled;
     }
 
     /// Replace rendered badge icons when the system theme changed.
@@ -241,8 +275,8 @@ impl Tray for LanguageTray {
         (self.actions.next_language)();
     }
 
-    /// The languages to choose from (when there is more than English), then
-    /// the settings.
+    /// The languages to choose from (when there is more than English),
+    /// optional clipboard history controls, then the settings.
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let mut menu: Vec<MenuItem<Self>> = Vec::new();
         if self.cycle.len() > 1 {
@@ -266,6 +300,36 @@ impl Tray for LanguageTray {
                             ..RadioItem::default()
                         })
                         .collect(),
+                }
+                .into(),
+            );
+            menu.push(MenuItem::Separator);
+        }
+        if self.clipboard_enabled {
+            menu.push(
+                StandardItem {
+                    label: self.labels.clipboard_open.into(),
+                    icon_name: "edit-paste".into(),
+                    activate: Box::new(|tray: &mut Self| (tray.actions.toggle_clipboard)()),
+                    ..StandardItem::default()
+                }
+                .into(),
+            );
+            menu.push(
+                StandardItem {
+                    label: self.labels.clipboard_pause.into(),
+                    icon_name: "media-playback-pause".into(),
+                    activate: Box::new(|tray: &mut Self| (tray.actions.toggle_clipboard_pause)()),
+                    ..StandardItem::default()
+                }
+                .into(),
+            );
+            menu.push(
+                StandardItem {
+                    label: self.labels.clipboard_clear.into(),
+                    icon_name: "edit-clear".into(),
+                    activate: Box::new(|tray: &mut Self| (tray.actions.clear_clipboard)()),
+                    ..StandardItem::default()
                 }
                 .into(),
             );
@@ -325,13 +389,17 @@ pub fn start_with(actions: Actions) -> Sender<LanguageNews> {
             let mut palette = theme.current();
             let icons = Icons::draw_with_palette(&fonts, &palette);
             let labels = labels_for(&easime_config::system_language_tags());
-            let tray = LanguageTray::new(
+            let mut tray = LanguageTray::new(
                 Language::English,
                 vec![Language::English],
                 icons,
                 labels,
                 actions,
             );
+            let mut clipboard_enabled = easime_config::Config::load()
+                .map(|config| config.clipboard.enabled)
+                .unwrap_or(false);
+            tray.set_clipboard_enabled(clipboard_enabled);
             // `assume_sni_available`: at login the daemon may start before the
             // desktop shell has a task bar; keep trying instead of giving up.
             let handle = match tray.assume_sni_available(true).spawn() {
@@ -352,9 +420,14 @@ pub fn start_with(actions: Actions) -> Sender<LanguageNews> {
                     palette = next_palette;
                     Icons::draw_with_palette(&fonts, &palette)
                 });
+                let next_clipboard = easime_config::Config::load()
+                    .map(|config| config.clipboard.enabled)
+                    .unwrap_or(false);
+                clipboard_enabled = next_clipboard;
                 if handle
                     .update(|tray| {
                         tray.set_language(language, cycle.clone());
+                        tray.set_clipboard_enabled(clipboard_enabled);
                         if let Some(icons) = new_icons {
                             tray.set_icons(icons);
                         }
@@ -383,7 +456,14 @@ mod tests {
 
     fn tray_with(language: Language, cycle: Vec<Language>) -> (LanguageTray, Asked) {
         let asked: Asked = Arc::default();
-        let (settings, select, next) = (asked.clone(), asked.clone(), asked.clone());
+        let (settings, select, next, clip_open, clip_pause, clip_clear) = (
+            asked.clone(),
+            asked.clone(),
+            asked.clone(),
+            asked.clone(),
+            asked.clone(),
+            asked.clone(),
+        );
         let tray = LanguageTray::new(
             language,
             cycle,
@@ -395,6 +475,15 @@ mod tests {
                     select.lock().unwrap().push(format!("select {language:?}"));
                 }),
                 next_language: Box::new(move || next.lock().unwrap().push("next".into())),
+                toggle_clipboard: Box::new(move || {
+                    clip_open.lock().unwrap().push("clip_open".into());
+                }),
+                toggle_clipboard_pause: Box::new(move || {
+                    clip_pause.lock().unwrap().push("clip_pause".into());
+                }),
+                clear_clipboard: Box::new(move || {
+                    clip_clear.lock().unwrap().push("clip_clear".into());
+                }),
             },
         );
         (tray, asked)
@@ -564,5 +653,24 @@ mod tests {
         assert_eq!(labels_for(&tags(&["fr_FR", "ja_JP"])), &JAPANESE);
         assert_eq!(labels_for(&tags(&["fr_FR"])), &ENGLISH);
         assert_eq!(labels_for(&[]), &ENGLISH);
+    }
+
+    #[test]
+    fn clipboard_menu_items_appear_only_when_enabled() {
+        let (mut tray, asked) = tray(Language::Korean);
+        assert_eq!(tray.menu().len(), 3);
+        tray.set_clipboard_enabled(true);
+        let menu = tray.menu();
+        assert_eq!(menu.len(), 7);
+        for index in [2, 3, 4] {
+            let MenuItem::Standard(item) = &menu[index] else {
+                panic!("expected clipboard item at {index}");
+            };
+            (item.activate)(&mut tray);
+        }
+        assert_eq!(
+            *asked.lock().unwrap(),
+            ["clip_open", "clip_pause", "clip_clear"]
+        );
     }
 }

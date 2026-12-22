@@ -16,12 +16,20 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::{Mutex, OnceLock};
 
 /// Something asked of the input method.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     /// Switch to this language.
     Select(Language),
     /// Switch to the next language, as the switch key does.
     Next,
+    /// Open or close the in-memory clipboard history popup.
+    ToggleClipboard,
+    /// Pause or resume capturing clipboard changes.
+    ToggleClipboardPause,
+    /// Clear all in-memory clipboard history entries.
+    ClearClipboard,
+    /// Plain-text clipboard capture returned by a background pipe reader thread.
+    ClipboardCaptured { text: String, mimes: Vec<String> },
 }
 
 struct Channel {
