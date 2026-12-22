@@ -25,6 +25,9 @@ pub(crate) const KEY_DOWN: u32 = 0xff54;
 pub(crate) const KEY_PAGE_UP: u32 = 0xff55;
 pub(crate) const KEY_PAGE_DOWN: u32 = 0xff56;
 const KEY_HANJA: u32 = 0xff34;
+const KEY_F6: u32 = 0xffc3;
+const KEY_F7: u32 = 0xffc4;
+const KEY_F10: u32 = 0xffc7;
 const KEY_MODE_SWITCH: u32 = 0xff7e;
 const KEY_NUM_LOCK: u32 = 0xff7f;
 pub(crate) const KEY_KP_ENTER: u32 = 0xff8d;
@@ -85,6 +88,9 @@ pub fn translate(keysym: u32, modifiers: Modifiers) -> KeyEvent {
         KEY_PAGE_UP => Key::PageUp,
         KEY_PAGE_DOWN => Key::PageDown,
         KEY_HANJA => Key::Hanja,
+        KEY_F6 => Key::ConvertHiragana,
+        KEY_F7 => Key::ConvertKatakana,
+        KEY_F10 => Key::ConvertHalfwidthAscii,
         // Printable ASCII: the keysym already has Shift applied ('R' vs 'r').
         0x21..=0x7e => Key::Char(char::from(keysym as u8)),
         _ => Key::Other,

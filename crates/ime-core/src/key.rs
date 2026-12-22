@@ -21,6 +21,12 @@ pub enum Key {
     Down,
     /// Convert the composing Korean syllable to Hanja.
     Hanja,
+    /// Convert composing text to hiragana (typically F6).
+    ConvertHiragana,
+    /// Convert composing text to fullwidth katakana (typically F7).
+    ConvertKatakana,
+    /// Convert composing text to halfwidth ASCII (typically F10).
+    ConvertHalfwidthAscii,
     PageUp,
     PageDown,
     /// Any key the engines do not care about.

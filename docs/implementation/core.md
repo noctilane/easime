@@ -26,7 +26,7 @@
 
 ## 일본어 엔진 (`engine-japanese`)
 
-- 로마자 → 히라가나/가타카나(`'`는 대기 중인 `n` 뒤에서만 읽기 구분으로 받아 `kan'i → かんい`를 만든다). 문장부호(`,`, `.`, `?`, `!`, `[`, `]`)는 현재 읽기나 선택한 후보와 함께 즉시 확정하고(`nihon.` → `にほん。`), 장음·가운데점·물결(`-`, `/`, `~`)은 읽기에 남긴다. Space로 변환을 시작하고, 후보는 Space/↑↓로 순환, Enter로 확정, Esc/Backspace로 가나로 복귀, 숫자로 선택한다. 변환은 **단어 단위**이며 문절 분할과 문맥 변환은 없다.
+- 로마자 → 히라가나/가타카나(`'`는 대기 중인 `n` 뒤에서만 읽기 구분으로 받아 `kan'i → かんい`를 만든다). 문장부호(`,`, `.`, `?`, `!`, `[`, `]`)는 현재 읽기나 선택한 후보와 함께 즉시 확정하고(`nihon.` → `にほん。`), 장음·가운데점·물결(`-`, `/`, `~`)은 읽기에 남긴다. 조합·변환 중 `F6`(히라가나)·`F7`(가타카나)·`F10`(반각 영문)으로 즉시 바꿀 수 있고, 비조합 상태에서는 앱에 그대로 넘긴다. Space로 변환을 시작하고, 후보는 Space/↑↓로 순환, Enter로 확정, Esc/Backspace로 가나로 복귀, 숫자로 선택한다. 변환은 **단어 단위**이며 문절 분할과 문맥 변환은 없다.
 - **학습 기록**(`learning.rs`): 기본 켬(`[japanese] learning = true`). 같은 읽기에서 명시적으로 고른 마지막 후보를 로컬 TSV(`japanese-learning.tsv`, Linux `$XDG_DATA_HOME/easime/`, Windows `%APPDATA%\easime\`, macOS `~/Library/Application Support/easime/`)에 저장해 다음 변환 시작 시 첫 후보로 올린다(변환 도중 순서는 바꾸지 않는다). 설정 창에서 기록 파일을 삭제하면 다음 변환에 즉시 반영된다.
 - **사전**: `Dictionary` trait(`is_available` 포함), `MemoryDictionary`(TSV), `FileDictionary`(이진, 로드 약 0.1초, Windows는 읽기 전용 메모리 매핑), `LayeredDictionary`, `load_default()`. 사전 폴더는 OS별이다(`loader.rs`, `ime-core::Os`): Linux는 `~/.local/share/easime/dictionary`와 `/usr/share/easime/dictionary`, Windows는 `%APPDATA%\easime\dictionary`와 DLL 옆 `dictionary`. 사전이 없으면 가나(히라가나·가타카나)만 후보로 나오고, 첫 변환 시 `CandidateNotice::DictionaryMissing`을 한 번만 낸다.
 - **데이터**: Mozc OSS 사전(BSD-3, IPAdic·오키나와 사전 포함)을 `scripts/fetch-mozc-dictionary.sh`(고정 커밋, SHA-256 검증)로 받아 `scripts/build-dictionary.sh sample|mozc`로 이진 사전을 만든다. 저장소에는 데이터가 없고 원본 라이선스만 `data/mozc/`와 [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)에 있다. 패키지와 CI는 실제 Mozc 사전을 쓰고 `おおさか → 大阪` 조회를 확인한다.

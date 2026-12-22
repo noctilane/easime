@@ -26,11 +26,48 @@ const SENTENCE_PUNCTUATION: &str = ",.?![]";
 /// Candidates per page, the same as the candidate window draws.
 const PAGE_SIZE: usize = CandidateList::PAGE_SIZE;
 
+/// Quick script conversion requested via F6 / F7 / F10 while composing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuickMode {
+    Hiragana,
+    Katakana,
+    HalfwidthAscii,
+}
+
+impl QuickMode {
+    fn from_key(key: Key) -> Option<Self> {
+        match key {
+            Key::ConvertHiragana => Some(Self::Hiragana),
+            Key::ConvertKatakana => Some(Self::Katakana),
+            Key::ConvertHalfwidthAscii => Some(Self::HalfwidthAscii),
+            _ => None,
+        }
+    }
+}
+
+/// Replay raw ASCII characters through a fresh `Romaji` buffer to align raw
+/// input length after `Romaji::backspace`.
+fn replay_romaji(raw: &str) -> (String, String) {
+    let mut r = Romaji::new();
+    for c in raw.chars() {
+        if c == '\'' && r.pending_is_n() {
+            let flushed = r.flush();
+            r.restore(&flushed);
+        } else {
+            r.push(c);
+        }
+    }
+    let preedit = r.preedit();
+    let flushed = r.flush();
+    (preedit, flushed)
+}
+
 /// A conversion in progress: the reading and its candidates.
 #[derive(Debug)]
 struct Conversion {
     reading: String,
     saved_romaji: Romaji,
+    saved_raw: String,
     candidates: Vec<String>,
     selected: usize,
 }
@@ -44,16 +81,18 @@ impl Conversion {
 /// Romaji input to kana, with dictionary conversion.
 ///
 /// While composing: Enter commits the kana (and is consumed), Space starts a
-/// conversion, Escape cancels, Backspace edits. While converting: Space/Down
-/// and Up move through the candidates, PageDown/PageUp jump a page, Enter
-/// commits the chosen one, Escape or Backspace go back to the kana, a digit
-/// 1-9 picks that candidate of the page being shown, and any other key commits
-/// the chosen candidate first.
+/// conversion, F6/F7/F10 preview hiragana/katakana/halfwidth ASCII, Escape
+/// cancels, Backspace edits. While converting: Space/Down and Up move through
+/// the candidates, PageDown/PageUp jump a page, Enter commits the chosen one,
+/// Escape or Backspace go back to the kana, a digit 1-9 picks that candidate
+/// of the page being shown, and any other key commits the chosen candidate first.
 ///
 /// For keys it does not consume (`handled == false`), `commit` holds finished
 /// text that the frontend must insert before forwarding the key.
 pub struct JapaneseEngine {
     romaji: Romaji,
+    raw_input: String,
+    quick_mode: Option<QuickMode>,
     mode: KanaMode,
     dictionary: Box<dyn Dictionary>,
     conversion: Option<Conversion>,
@@ -68,6 +107,8 @@ impl Default for JapaneseEngine {
     fn default() -> Self {
         Self {
             romaji: Romaji::new(),
+            raw_input: String::new(),
+            quick_mode: None,
             mode: KanaMode::default(),
             dictionary: Box::new(EmptyDictionary),
             conversion: None,
@@ -137,6 +178,8 @@ impl JapaneseEngine {
 
     fn commit_conversion(&mut self) -> String {
         let conv = self.conversion.take().expect("active conversion");
+        self.raw_input.clear();
+        self.quick_mode = None;
         let chosen = conv.current().to_string();
         if self.learning_enabled {
             self.sync_learning();
@@ -158,6 +201,36 @@ impl JapaneseEngine {
         }
     }
 
+    fn quick_text(&self, quick: QuickMode) -> String {
+        let mut copy = self.romaji.clone();
+        let hiragana = copy.flush();
+        match quick {
+            QuickMode::Hiragana => hiragana,
+            QuickMode::Katakana => to_katakana(&hiragana),
+            QuickMode::HalfwidthAscii => self.raw_input.clone(),
+        }
+    }
+
+    fn sync_raw_after_backspace(&mut self) {
+        if self.romaji.is_empty() {
+            self.raw_input.clear();
+            return;
+        }
+        let target = self.romaji.preedit();
+        while !self.raw_input.is_empty() {
+            let (preedit, flushed) = replay_romaji(&self.raw_input);
+            if preedit == target || flushed == target {
+                break;
+            }
+            self.raw_input.pop();
+        }
+    }
+
+    fn push_reading_char(&mut self, c: char) {
+        self.romaji.push(c);
+        self.raw_input.push(c);
+    }
+
     fn output(&self, commit: String, handled: bool) -> EngineOutput {
         if let Some(conv) = &self.conversion {
             let text = conv.current().to_string();
@@ -176,9 +249,17 @@ impl JapaneseEngine {
                 handled,
             };
         }
+        let text = match self.quick_mode {
+            Some(quick) => self.quick_text(quick),
+            None => self.render(self.romaji.preedit()),
+        };
+        let mut preedit = Preedit::new(text.clone());
+        if self.quick_mode.is_some() && !text.is_empty() {
+            preedit.highlight = Some(0..text.chars().count());
+        }
         EngineOutput {
             commit,
-            preedit: Preedit::new(self.render(self.romaji.preedit())),
+            preedit,
             candidates: None,
             notice: None,
             handled,
@@ -188,15 +269,26 @@ impl JapaneseEngine {
     /// Finish whatever is in progress and return the text to commit.
     fn finish(&mut self) -> String {
         if let Some(conv) = self.conversion.take() {
+            self.raw_input.clear();
+            self.quick_mode = None;
             return conv.current().to_string();
         }
+        if let Some(quick) = self.quick_mode.take() {
+            let text = self.quick_text(quick);
+            self.romaji.reset();
+            self.raw_input.clear();
+            return text;
+        }
         let text = self.romaji.flush();
+        self.raw_input.clear();
         self.render(text)
     }
 
     /// Begin converting the kana typed so far.
     fn start_conversion(&mut self) -> Option<CandidateNotice> {
+        self.quick_mode = None;
         let mut saved_romaji = self.romaji.clone();
+        let saved_raw = self.raw_input.clone();
         let reading = self.romaji.flush();
         // A trailing lone 'n' became 'ん' when starting conversion; if the user
         // cancels back to the reading, keep that 'ん' as kana rather than a
@@ -228,6 +320,7 @@ impl JapaneseEngine {
         self.conversion = Some(Conversion {
             reading,
             saved_romaji,
+            saved_raw,
             candidates,
             selected: 0,
         });
@@ -238,6 +331,8 @@ impl JapaneseEngine {
     fn cancel_conversion(&mut self) {
         if let Some(conv) = self.conversion.take() {
             self.romaji = conv.saved_romaji;
+            self.raw_input = conv.saved_raw;
+            self.quick_mode = None;
         }
     }
 
@@ -267,6 +362,11 @@ impl JapaneseEngine {
     }
 
     fn process_converting(&mut self, event: KeyEvent) -> EngineOutput {
+        if let Some(quick) = QuickMode::from_key(event.key) {
+            self.cancel_conversion();
+            self.quick_mode = Some(quick);
+            return self.output(String::new(), true);
+        }
         match event.key {
             Key::Space | Key::Down => {
                 self.move_selection(true);
@@ -309,14 +409,14 @@ impl JapaneseEngine {
             }
             Key::Char(c) if SENTENCE_PUNCTUATION.contains(c) => {
                 let mut commit = self.commit_conversion();
-                self.romaji.push(c);
+                self.push_reading_char(c);
                 commit.push_str(&self.finish());
                 self.output(commit, true)
             }
             Key::Char(c) if c.is_ascii_alphabetic() || PUNCTUATION.contains(c) => {
                 // Typing on: commit the choice and start the next word or mark.
                 let commit = self.commit_conversion();
-                self.romaji.push(c);
+                self.push_reading_char(c);
                 self.output(commit, true)
             }
             _ => {
@@ -345,6 +445,13 @@ impl InputEngine for JapaneseEngine {
         }
 
         let composing = !self.romaji.is_empty();
+        if let Some(quick) = QuickMode::from_key(event.key) {
+            if composing {
+                self.quick_mode = Some(quick);
+                return self.output(String::new(), true);
+            }
+            return self.output(String::new(), false);
+        }
         match event.key {
             Key::Space if composing => {
                 let notice = self.start_conversion();
@@ -353,16 +460,32 @@ impl InputEngine for JapaneseEngine {
                 out
             }
             Key::Char(c) if SENTENCE_PUNCTUATION.contains(c) => {
-                self.romaji.push(c);
-                let commit = self.finish();
+                let mut commit = if self.quick_mode.is_some() {
+                    self.finish()
+                } else {
+                    String::new()
+                };
+                self.push_reading_char(c);
+                commit.push_str(&self.finish());
                 self.output(commit, true)
             }
             Key::Char(c) if self.accepts_reading_char(c) => {
-                self.romaji.push(c);
-                self.output(String::new(), true)
+                let commit = if self.quick_mode.is_some() {
+                    self.finish()
+                } else {
+                    String::new()
+                };
+                self.push_reading_char(c);
+                self.output(commit, true)
             }
             Key::Backspace => {
+                if self.quick_mode.take().is_some() {
+                    return self.output(String::new(), true);
+                }
                 let handled = self.romaji.backspace();
+                if handled {
+                    self.sync_raw_after_backspace();
+                }
                 self.output(String::new(), handled)
             }
             Key::Enter if composing => {
@@ -370,7 +493,11 @@ impl InputEngine for JapaneseEngine {
                 self.output(commit, true)
             }
             Key::Escape if composing => {
+                if self.quick_mode.take().is_some() {
+                    return self.output(String::new(), true);
+                }
                 self.romaji.reset();
+                self.raw_input.clear();
                 self.output(String::new(), true)
             }
             _ => {
@@ -401,6 +528,7 @@ impl InputEngine for JapaneseEngine {
                 Key::Char(c) if c.is_ascii_alphabetic() || PUNCTUATION.contains(c)
             );
             return converting_reading
+                || QuickMode::from_key(event.key).is_some()
                 || matches!(
                     event.key,
                     Key::Space
@@ -417,6 +545,9 @@ impl InputEngine for JapaneseEngine {
                 );
         }
         let composing = !self.romaji.is_empty();
+        if QuickMode::from_key(event.key).is_some() {
+            return composing;
+        }
         match event.key {
             Key::Space | Key::Backspace | Key::Enter | Key::Escape => composing,
             _ => reading,
@@ -426,6 +557,8 @@ impl InputEngine for JapaneseEngine {
     fn reset(&mut self) {
         self.conversion = None;
         self.romaji.reset();
+        self.raw_input.clear();
+        self.quick_mode = None;
     }
 
     fn flush(&mut self) -> String {
@@ -1094,5 +1227,53 @@ mod tests {
         assert_eq!(key(&mut second_engine, Key::Enter).commit, "端");
         assert!(!path.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn quick_conversion_keys_f6_f7_f10_preserve_raw_and_passthrough_when_idle() {
+        let mut e =
+            JapaneseEngine::with_dictionary(Box::new(MemoryDictionary::parse("にほん\t日本\n").0));
+        for k in [
+            Key::ConvertHiragana,
+            Key::ConvertKatakana,
+            Key::ConvertHalfwidthAscii,
+        ] {
+            assert!(!e.takes_key(KeyEvent::new(k)));
+            assert!(!e.wants_key(KeyEvent::new(k)));
+            assert!(!key(&mut e, k).handled);
+        }
+
+        // Mixed-case raw ASCII stays intact across F6 -> F7 -> F10 -> F6.
+        type_keys(&mut e, "Nihon");
+        let hira = key(&mut e, Key::ConvertHiragana);
+        assert!(hira.handled);
+        assert_eq!(hira.preedit.text, "にほん");
+        let kata = key(&mut e, Key::ConvertKatakana);
+        assert_eq!(kata.preedit.text, "ニホン");
+        let ascii = key(&mut e, Key::ConvertHalfwidthAscii);
+        assert_eq!(ascii.preedit.text, "Nihon");
+        assert_eq!(key(&mut e, Key::Enter).commit, "Nihon");
+
+        // Works while candidate conversion is open too, closing candidates cleanly.
+        type_keys(&mut e, "nihon");
+        assert!(key(&mut e, Key::Space).candidates.is_some());
+        let kata = key(&mut e, Key::ConvertKatakana);
+        assert!(kata.candidates.is_none());
+        assert_eq!(kata.preedit.text, "ニホン");
+        assert_eq!(
+            key(&mut e, Key::ConvertHalfwidthAscii).preedit.text,
+            "nihon"
+        );
+        // Escape returns to composing, next Escape drops composing.
+        let back = key(&mut e, Key::Escape);
+        assert_eq!(back.preedit.text, "にほん");
+        assert_eq!(key(&mut e, Key::Escape).preedit.text, "");
+
+        // Typing on commits the quick-converted text first.
+        type_keys(&mut e, "nihon");
+        assert_eq!(key(&mut e, Key::ConvertKatakana).preedit.text, "ニホン");
+        let next = key(&mut e, Key::Char('g'));
+        assert_eq!(next.commit, "ニホン");
+        assert_eq!(next.preedit.text, "g");
     }
 }

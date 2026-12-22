@@ -143,6 +143,9 @@ pub fn named_key(vk: u16) -> Option<Key> {
         VK_RIGHT => Key::Right,
         VK_DOWN => Key::Down,
         VK_HANJA => Key::Hanja,
+        0x75 => Key::ConvertHiragana,       // VK_F6
+        0x76 => Key::ConvertKatakana,       // VK_F7
+        0x79 => Key::ConvertHalfwidthAscii, // VK_F10
         // Never a key position, whatever its scan-code field says: composing it
         // would turn a pasted "!" into a Hangul jamo.
         VK_PACKET => Key::Other,

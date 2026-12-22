@@ -770,9 +770,14 @@ impl App {
             self.swallowed.insert(
                 key,
                 Swallowed {
-                    event: if event.key == Key::Hanja
-                        || (was_converting
-                            && matches!(event.key, Key::Enter | Key::Escape | Key::Char('1'..='9')))
+                    event: if matches!(
+                        event.key,
+                        Key::Hanja
+                            | Key::ConvertHiragana
+                            | Key::ConvertKatakana
+                            | Key::ConvertHalfwidthAscii
+                    ) || (was_converting
+                        && matches!(event.key, Key::Enter | Key::Escape | Key::Char('1'..='9')))
                     {
                         None
                     } else {
