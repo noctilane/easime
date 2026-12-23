@@ -225,41 +225,159 @@ Kirigami.ScrollablePage {
                 type: Kirigami.MessageType.Information
                 text: Tr.t("日本語 글꼴이 없어 상태 박스를 JA로 표시합니다. 일본어 글꼴(예: Noto Sans CJK JP)을 설치하면 'あ'로 표시됩니다.")
             }
+        }
 
-            Kirigami.Separator {
-                Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: Tr.t("클립보드 기록")
-            }
-
-            QQC2.CheckBox {
-                id: clipboardEnabled
-                objectName: "clipboard-enabled"
-                Kirigami.FormData.label: Tr.t("기록 사용:")
-                text: Tr.t("복사한 텍스트를 메모리에 보관하기 (최대 50개, Super+V)")
-                checked: EasimeSettings.clipboardEnabled
-                onToggled: {
-                    EasimeSettings.applyClipboardEnabled(checked)
-                    checked = Qt.binding(() => EasimeSettings.clipboardEnabled)
-                }
-            }
-
-            QQC2.Label {
+        AdvancedSection {
+            Kirigami.FormLayout {
                 Layout.fillWidth: true
-                Layout.maximumWidth: Kirigami.Units.gridUnit * 28
-                wrapMode: Text.WordWrap
-                text: Tr.t("디스크나 이미지에는 저장하지 않으며 비밀번호 관리자 표시가 붙은 항목은 제외합니다(모든 민감정보 제외를 보장하지는 않습니다). Plasma Klipper의 Meta+V 단축키와 겹칠 수 있으며 단축키는 자동으로 바꾸지 않습니다.")
-            }
 
-            Kirigami.Separator {
-                Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: Tr.t("처음부터 다시")
-            }
+                QQC2.ComboBox {
+                    id: uiLanguageBox
+                    objectName: "ui-language"
+                    Kirigami.FormData.label: Tr.t("표시 언어:")
+                    readonly property var codes: ["system", "ko", "en", "ja", "zh_hant", "zh_hans"]
+                    model: [
+                        Tr.t("시스템 언어 따르기 (기본값)"),
+                        "한국어",
+                        "English",
+                        "日本語",
+                        "繁體中文",
+                        "简体中文"
+                    ]
+                    currentIndex: Math.max(0, codes.indexOf(EasimeSettings.uiLanguage))
+                    onActivated: index => {
+                        EasimeSettings.applyUiLanguage(codes[index])
+                        currentIndex = Qt.binding(() => Math.max(0, codes.indexOf(EasimeSettings.uiLanguage)))
+                    }
+                }
 
-            QQC2.Button {
-                Kirigami.FormData.label: Tr.t("설정 초기화:")
-                text: Tr.t("easime 설정을 기본값으로 되돌리기")
-                icon.name: "edit-reset"
-                onClicked: confirmReset.open()
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                    wrapMode: Text.WordWrap
+                    text: Tr.t("설정한 언어로 이 창을 바로 표시합니다.")
+                }
+
+                Kirigami.Separator {
+                    Kirigami.FormData.isSection: true
+                    Kirigami.FormData.label: Tr.t("클립보드 기록")
+                }
+
+                QQC2.CheckBox {
+                    id: clipboardEnabled
+                    objectName: "clipboard-enabled"
+                    Kirigami.FormData.label: Tr.t("기록 사용:")
+                    text: Tr.t("복사한 텍스트를 메모리에 보관하기 (Super+V)")
+                    checked: EasimeSettings.clipboardEnabled
+                    onToggled: {
+                        EasimeSettings.applyClipboardEnabled(checked)
+                        checked = Qt.binding(() => EasimeSettings.clipboardEnabled)
+                    }
+                }
+
+                QQC2.SpinBox {
+                    id: clipboardMaxItems
+                    objectName: "clipboard-max-items"
+                    Kirigami.FormData.label: Tr.t("최대 보관 개수:")
+                    enabled: EasimeSettings.clipboardEnabled
+                    from: 10
+                    to: 200
+                    stepSize: 10
+                    editable: true
+                    value: EasimeSettings.clipboardMaxItems
+                    onValueModified: {
+                        EasimeSettings.applyClipboardMaxItems(value)
+                        value = Qt.binding(() => EasimeSettings.clipboardMaxItems)
+                    }
+                }
+
+                QQC2.CheckBox {
+                    id: clipboardExcludePasswords
+                    objectName: "clipboard-exclude-passwords"
+                    Kirigami.FormData.label: Tr.t("비밀번호 제외:")
+                    enabled: EasimeSettings.clipboardEnabled
+                    text: Tr.t("비밀번호 관리자가 표시한 항목 제외하기")
+                    checked: EasimeSettings.clipboardExcludePasswordHints
+                    onToggled: {
+                        EasimeSettings.applyClipboardExcludePasswordHints(checked)
+                        checked = Qt.binding(() => EasimeSettings.clipboardExcludePasswordHints)
+                    }
+                }
+
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                    wrapMode: Text.WordWrap
+                    text: Tr.t("디스크나 이미지에는 저장하지 않으며 비밀번호 관리자 표시가 붙은 항목은 제외합니다(모든 민감정보 제외를 보장하지는 않습니다). Plasma Klipper의 Meta+V 단축키와 겹칠 수 있으며 단축키는 자동으로 바꾸지 않습니다.")
+                }
+
+                Kirigami.Separator {
+                    Kirigami.FormData.isSection: true
+                    Kirigami.FormData.label: Tr.t("설정 백업 및 복원")
+                }
+
+                QQC2.TextField {
+                    id: backupPathField
+                    objectName: "backup-path"
+                    Kirigami.FormData.label: Tr.t("백업 파일:")
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 26
+                    text: EasimeSettings.defaultBackupPath
+                    selectByMouse: true
+                }
+
+                RowLayout {
+                    QQC2.Button {
+                        objectName: "export-settings"
+                        text: Tr.t("설정 내보내기")
+                        icon.name: "document-export"
+                        enabled: backupPathField.text.trim() !== ""
+                        onClicked: EasimeSettings.exportSettings(backupPathField.text)
+                    }
+                    QQC2.Button {
+                        objectName: "import-settings"
+                        text: Tr.t("설정 가져오기…")
+                        icon.name: "document-import"
+                        enabled: backupPathField.text.trim() !== ""
+                        onClicked: confirmImport.open()
+                    }
+                }
+
+                Kirigami.Separator {
+                    Kirigami.FormData.isSection: true
+                    Kirigami.FormData.label: Tr.t("진단 로그")
+                }
+
+                QQC2.CheckBox {
+                    id: debugKeyLog
+                    objectName: "debug-key-log"
+                    Kirigami.FormData.label: Tr.t("키 이벤트 로그:")
+                    text: Tr.t("로그 파일에 키 입력 흐름 기록하기")
+                    checked: EasimeSettings.debugKeyLog
+                    onToggled: {
+                        EasimeSettings.applyDebugKeyLog(checked)
+                        checked = Qt.binding(() => EasimeSettings.debugKeyLog)
+                    }
+                }
+
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                    wrapMode: Text.WordWrap
+                    text: Tr.t("문제 해결용입니다. 입력한 글자나 키 조합이 로그 파일에 남을 수 있으니 평소에는 꺼 두세요.")
+                }
+
+                Kirigami.Separator {
+                    Kirigami.FormData.isSection: true
+                    Kirigami.FormData.label: Tr.t("처음부터 다시")
+                }
+
+                QQC2.Button {
+                    Kirigami.FormData.label: Tr.t("설정 초기화:")
+                    text: Tr.t("easime 설정을 기본값으로 되돌리기")
+                    icon.name: "edit-reset"
+                    onClicked: confirmReset.open()
+                }
             }
         }
     }
@@ -282,6 +400,15 @@ Kirigami.ScrollablePage {
             .arg(page.undoInputMethod)
         standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
         onAccepted: EasimeSettings.undoActivation()
+    }
+
+    Kirigami.PromptDialog {
+        id: confirmImport
+
+        title: Tr.t("설정을 가져올까요?")
+        subtitle: Tr.t("선택한 파일의 설정으로 바꿉니다. 지금 설정 파일은 config.toml.bak으로 보관됩니다.")
+        standardButtons: Kirigami.Dialog.Ok | Kirigami.Dialog.Cancel
+        onAccepted: EasimeSettings.importSettings(backupPathField.text)
     }
 
     Kirigami.PromptDialog {

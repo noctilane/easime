@@ -111,6 +111,92 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.WordWrap
                 text: Tr.t("입력창을 누르거나 창을 옮길 때는 표시하지 않고, 사용자가 언어를 바꿀 때만 잠깐 나타납니다.")
             }
+
+            QQC2.ComboBox {
+                objectName: "theme-mode"
+                Kirigami.FormData.label: Tr.t("테마:")
+                readonly property var codes: ["system", "light", "dark", "high_contrast"]
+                model: [
+                    Tr.t("시스템 테마 따르기 (기본값)"),
+                    Tr.t("밝게"),
+                    Tr.t("어둡게"),
+                    Tr.t("고대비")
+                ]
+                currentIndex: Math.max(0, codes.indexOf(EasimeSettings.themeMode))
+                onActivated: index => {
+                    EasimeSettings.applyThemeMode(codes[index])
+                    currentIndex = Qt.binding(() => Math.max(0, codes.indexOf(EasimeSettings.themeMode)))
+                }
+            }
+
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                wrapMode: Text.WordWrap
+                text: Tr.t("후보 창과 상태 표시 상자에 적용됩니다.")
+            }
+        }
+
+        AdvancedSection {
+            Kirigami.FormLayout {
+                Layout.fillWidth: true
+
+                QQC2.SpinBox {
+                    objectName: "candidate-page-size"
+                    Kirigami.FormData.label: Tr.t("한 페이지 후보 수:")
+                    from: 5
+                    to: 9
+                    value: EasimeSettings.candidatePageSize
+                    onValueModified: {
+                        EasimeSettings.applyCandidatePageSize(value)
+                        value = Qt.binding(() => EasimeSettings.candidatePageSize)
+                    }
+                }
+
+                QQC2.ComboBox {
+                    objectName: "candidate-scale"
+                    Kirigami.FormData.label: Tr.t("후보 창 크기:")
+                    readonly property var codes: ["small", "normal", "large"]
+                    model: [
+                        Tr.t("작게"),
+                        Tr.t("보통 (기본값)"),
+                        Tr.t("크게")
+                    ]
+                    currentIndex: Math.max(0, codes.indexOf(EasimeSettings.candidateScale))
+                    onActivated: index => {
+                        EasimeSettings.applyCandidateScale(codes[index])
+                        currentIndex = Qt.binding(() => Math.max(0, codes.indexOf(EasimeSettings.candidateScale)))
+                    }
+                }
+
+                QQC2.ComboBox {
+                    objectName: "indicator-size"
+                    Kirigami.FormData.label: Tr.t("상태 표시 크기:")
+                    readonly property var codes: ["small", "normal", "large"]
+                    model: [
+                        Tr.t("작게"),
+                        Tr.t("보통 (기본값)"),
+                        Tr.t("크게")
+                    ]
+                    currentIndex: Math.max(0, codes.indexOf(EasimeSettings.indicatorSize))
+                    onActivated: index => {
+                        EasimeSettings.applyIndicatorSize(codes[index])
+                        currentIndex = Qt.binding(() => Math.max(0, codes.indexOf(EasimeSettings.indicatorSize)))
+                    }
+                }
+
+                QQC2.CheckBox {
+                    objectName: "hide-indicator-on-type"
+                    Kirigami.FormData.label: Tr.t("입력 시작 시 숨기기:")
+                    enabled: EasimeSettings.indicatorBox
+                    text: Tr.t("글자를 입력하기 시작하면 상태 표시 상자를 바로 숨기기")
+                    checked: EasimeSettings.hideIndicatorOnType
+                    onToggled: {
+                        EasimeSettings.applyHideIndicatorOnType(checked)
+                        checked = Qt.binding(() => EasimeSettings.hideIndicatorOnType)
+                    }
+                }
+            }
         }
     }
 }

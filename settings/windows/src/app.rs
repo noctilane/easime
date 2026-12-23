@@ -11,7 +11,10 @@
 
 use crate::install;
 use crate::tr::{self, Words};
-use easime_config::{BackspaceUnit, ToggleKey};
+use easime_config::{
+    BackspaceUnit, InitialLanguage, JapaneseKanaMode, JapanesePunctuationStyle, ThemeMode,
+    ToggleKey, UiLanguage, UiScale,
+};
 use easime_settings_model::dictionary::{self, DictionaryState};
 use easime_settings_model::model::{Failure, FailureKind, Model, SELECTABLE};
 use ime_core::Language;
@@ -46,6 +49,17 @@ impl Page {
         Page::Appearance,
     ];
 
+    fn index(self) -> usize {
+        match self {
+            Page::General => 0,
+            Page::Languages => 1,
+            Page::Shortcuts => 2,
+            Page::Korean => 3,
+            Page::Japanese => 4,
+            Page::Appearance => 5,
+        }
+    }
+
     fn tag(self) -> &'static str {
         match self {
             Page::General => "general",
@@ -73,6 +87,22 @@ impl Page {
     }
 }
 
+/// Display language choices on the General page.
+const UI_LANGUAGES: [(UiLanguage, &str); 6] = [
+    (UiLanguage::System, "시스템 언어 따르기 (기본값)"),
+    (UiLanguage::Ko, "한국어"),
+    (UiLanguage::En, "English"),
+    (UiLanguage::Ja, "日本語"),
+    (UiLanguage::ZhHant, "繁體中文"),
+    (UiLanguage::ZhHans, "简体中文"),
+];
+
+/// Startup initial language choices on the Languages page.
+const INITIAL_LANGUAGES: [(InitialLanguage, &str); 2] = [
+    (InitialLanguage::FirstEnabled, "처음 켠 언어 (기본값)"),
+    (InitialLanguage::English, "항상 영어로 시작"),
+];
+
 /// The choices of the Shortcuts page, in the order shown.
 const TOGGLE_KEYS: [(ToggleKey, &str); 3] = [
     (ToggleKey::Hangul, "한/영 키"),
@@ -95,6 +125,36 @@ const BACKSPACE: [(BackspaceUnit, &str); 2] = [
     (BackspaceUnit::Syllable, "글자 단위 (한 → 지움)"),
 ];
 
+/// Default kana mode choices on the Japanese page.
+const JAPANESE_KANA_MODES: [(JapaneseKanaMode, &str); 2] = [
+    (JapaneseKanaMode::Hiragana, "히라가나 (あ, 기본값)"),
+    (JapaneseKanaMode::Katakana, "가타카나 (ア)"),
+];
+
+/// Punctuation style choices on the Japanese page.
+const JAPANESE_PUNCTUATION_STYLES: [(JapanesePunctuationStyle, &str); 2] = [
+    (
+        JapanesePunctuationStyle::Japanese,
+        "일본어 문장부호 (、。・, 기본값)",
+    ),
+    (JapanesePunctuationStyle::Ascii, "영문 문장부호 (, . /)"),
+];
+
+/// Theme choices on the Appearance page.
+const THEME_MODES: [(ThemeMode, &str); 4] = [
+    (ThemeMode::System, "시스템 테마 따르기 (기본값)"),
+    (ThemeMode::Light, "밝게"),
+    (ThemeMode::Dark, "어둡게"),
+    (ThemeMode::HighContrast, "고대비"),
+];
+
+/// Popup and indicator scale choices on the Appearance page.
+const UI_SCALES: [(UiScale, &str); 3] = [
+    (UiScale::Small, "작게"),
+    (UiScale::Normal, "보통 (기본값)"),
+    (UiScale::Large, "크게"),
+];
+
 /// What a language is called in the list: in its own script, like the KDE window.
 fn language_name(words: &Words, language: Language) -> String {
     match language {
@@ -114,19 +174,56 @@ fn dictionary_dirs() -> Vec<PathBuf> {
     )
 }
 
+/// Effective display language: CLI `--ui-language=` wins, then saved setting,
+/// then OS language, then English.
+fn resolve_language(cli: Option<&str>, saved: UiLanguage) -> &'static str {
+    if let Some(lang) = cli.and_then(tr::pick) {
+        return lang;
+    }
+    if let Some(tag) = saved.tag() {
+        return tag;
+    }
+    tr::detect(None, &easime_config::system_language_tags())
+}
+
 pub enum Message {
     Show(Option<String>),
+    ToggleAdvanced(usize, bool),
+    UiLanguage(Option<usize>),
+    DebugKeyLog(bool),
+    OpenFolder(PathBuf),
+    BackupPathChanged(String),
+    ExportSettings,
+    AskImportSettings,
+    ImportSettings(ContentDialogResult),
     Language(Language, bool),
     Move(Language, bool),
+    InitialLanguage(Option<usize>),
+    WindowsShareMode(bool),
     ToggleKey(Option<usize>),
     RightCtrlHanja(bool),
+    ShiftSpaceToggle(bool),
+    CtrlSpaceToggle(bool),
+    CapsLockToggle(bool),
+    F9Hanja(bool),
+    ShortcutTestText(String),
     SwitchMode(Option<usize>),
     Backspace(Option<usize>),
+    KoreanConsonantSymbols(bool),
     JapaneseLearning(bool),
+    JapaneseKanaMode(Option<usize>),
+    JapanesePunctuationStyle(Option<usize>),
+    JapaneseCommitPunctuation(bool),
+    JapaneseQuickConversionKeys(bool),
     AskClearLearning,
     ClearLearning(ContentDialogResult),
     IndicatorBox(bool),
     IndicatorSeconds(Option<f64>),
+    ThemeMode(Option<usize>),
+    CandidatePageSize(Option<f64>),
+    CandidateScale(Option<usize>),
+    IndicatorSize(Option<usize>),
+    HideIndicatorOnType(bool),
     Reload,
     AskReset,
     Reset(ContentDialogResult),
@@ -142,15 +239,28 @@ struct Notice {
 
 pub struct Settings {
     model: Model,
+    cli_ui_language: Option<String>,
     words: Words,
     page: Page,
+    advanced_open: [bool; 6],
     notice: Option<Notice>,
     dictionary: DictionaryState,
+    backup_path: String,
+    shortcut_test_text: String,
     confirming_reset: bool,
+    confirming_import: bool,
     confirming_clear_learning: bool,
 }
 
 impl Settings {
+    fn refresh_words(&mut self) {
+        let lang = resolve_language(
+            self.cli_ui_language.as_deref(),
+            self.model.config().general.ui_language,
+        );
+        self.words = Words::new(lang);
+    }
+
     fn problem(words: &Words, failure: &Failure) -> Notice {
         let text = match failure.kind {
             FailureKind::NoHome => words.t("홈 폴더를 찾지 못해 설정을 저장할 수 없습니다."),
@@ -197,22 +307,31 @@ impl Component for Settings {
     type Message = Message;
 
     fn create(_input: &(), _context: &ComponentContext<Self>) -> Self {
-        let requested = tr::requested(std::env::args());
-        let words = Words::new(tr::detect(
-            requested.as_deref(),
-            &easime_config::system_language_tags(),
-        ));
+        let cli_ui_language = tr::requested(std::env::args());
         let model = Model::open(easime_config::config_path());
+        let words = Words::new(resolve_language(
+            cli_ui_language.as_deref(),
+            model.config().general.ui_language,
+        ));
         let notice = model
             .problem()
             .map(|failure| Settings::problem(&words, failure));
+        let backup_path = model
+            .default_backup_path()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
         Settings {
             model,
+            cli_ui_language,
             words,
             page: Page::General,
+            advanced_open: [false; 6],
             notice,
             dictionary: dictionary::inspect(&dictionary_dirs()),
+            backup_path,
+            shortcut_test_text: String::new(),
             confirming_reset: false,
+            confirming_import: false,
             confirming_clear_learning: false,
         }
     }
@@ -225,8 +344,99 @@ impl Component for Settings {
                 }
                 return;
             }
+            Message::ToggleAdvanced(index, expanded) => {
+                if let Some(slot) = self.advanced_open.get_mut(index) {
+                    *slot = expanded;
+                }
+                return;
+            }
+            Message::UiLanguage(index) => {
+                let Some(&(language, _)) = index.and_then(|i| UI_LANGUAGES.get(i)) else {
+                    return;
+                };
+                if language == self.model.config().general.ui_language {
+                    return;
+                }
+                let saved = self.model.set_ui_language(language);
+                if saved.is_ok() {
+                    self.refresh_words();
+                }
+                saved
+            }
+            Message::DebugKeyLog(on) => {
+                if on == self.model.config().general.debug_key_log {
+                    return;
+                }
+                self.model.set_debug_key_log(on)
+            }
+            Message::OpenFolder(dir) => {
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
+                return;
+            }
+            Message::BackupPathChanged(text) => {
+                self.backup_path = text;
+                return;
+            }
+            Message::ExportSettings => {
+                let target = PathBuf::from(self.backup_path.trim());
+                self.notice = Some(match self.model.export_to(&target) {
+                    Ok(()) => Notice {
+                        text: self
+                            .words
+                            .t1("설정을 %1에 내보냈습니다.", &target.display().to_string()),
+                        severity: InfoBarSeverity::Success,
+                    },
+                    Err(failure) => self.failed(&failure),
+                });
+                return;
+            }
+            Message::AskImportSettings => {
+                self.confirming_import = true;
+                return;
+            }
+            Message::ImportSettings(answer) => {
+                self.confirming_import = false;
+                if answer != ContentDialogResult::Primary {
+                    return;
+                }
+                let source = PathBuf::from(self.backup_path.trim());
+                self.notice = Some(match self.model.import_from(&source) {
+                    Ok(Some(backup)) => {
+                        self.refresh_words();
+                        Notice {
+                            text: self.words.t1(
+                                "설정을 가져왔습니다. 이전 파일은 %1에 보관했습니다.",
+                                &backup.display().to_string(),
+                            ),
+                            severity: InfoBarSeverity::Success,
+                        }
+                    }
+                    Ok(None) => {
+                        self.refresh_words();
+                        self.done("설정을 가져왔습니다.")
+                    }
+                    Err(failure) => self.failed(&failure),
+                });
+                return;
+            }
             Message::Language(language, on) => self.model.set_language_enabled(language, on),
             Message::Move(language, up) => self.model.move_language(language, up),
+            Message::InitialLanguage(index) => {
+                let Some(&(initial, _)) = index.and_then(|i| INITIAL_LANGUAGES.get(i)) else {
+                    return;
+                };
+                if initial == self.model.config().languages.initial {
+                    return;
+                }
+                self.model.set_initial_language(initial)
+            }
+            Message::WindowsShareMode(on) => {
+                if on == self.model.config().languages.share_mode {
+                    return;
+                }
+                self.model.set_share_mode(on)
+            }
             Message::ToggleKey(index) => {
                 let Some(&(key, _)) = index.and_then(|i| TOGGLE_KEYS.get(i)) else {
                     return;
@@ -241,6 +451,34 @@ impl Component for Settings {
                     return;
                 }
                 self.model.set_right_ctrl_hanja(on)
+            }
+            Message::ShiftSpaceToggle(on) => {
+                if on == self.model.config().shortcuts.shift_space_toggle {
+                    return;
+                }
+                self.model.set_shift_space_toggle(on)
+            }
+            Message::CtrlSpaceToggle(on) => {
+                if on == self.model.config().shortcuts.ctrl_space_toggle {
+                    return;
+                }
+                self.model.set_ctrl_space_toggle(on)
+            }
+            Message::CapsLockToggle(on) => {
+                if on == self.model.config().shortcuts.caps_lock_toggle {
+                    return;
+                }
+                self.model.set_caps_lock_toggle(on)
+            }
+            Message::F9Hanja(on) => {
+                if on == self.model.config().shortcuts.f9_hanja {
+                    return;
+                }
+                self.model.set_f9_hanja(on)
+            }
+            Message::ShortcutTestText(text) => {
+                self.shortcut_test_text = text;
+                return;
             }
             Message::SwitchMode(index) => {
                 let Some(&(mode, _)) = index.and_then(|i| SWITCH_MODES.get(i)) else {
@@ -260,11 +498,48 @@ impl Component for Settings {
                 }
                 self.model.set_backspace(unit)
             }
+            Message::KoreanConsonantSymbols(on) => {
+                if on == self.model.config().korean.consonant_symbols {
+                    return;
+                }
+                self.model.set_korean_consonant_symbols(on)
+            }
             Message::JapaneseLearning(on) => {
                 if on == self.model.config().japanese.learning {
                     return;
                 }
                 self.model.set_japanese_learning(on)
+            }
+            Message::JapaneseKanaMode(index) => {
+                let Some(&(mode, _)) = index.and_then(|i| JAPANESE_KANA_MODES.get(i)) else {
+                    return;
+                };
+                if mode == self.model.config().japanese.kana_mode {
+                    return;
+                }
+                self.model.set_japanese_kana_mode(mode)
+            }
+            Message::JapanesePunctuationStyle(index) => {
+                let Some(&(style, _)) = index.and_then(|i| JAPANESE_PUNCTUATION_STYLES.get(i))
+                else {
+                    return;
+                };
+                if style == self.model.config().japanese.punctuation_style {
+                    return;
+                }
+                self.model.set_japanese_punctuation_style(style)
+            }
+            Message::JapaneseCommitPunctuation(on) => {
+                if on == self.model.config().japanese.commit_punctuation {
+                    return;
+                }
+                self.model.set_japanese_commit_punctuation(on)
+            }
+            Message::JapaneseQuickConversionKeys(on) => {
+                if on == self.model.config().japanese.quick_conversion_keys {
+                    return;
+                }
+                self.model.set_japanese_quick_conversion_keys(on)
             }
             Message::AskClearLearning => {
                 self.confirming_clear_learning = true;
@@ -301,8 +576,52 @@ impl Component for Settings {
                 }
                 self.model.set_indicator_ms(milliseconds)
             }
+            Message::ThemeMode(index) => {
+                let Some(&(mode, _)) = index.and_then(|i| THEME_MODES.get(i)) else {
+                    return;
+                };
+                if mode == self.model.config().appearance.theme {
+                    return;
+                }
+                self.model.set_theme(mode)
+            }
+            Message::CandidatePageSize(value) => {
+                let Some(value) = value.filter(|v| v.is_finite()) else {
+                    return;
+                };
+                let size = (value.clamp(5.0, 9.0).round()) as u8;
+                if usize::from(size) == self.model.config().appearance.clamped_page_size() {
+                    return;
+                }
+                self.model.set_candidate_page_size(size)
+            }
+            Message::CandidateScale(index) => {
+                let Some(&(scale, _)) = index.and_then(|i| UI_SCALES.get(i)) else {
+                    return;
+                };
+                if scale == self.model.config().appearance.candidate_scale {
+                    return;
+                }
+                self.model.set_candidate_scale(scale)
+            }
+            Message::IndicatorSize(index) => {
+                let Some(&(scale, _)) = index.and_then(|i| UI_SCALES.get(i)) else {
+                    return;
+                };
+                if scale == self.model.config().appearance.indicator_size {
+                    return;
+                }
+                self.model.set_indicator_size(scale)
+            }
+            Message::HideIndicatorOnType(on) => {
+                if on == self.model.config().appearance.hide_indicator_on_type {
+                    return;
+                }
+                self.model.set_hide_indicator_on_type(on)
+            }
             Message::Reload => {
                 self.model.reload();
+                self.refresh_words();
                 self.dictionary = dictionary::inspect(&dictionary_dirs());
                 self.notice = Some(match self.model.problem() {
                     Some(failure) => Settings::problem(&self.words, failure),
@@ -320,14 +639,20 @@ impl Component for Settings {
                     return;
                 }
                 self.notice = Some(match self.model.reset_to_defaults() {
-                    Ok(Some(backup)) => Notice {
-                        text: self.words.t1(
-                            "기본값으로 되돌렸습니다. 이전 파일은 %1에 보관했습니다.",
-                            &backup.display().to_string(),
-                        ),
-                        severity: InfoBarSeverity::Success,
-                    },
-                    Ok(None) => self.done("기본값으로 되돌렸습니다."),
+                    Ok(Some(backup)) => {
+                        self.refresh_words();
+                        Notice {
+                            text: self.words.t1(
+                                "기본값으로 되돌렸습니다. 이전 파일은 %1에 보관했습니다.",
+                                &backup.display().to_string(),
+                            ),
+                            severity: InfoBarSeverity::Success,
+                        }
+                    }
+                    Ok(None) => {
+                        self.refresh_words();
+                        self.done("기본값으로 되돌렸습니다.")
+                    }
                     Err(failure) => self.failed(&failure),
                 });
                 return;
@@ -410,6 +735,53 @@ fn paragraph(text: String) -> View {
 }
 
 impl Settings {
+    fn advanced_section(
+        &self,
+        page: Page,
+        context: &mut ViewContext<Self>,
+        children: Vec<View>,
+    ) -> View {
+        let index = page.index();
+        Expander::new()
+            .horizontal_alignment(HorizontalAlignment::Stretch)
+            .is_expanded(self.advanced_open[index])
+            .on_is_expanded_changed(
+                context.callback(move |expanded| Message::ToggleAdvanced(index, expanded)),
+            )
+            .slots([
+                SlotView::new(ExpanderSlot::Header, label(self.words.t("고급 설정"))),
+                SlotView::new(
+                    ExpanderSlot::Content,
+                    StackPanel::new()
+                        .spacing(12.0)
+                        .horizontal_alignment(HorizontalAlignment::Stretch)
+                        .keyed_children(children.into_iter().enumerate()),
+                ),
+            ])
+    }
+
+    fn path_with_open_button(
+        &self,
+        path: Option<PathBuf>,
+        context: &mut ViewContext<Self>,
+    ) -> View {
+        let w = &self.words;
+        let display = path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| w.t("(없음)"));
+        let parent = path.as_deref().and_then(|p| p.parent()).map(PathBuf::from);
+        let mut items = vec![paragraph(display)];
+        if let Some(dir) = parent {
+            items.push(
+                Button::new()
+                    .on_click(context.callback(move |()| Message::OpenFolder(dir.clone())))
+                    .content(w.t("폴더 열기")),
+            );
+        }
+        row(items)
+    }
+
     fn page_view(&self, context: &mut ViewContext<Self>) -> View {
         let w = &self.words;
         let mut views = vec![heading(w.t(self.page.title()))];
@@ -472,14 +844,10 @@ impl Settings {
                 "이 설정 창의 번역은 초안이며 원어민 검토를 거치지 않았습니다.",
             )));
         }
-        let path = |path: Option<PathBuf>| {
-            path.map(|p| p.display().to_string())
-                .unwrap_or_else(|| w.t("(없음)"))
-        };
         views.push(label(w.t("설정 파일:")));
-        views.push(paragraph(path(self.model.path().map(PathBuf::from))));
+        views.push(self.path_with_open_button(self.model.path().map(PathBuf::from), context));
         views.push(label(w.t("로그 파일:")));
-        views.push(paragraph(path(easime_config::log_path())));
+        views.push(self.path_with_open_button(easime_config::log_path(), context));
         views.push(label(w.t("직접 고쳤다면:")));
         views.push(
             Button::new()
@@ -522,12 +890,58 @@ impl Settings {
         };
         views.push(paragraph(dictionary));
 
-        views.push(heading(w.t("처음부터 다시")));
-        views.push(label(w.t("설정 초기화:")));
-        views.push(
+        let current_ui_lang = self.model.config().general.ui_language;
+        let has_backup_path = !self.backup_path.trim().is_empty();
+        let advanced = vec![
+            ComboBox::new()
+                .items_source(UI_LANGUAGES.iter().map(|(_, text)| w.t(text)))
+                .selected_index(UI_LANGUAGES.iter().position(|(l, _)| *l == current_ui_lang))
+                .on_selection_changed(context.callback(Message::UiLanguage))
+                .min_width(240.0)
+                .slot(ComboBoxSlot::Header, w.t("표시 언어:")),
+            paragraph(w.t("설정한 언어로 이 창을 바로 표시합니다.")),
+            label(w.t("설정 백업 및 복원")),
+            TextBox::new()
+                .text(self.backup_path.clone())
+                .on_text_changed(context.callback(Message::BackupPathChanged))
+                .slot(TextBoxSlot::Header, w.t("백업 파일:")),
+            row(vec![
+                Button::new()
+                    .is_enabled(has_backup_path)
+                    .on_click(context.callback(|()| Message::ExportSettings))
+                    .content(w.t("설정 내보내기")),
+                Button::new()
+                    .is_enabled(has_backup_path)
+                    .on_click(context.callback(|()| Message::AskImportSettings))
+                    .content(w.t("설정 가져오기…")),
+            ]),
+            label(w.t("진단 로그")),
+            ToggleSwitch::new()
+                .is_on(self.model.config().general.debug_key_log)
+                .on_toggled(context.callback(Message::DebugKeyLog))
+                .automation_name(w.t("로그 파일에 키 입력 흐름 기록하기"))
+                .slot(ToggleSwitchSlot::Header, w.t("키 이벤트 로그:")),
+            paragraph(w.t(
+                "문제 해결용입니다. 입력한 글자나 키 조합이 로그 파일에 남을 수 있으니 평소에는 꺼 두세요.",
+            )),
+            label(w.t("처음부터 다시")),
+            label(w.t("설정 초기화:")),
             Button::new()
                 .on_click(context.callback(|()| Message::AskReset))
                 .content(w.t("easime 설정을 기본값으로 되돌리기")),
+        ];
+        views.push(self.advanced_section(Page::General, context, advanced));
+
+        views.push(
+            ContentDialog::new()
+                .is_open(self.confirming_import)
+                .title(w.t("설정을 가져올까요?"))
+                .primary_button_text(w.t("확인"))
+                .close_button_text(w.t("취소"))
+                .on_closed(context.callback(Message::ImportSettings))
+                .content(paragraph(w.t(
+                    "선택한 파일의 설정으로 바꿉니다. 지금 설정 파일은 config.toml.bak으로 보관됩니다.",
+                ))),
         );
         views.push(
             ContentDialog::new()
@@ -588,14 +1002,37 @@ impl Settings {
         if enabled.is_empty() {
             views.push(paragraph(w.t("켜진 언어가 없어 영어로만 입력합니다.")));
         }
+
+        let initial = self.model.config().languages.initial;
+        let advanced = vec![
+            ComboBox::new()
+                .items_source(INITIAL_LANGUAGES.iter().map(|(_, text)| w.t(text)))
+                .selected_index(INITIAL_LANGUAGES.iter().position(|(l, _)| *l == initial))
+                .on_selection_changed(context.callback(Message::InitialLanguage))
+                .min_width(240.0)
+                .slot(ComboBoxSlot::Header, w.t("시작 언어:")),
+            paragraph(w.t(
+                "입력기가 처음 시작할 때의 언어입니다. '처음 켠 언어'는 위 목록의 첫 번째 언어로 시작합니다.",
+            )),
+            ToggleSwitch::new()
+                .is_on(self.model.config().languages.share_mode)
+                .on_toggled(context.callback(Message::WindowsShareMode))
+                .automation_name(w.t("모든 앱에서 같은 입력 언어 유지하기"))
+                .slot(ToggleSwitchSlot::Header, w.t("창 간 언어 공유:")),
+            paragraph(w.t(
+                "끄면 앱이나 창마다 다른 입력 언어를 유지할 수 있습니다.",
+            )),
+        ];
+        views.push(self.advanced_section(Page::Languages, context, advanced));
         views
     }
 
     fn shortcuts(&self, context: &mut ViewContext<Self>) -> Vec<View> {
         let w = &self.words;
-        let current = self.model.config().shortcuts.toggle_key;
+        let shortcuts = &self.model.config().shortcuts;
+        let current = shortcuts.toggle_key;
         let mode = self.model.config().languages.switch;
-        vec![
+        let mut views = vec![
             RadioButtons::new()
                 .items_source(TOGGLE_KEYS.iter().map(|(_, text)| w.t(text)))
                 .selected_index(TOGGLE_KEYS.iter().position(|(key, _)| *key == current))
@@ -613,20 +1050,52 @@ impl Settings {
                 "전환 키를 한 번 누르면 영어와 마지막으로 쓴 언어 사이를 오갑니다. 한국어와 영어를 섞어 쓸 때 늘 한 번이면 됩니다. Shift를 누른 채 전환 키를 누르면 다음 언어로 갑니다. 순환을 고르면 전환 키가 영어, 한국어, 일본어 순서로 한 바퀴씩 돕니다. 켠 언어가 영어와 하나뿐이면 두 방식이 같습니다.",
             )),
             ToggleSwitch::new()
-                .is_on(self.model.config().shortcuts.right_ctrl_hanja)
+                .is_on(shortcuts.right_ctrl_hanja)
                 .on_toggled(context.callback(Message::RightCtrlHanja))
                 .automation_name(w.t("오른쪽 Ctrl을 혼자 눌렀다 떼면 한자/기호 후보 열기"))
                 .slot(ToggleSwitchSlot::Header, w.t("한자/기호 변환:")),
             paragraph(w.t(
                 "오른쪽 Ctrl과 다른 키를 함께 누르는 단축키는 그대로 동작합니다.",
             )),
-        ]
+            TextBox::new()
+                .text(self.shortcut_test_text.clone())
+                .placeholder_text(w.t("여기에 직접 입력해 단축키와 전환을 확인해 보세요"))
+                .on_text_changed(context.callback(Message::ShortcutTestText))
+                .slot(TextBoxSlot::Header, w.t("입력 테스트:")),
+        ];
+
+        let advanced = vec![
+            label(w.t("추가 언어 전환 키:")),
+            CheckBox::new()
+                .is_checked(shortcuts.shift_space_toggle)
+                .on_is_checked_changed(context.callback(Message::ShiftSpaceToggle))
+                .content(w.t("Shift+Space로 언어 전환하기")),
+            CheckBox::new()
+                .is_checked(shortcuts.ctrl_space_toggle)
+                .on_is_checked_changed(context.callback(Message::CtrlSpaceToggle))
+                .content(w.t("Ctrl+Space로 언어 전환하기")),
+            CheckBox::new()
+                .is_checked(shortcuts.caps_lock_toggle)
+                .on_is_checked_changed(context.callback(Message::CapsLockToggle))
+                .content(w.t("Caps Lock으로 언어 전환하기")),
+            paragraph(w.t(
+                "보조 전환 키를 켜면 기본 전환 키와 함께 동작합니다. 앱이나 시스템의 기존 단축키와 겹칠 수 있으니 필요한 것만 켜세요.",
+            )),
+            label(w.t("추가 한자/기호 키:")),
+            CheckBox::new()
+                .is_checked(shortcuts.f9_hanja)
+                .on_is_checked_changed(context.callback(Message::F9Hanja))
+                .content(w.t("F9 키로 한자/기호 후보 열기")),
+        ];
+        views.push(self.advanced_section(Page::Shortcuts, context, advanced));
+        views
     }
 
     fn korean(&self, context: &mut ViewContext<Self>) -> Vec<View> {
         let w = &self.words;
-        let current = self.model.config().korean.backspace;
-        vec![
+        let korean = &self.model.config().korean;
+        let current = korean.backspace;
+        let mut views = vec![
             RadioButtons::new()
                 .items_source(BACKSPACE.iter().map(|(_, text)| w.t(text)))
                 .selected_index(BACKSPACE.iter().position(|(unit, _)| *unit == current))
@@ -635,15 +1104,28 @@ impl Settings {
             paragraph(w.t(
                 "글자를 조합하는 중에만 적용됩니다. 이미 입력을 마친 글자는 앱의 Backspace 동작을 따릅니다.",
             )),
-        ]
+        ];
+
+        let advanced = vec![
+            ToggleSwitch::new()
+                .is_on(korean.consonant_symbols)
+                .on_toggled(context.callback(Message::KoreanConsonantSymbols))
+                .automation_name(w.t("자음만 입력하고 한자 키를 누르면 특수문자·기호 후보 열기"))
+                .slot(ToggleSwitchSlot::Header, w.t("자음 기호 입력:")),
+            paragraph(w.t(
+                "ㄱ·ㄴ·ㅁ 같은 자음 한 글자 뒤 한자 키로 문장부호·도형·화살표 등을 입력합니다.",
+            )),
+        ];
+        views.push(self.advanced_section(Page::Korean, context, advanced));
+        views
     }
 
     fn japanese(&self, context: &mut ViewContext<Self>) -> Vec<View> {
         let w = &self.words;
-        let learning = self.model.config().japanese.learning;
-        vec![
+        let japanese = &self.model.config().japanese;
+        let mut views = vec![
             ToggleSwitch::new()
-                .is_on(learning)
+                .is_on(japanese.learning)
                 .on_toggled(context.callback(Message::JapaneseLearning))
                 .automation_name(w.t("마지막으로 고른 후보를 첫 후보로 기억하기"))
                 .slot(ToggleSwitchSlot::Header, w.t("변환 학습:")),
@@ -654,6 +1136,49 @@ impl Settings {
             Button::new()
                 .on_click(context.callback(|()| Message::AskClearLearning))
                 .content(w.t("기록 지우기")),
+        ];
+
+        let advanced = vec![
+            ComboBox::new()
+                .items_source(JAPANESE_KANA_MODES.iter().map(|(_, text)| w.t(text)))
+                .selected_index(
+                    JAPANESE_KANA_MODES
+                        .iter()
+                        .position(|(m, _)| *m == japanese.kana_mode),
+                )
+                .on_selection_changed(context.callback(Message::JapaneseKanaMode))
+                .min_width(240.0)
+                .slot(ComboBoxSlot::Header, w.t("기본 가나 모드:")),
+            ComboBox::new()
+                .items_source(
+                    JAPANESE_PUNCTUATION_STYLES
+                        .iter()
+                        .map(|(_, text)| w.t(text)),
+                )
+                .selected_index(
+                    JAPANESE_PUNCTUATION_STYLES
+                        .iter()
+                        .position(|(s, _)| *s == japanese.punctuation_style),
+                )
+                .on_selection_changed(context.callback(Message::JapanesePunctuationStyle))
+                .min_width(240.0)
+                .slot(ComboBoxSlot::Header, w.t("문장부호 스타일:")),
+            ToggleSwitch::new()
+                .is_on(japanese.commit_punctuation)
+                .on_toggled(context.callback(Message::JapaneseCommitPunctuation))
+                .automation_name(w.t("문장부호를 입력하면 조합 중인 가나를 바로 확정하기"))
+                .slot(ToggleSwitchSlot::Header, w.t("문장부호 자동 확정:")),
+            ToggleSwitch::new()
+                .is_on(japanese.quick_conversion_keys)
+                .on_toggled(context.callback(Message::JapaneseQuickConversionKeys))
+                .automation_name(
+                    w.t("F6(히라가나)·F7(가타카나)·F8(반각)·F9(전각)·F10(영문) 사용하기"),
+                )
+                .slot(ToggleSwitchSlot::Header, w.t("빠른 변환 키:")),
+        ];
+        views.push(self.advanced_section(Page::Japanese, context, advanced));
+
+        views.push(
             ContentDialog::new()
                 .is_open(self.confirming_clear_learning)
                 .title(w.t("일본어 학습 기록을 지울까요?"))
@@ -663,13 +1188,14 @@ impl Settings {
                 .content(paragraph(w.t(
                     "이 기기에 저장된 일본어 후보 학습 기록을 삭제합니다. 설정 파일과 사전은 바뀌지 않습니다.",
                 ))),
-        ]
+        );
+        views
     }
 
     fn appearance(&self, context: &mut ViewContext<Self>) -> Vec<View> {
         let w = &self.words;
         let appearance = &self.model.config().appearance;
-        vec![
+        let mut views = vec![
             ToggleSwitch::new()
                 .is_on(appearance.indicator_box)
                 .on_toggled(context.callback(Message::IndicatorBox))
@@ -688,6 +1214,55 @@ impl Settings {
             paragraph(w.t(
                 "입력창을 누르거나 창을 옮길 때는 표시하지 않고, 사용자가 언어를 바꿀 때만 잠깐 나타납니다.",
             )),
-        ]
+            ComboBox::new()
+                .items_source(THEME_MODES.iter().map(|(_, text)| w.t(text)))
+                .selected_index(
+                    THEME_MODES
+                        .iter()
+                        .position(|(m, _)| *m == appearance.theme),
+                )
+                .on_selection_changed(context.callback(Message::ThemeMode))
+                .min_width(240.0)
+                .slot(ComboBoxSlot::Header, w.t("테마:")),
+            paragraph(w.t("후보 창과 상태 표시 상자에 적용됩니다.")),
+        ];
+
+        let advanced = vec![
+            NumberBox::new()
+                .minimum(5.0)
+                .maximum(9.0)
+                .value(appearance.clamped_page_size() as f64)
+                .on_value_changed(context.callback(Message::CandidatePageSize))
+                .automation_name(w.t("한 페이지 후보 수:"))
+                .slot(NumberBoxSlot::Header, w.t("한 페이지 후보 수:")),
+            ComboBox::new()
+                .items_source(UI_SCALES.iter().map(|(_, text)| w.t(text)))
+                .selected_index(
+                    UI_SCALES
+                        .iter()
+                        .position(|(s, _)| *s == appearance.candidate_scale),
+                )
+                .on_selection_changed(context.callback(Message::CandidateScale))
+                .min_width(240.0)
+                .slot(ComboBoxSlot::Header, w.t("후보 창 크기:")),
+            ComboBox::new()
+                .items_source(UI_SCALES.iter().map(|(_, text)| w.t(text)))
+                .selected_index(
+                    UI_SCALES
+                        .iter()
+                        .position(|(s, _)| *s == appearance.indicator_size),
+                )
+                .on_selection_changed(context.callback(Message::IndicatorSize))
+                .min_width(240.0)
+                .slot(ComboBoxSlot::Header, w.t("상태 표시 크기:")),
+            ToggleSwitch::new()
+                .is_on(appearance.hide_indicator_on_type)
+                .is_enabled(appearance.indicator_box)
+                .on_toggled(context.callback(Message::HideIndicatorOnType))
+                .automation_name(w.t("글자를 입력하기 시작하면 상태 표시 상자를 바로 숨기기"))
+                .slot(ToggleSwitchSlot::Header, w.t("입력 시작 시 숨기기:")),
+        ];
+        views.push(self.advanced_section(Page::Appearance, context, advanced));
+        views
     }
 }

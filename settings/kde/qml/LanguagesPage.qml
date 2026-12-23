@@ -161,5 +161,34 @@ Kirigami.ScrollablePage {
                 ? Tr.t("전환 순서: %1").arg(page.cycle)
                 : Tr.t("켜진 언어가 없어 영어로만 입력합니다.")
         }
+
+        AdvancedSection {
+            Kirigami.FormLayout {
+                Layout.fillWidth: true
+
+                QQC2.ComboBox {
+                    id: initialLanguageBox
+                    objectName: "initial-language"
+                    Kirigami.FormData.label: Tr.t("시작 언어:")
+                    readonly property var codes: ["first_enabled", "english"]
+                    model: [
+                        Tr.t("처음 켠 언어 (기본값)"),
+                        Tr.t("항상 영어로 시작")
+                    ]
+                    currentIndex: Math.max(0, codes.indexOf(EasimeSettings.initialLanguage))
+                    onActivated: index => {
+                        EasimeSettings.applyInitialLanguage(codes[index])
+                        currentIndex = Qt.binding(() => Math.max(0, codes.indexOf(EasimeSettings.initialLanguage)))
+                    }
+                }
+
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                    wrapMode: Text.WordWrap
+                    text: Tr.t("입력기가 처음 시작할 때의 언어입니다. '처음 켠 언어'는 위 목록의 첫 번째 언어로 시작합니다.")
+                }
+            }
+        }
     }
 }

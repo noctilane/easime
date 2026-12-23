@@ -611,11 +611,11 @@ var table = {
     "zh-Hant": "保留紀錄：",
     "zh-Hans": "保留记录："
   },
-  "복사한 텍스트를 메모리에 보관하기 (최대 50개, Super+V)": {
-    "en": "Keep copied text in memory (up to 50 items, Super+V)",
-    "ja": "コピーしたテキストをメモリに保持する (最大50件、Super+V)",
-    "zh-Hant": "將複製的文字保存在記憶體中（最多 50 筆，Super+V）",
-    "zh-Hans": "将复制的文本保存在内存中（最多 50 条，Super+V）"
+  "복사한 텍스트를 메모리에 보관하기 (Super+V)": {
+    "en": "Keep copied text in memory (Super+V)",
+    "ja": "コピーしたテキストをメモリに保持する (Super+V)",
+    "zh-Hant": "將複製的文字保存在記憶體中（Super+V）",
+    "zh-Hans": "将复制的文本保存在内存中（Super+V）"
   },
   "디스크나 이미지에는 저장하지 않으며 비밀번호 관리자 표시가 붙은 항목은 제외합니다(모든 민감정보 제외를 보장하지는 않습니다). Plasma Klipper의 Meta+V 단축키와 겹칠 수 있으며 단축키는 자동으로 바꾸지 않습니다.": {
     "en": "Nothing is saved to disk and images are skipped. Entries marked by password managers are excluded (this cannot guarantee every secret is excluded). Super+V may conflict with Plasma Klipper's Meta+V shortcut; shortcuts are never changed automatically.",
@@ -640,6 +640,384 @@ var table = {
     "ja": "右Ctrlと他のキーを組み合わせるショートカットはそのまま動作します。",
     "zh-Hant": "右 Ctrl 搭配其他按鍵的快捷鍵仍會照常運作。",
     "zh-Hans": "右 Ctrl 搭配其他按键的快捷键仍会照常工作。"
+  },
+  "고급 설정": {
+    "en": "Advanced settings",
+    "ja": "詳細設定",
+    "zh-Hant": "進階設定",
+    "zh-Hans": "高级设置"
+  },
+  "표시 언어:": {
+    "en": "Display language:",
+    "ja": "表示言語:",
+    "zh-Hant": "顯示語言：",
+    "zh-Hans": "显示语言："
+  },
+  "시스템 언어 따르기 (기본값)": {
+    "en": "Follow system language (default)",
+    "ja": "システムの言語に従う（初期値）",
+    "zh-Hant": "跟隨系統語言（預設）",
+    "zh-Hans": "跟随系统语言（默认）"
+  },
+  "설정한 언어로 이 창을 바로 표시합니다.": {
+    "en": "This window updates right away to the language you choose.",
+    "ja": "選んだ言語でこのウィンドウをすぐに表示します。",
+    "zh-Hant": "此視窗會立即以您選擇的語言顯示。",
+    "zh-Hans": "此窗口会立即以您选择的语言显示。"
+  },
+  "최대 보관 개수:": {
+    "en": "Maximum items:",
+    "ja": "最大保持件数:",
+    "zh-Hant": "最大保留數量：",
+    "zh-Hans": "最大保留数量："
+  },
+  "비밀번호 제외:": {
+    "en": "Exclude passwords:",
+    "ja": "パスワード除外:",
+    "zh-Hant": "排除密碼：",
+    "zh-Hans": "排除密码："
+  },
+  "비밀번호 관리자가 표시한 항목 제외하기": {
+    "en": "Skip entries marked by password managers",
+    "ja": "パスワードマネージャーが印を付けた項目を除外する",
+    "zh-Hant": "略過密碼管理器標記的項目",
+    "zh-Hans": "跳过密码管理器标记的项目"
+  },
+  "설정 백업 및 복원": {
+    "en": "Backup and restore settings",
+    "ja": "設定のバックアップと復元",
+    "zh-Hant": "備份與還原設定",
+    "zh-Hans": "备份与还原设置"
+  },
+  "백업 파일:": {
+    "en": "Backup file:",
+    "ja": "バックアップファイル:",
+    "zh-Hant": "備份檔案：",
+    "zh-Hans": "备份文件："
+  },
+  "설정 내보내기": {
+    "en": "Export settings",
+    "ja": "設定をエクスポート",
+    "zh-Hant": "匯出設定",
+    "zh-Hans": "导出设置"
+  },
+  "설정 가져오기…": {
+    "en": "Import settings…",
+    "ja": "設定をインポート…",
+    "zh-Hant": "匯入設定…",
+    "zh-Hans": "导入设置…"
+  },
+  "설정을 %1에 내보냈습니다.": {
+    "en": "Settings exported to %1.",
+    "ja": "設定を %1 にエクスポートしました。",
+    "zh-Hant": "已將設定匯出至 %1。",
+    "zh-Hans": "已将设置导出至 %1。"
+  },
+  "설정을 가져올까요?": {
+    "en": "Import settings?",
+    "ja": "設定をインポートしますか？",
+    "zh-Hant": "要匯入設定嗎？",
+    "zh-Hans": "要导入设置吗？"
+  },
+  "선택한 파일의 설정으로 바꿉니다. 지금 설정 파일은 config.toml.bak으로 보관됩니다.": {
+    "en": "Replace your settings with the selected file. The current settings file is kept as config.toml.bak.",
+    "ja": "選んだファイルの内容で設定を置き換えます。現在の設定ファイルは config.toml.bak として保管されます。",
+    "zh-Hant": "將以所選檔案的設定取代目前設定。目前的設定檔會保留為 config.toml.bak。",
+    "zh-Hans": "将以所选文件的设置替换当前设置。当前的设置文件会保留为 config.toml.bak。"
+  },
+  "설정을 가져왔습니다.": {
+    "en": "Settings imported.",
+    "ja": "設定をインポートしました。",
+    "zh-Hant": "已匯入設定。",
+    "zh-Hans": "已导入设置。"
+  },
+  "설정을 가져왔습니다. 이전 파일은 %1에 보관했습니다.": {
+    "en": "Settings imported. The previous file was kept at %1.",
+    "ja": "設定をインポートしました。以前のファイルは %1 に保管しました。",
+    "zh-Hant": "已匯入設定。先前的檔案已保留在 %1。",
+    "zh-Hans": "已导入设置。之前的文件已保留在 %1。"
+  },
+  "진단 로그": {
+    "en": "Diagnostic logging",
+    "ja": "診断ログ",
+    "zh-Hant": "診斷記錄",
+    "zh-Hans": "诊断日志"
+  },
+  "키 이벤트 로그:": {
+    "en": "Key event log:",
+    "ja": "キーイベントログ:",
+    "zh-Hant": "按鍵事件記錄：",
+    "zh-Hans": "按键事件日志："
+  },
+  "로그 파일에 키 입력 흐름 기록하기": {
+    "en": "Record key event flow in the log file",
+    "ja": "キー入力の流れをログファイルに記録する",
+    "zh-Hant": "在記錄檔中記錄按鍵輸入流程",
+    "zh-Hans": "在日志文件中记录按键输入流程"
+  },
+  "문제 해결용입니다. 입력한 글자나 키 조합이 로그 파일에 남을 수 있으니 평소에는 꺼 두세요.": {
+    "en": "For troubleshooting only. Typed characters and key combinations may appear in the log file, so keep this off during normal use.",
+    "ja": "問題解決用です。入力した文字やキー操作がログファイルに残る場合があるため、普段はオフにしてください。",
+    "zh-Hant": "僅供排解問題使用。輸入的文字或按鍵組合可能會留在記錄檔中，平時請保持關閉。",
+    "zh-Hans": "仅供排查问题使用。输入的文字或按键组合可能会留在日志文件中，平时请保持关闭。"
+  },
+  "시작 언어:": {
+    "en": "Initial language:",
+    "ja": "起動時の言語:",
+    "zh-Hant": "啟動語言：",
+    "zh-Hans": "启动语言："
+  },
+  "처음 켠 언어 (기본값)": {
+    "en": "First enabled language (default)",
+    "ja": "最初に有効な言語（初期値）",
+    "zh-Hant": "第一個啟用的語言（預設）",
+    "zh-Hans": "第一个启用的语言（默认）"
+  },
+  "항상 영어로 시작": {
+    "en": "Always start in English",
+    "ja": "常に英語で開始",
+    "zh-Hant": "一律以英文啟動",
+    "zh-Hans": "始终以英文启动"
+  },
+  "입력기가 처음 시작할 때의 언어입니다. '처음 켠 언어'는 위 목록의 첫 번째 언어로 시작합니다.": {
+    "en": "The language active when the input method starts. 'First enabled language' starts with the first language in the list above.",
+    "ja": "入力メソッド起動時の言語です。「最初に有効な言語」は上の一覧の先頭の言語で開始します。",
+    "zh-Hant": "輸入法剛啟動時的語言。「第一個啟用的語言」會以上方清單中的第一個語言啟動。",
+    "zh-Hans": "输入法刚启动时的语言。“第一个启用的语言”会以上方列表中的第一个语言启动。"
+  },
+  "창 간 언어 공유:": {
+    "en": "Share language across windows:",
+    "ja": "ウィンドウ間で言語を共有:",
+    "zh-Hant": "跨視窗共享語言：",
+    "zh-Hans": "跨窗口共享语言："
+  },
+  "모든 앱에서 같은 입력 언어 유지하기": {
+    "en": "Keep the same input language across all apps",
+    "ja": "すべてのアプリで同じ入力言語を保つ",
+    "zh-Hant": "在所有應用程式中維持相同的輸入語言",
+    "zh-Hans": "在所有应用中保持相同的输入语言"
+  },
+  "끄면 앱이나 창마다 다른 입력 언어를 유지할 수 있습니다.": {
+    "en": "When off, each app or window can keep its own input language.",
+    "ja": "オフにすると、アプリやウィンドウごとに別の入力言語を保てます。",
+    "zh-Hant": "關閉後，每個應用程式或視窗可維持各自的輸入語言。",
+    "zh-Hans": "关闭后，每个应用或窗口可以保持各自的输入语言。"
+  },
+  "입력 테스트:": {
+    "en": "Typing test:",
+    "ja": "入力テスト:",
+    "zh-Hant": "輸入測試：",
+    "zh-Hans": "输入测试："
+  },
+  "여기에 직접 입력해 단축키와 전환을 확인해 보세요": {
+    "en": "Type here to test your shortcuts and language switching",
+    "ja": "ここに入力してショートカットや言語切替を確認できます",
+    "zh-Hant": "請在此直接輸入以測試快速鍵與語言切換",
+    "zh-Hans": "请在此直接输入以测试快捷键和语言切换"
+  },
+  "추가 언어 전환 키:": {
+    "en": "Extra switch keys:",
+    "ja": "追加の言語切替キー:",
+    "zh-Hant": "額外語言切換鍵：",
+    "zh-Hans": "额外语言切换键："
+  },
+  "Shift+Space로 언어 전환하기": {
+    "en": "Switch language with Shift+Space",
+    "ja": "Shift+Space で言語を切り替える",
+    "zh-Hant": "使用 Shift+Space 切換語言",
+    "zh-Hans": "使用 Shift+Space 切换语言"
+  },
+  "Ctrl+Space로 언어 전환하기": {
+    "en": "Switch language with Ctrl+Space",
+    "ja": "Ctrl+Space で言語を切り替える",
+    "zh-Hant": "使用 Ctrl+Space 切換語言",
+    "zh-Hans": "使用 Ctrl+Space 切换语言"
+  },
+  "Caps Lock으로 언어 전환하기": {
+    "en": "Switch language with Caps Lock",
+    "ja": "Caps Lock で言語を切り替える",
+    "zh-Hant": "使用 Caps Lock 切換語言",
+    "zh-Hans": "使用 Caps Lock 切换语言"
+  },
+  "보조 전환 키를 켜면 기본 전환 키와 함께 동작합니다. 앱이나 시스템의 기존 단축키와 겹칠 수 있으니 필요한 것만 켜세요.": {
+    "en": "Extra switch keys work alongside the primary switch key. They may conflict with app or system shortcuts, so enable only what you need.",
+    "ja": "追加の切替キーは基本の切替キーと併用できます。アプリやシステムの既存ショートカットと競合する場合があるため、必要なものだけオンにしてください。",
+    "zh-Hant": "啟用額外切換鍵時會與主切換鍵同時生效。可能與應用程式或系統既有快速鍵衝突，請僅開啟需要的項目。",
+    "zh-Hans": "启用额外切换键时会与主切换键同时生效。可能与应用或系统现有快捷键冲突，请仅开启需要的项目。"
+  },
+  "추가 한자/기호 키:": {
+    "en": "Extra Hanja / symbol key:",
+    "ja": "追加の漢字 / 記号キー:",
+    "zh-Hant": "額外漢字 / 符號鍵：",
+    "zh-Hans": "额外汉字 / 符号键："
+  },
+  "F9 키로 한자/기호 후보 열기": {
+    "en": "Open Hanja/symbol candidates with F9",
+    "ja": "F9 キーで漢字/記号候補を開く",
+    "zh-Hant": "使用 F9 鍵開啟漢字/符號候選",
+    "zh-Hans": "使用 F9 键打开汉字/符号候选"
+  },
+  "자음 기호 입력:": {
+    "en": "Consonant symbol input:",
+    "ja": "子音記号入力:",
+    "zh-Hant": "子音符號輸入：",
+    "zh-Hans": "辅音符号输入："
+  },
+  "자음만 입력하고 한자 키를 누르면 특수문자·기호 후보 열기": {
+    "en": "Open symbol candidates when pressing Hanja after a single consonant",
+    "ja": "子音だけ入力して漢字キーを押したときに記号候補を開く",
+    "zh-Hant": "輸入單一韓文子音後按漢字鍵開啟特殊符號候選",
+    "zh-Hans": "输入单个韩文辅音后按汉字键打开特殊符号候选"
+  },
+  "ㄱ·ㄴ·ㅁ 같은 자음 한 글자 뒤 한자 키로 문장부호·도형·화살표 등을 입력합니다.": {
+    "en": "Type a single consonant such as ㄱ, ㄴ, or ㅁ and press Hanja to insert punctuation, shapes, arrows, and other symbols.",
+    "ja": "ㄱ・ㄴ・ㅁ などの子音1文字のあとに漢字キーを押すと、記号・図形・矢印などを入力できます。",
+    "zh-Hant": "在 ㄱ、ㄴ、ㅁ 等單一子音後按漢字鍵，即可輸入標點、圖形與箭頭等符號。",
+    "zh-Hans": "在 ㄱ、ㄴ、ㅁ 等单个辅音后按汉字键，即可输入标点、图形和箭头等符号。"
+  },
+  "기본 가나 모드:": {
+    "en": "Default kana mode:",
+    "ja": "初期かなモード:",
+    "zh-Hant": "預設假名模式：",
+    "zh-Hans": "默认假名模式："
+  },
+  "히라가나 (あ, 기본값)": {
+    "en": "Hiragana (あ, default)",
+    "ja": "ひらがな（あ、初期値）",
+    "zh-Hant": "平假名（あ，預設）",
+    "zh-Hans": "平假名（あ，默认）"
+  },
+  "가타카나 (ア)": {
+    "en": "Katakana (ア)",
+    "ja": "カタカナ（ア）",
+    "zh-Hant": "片假名（ア）",
+    "zh-Hans": "片假名（ア）"
+  },
+  "문장부호 스타일:": {
+    "en": "Punctuation style:",
+    "ja": "句読点スタイル:",
+    "zh-Hant": "標點樣式：",
+    "zh-Hans": "标点样式："
+  },
+  "일본어 문장부호 (、。・, 기본값)": {
+    "en": "Japanese punctuation (、。・, default)",
+    "ja": "日本語句読点（、。・、初期値）",
+    "zh-Hant": "日文標點（、。・，預設）",
+    "zh-Hans": "日文标点（、。・，默认）"
+  },
+  "영문 문장부호 (, . /)": {
+    "en": "ASCII punctuation (, . /)",
+    "ja": "半角句読点（, . /）",
+    "zh-Hant": "英文標點（, . /）",
+    "zh-Hans": "英文标点（, . /）"
+  },
+  "문장부호 자동 확정:": {
+    "en": "Commit on punctuation:",
+    "ja": "句読点で自動確定:",
+    "zh-Hant": "輸入標點時自動確認：",
+    "zh-Hans": "输入标点时自动确认："
+  },
+  "문장부호를 입력하면 조합 중인 가나를 바로 확정하기": {
+    "en": "Commit composing kana right away when typing punctuation",
+    "ja": "句読点を入力すると入力中のかなをすぐ確定する",
+    "zh-Hant": "輸入標點時立即確認組字中的假名",
+    "zh-Hans": "输入标点时立即确认组字中的假名"
+  },
+  "빠른 변환 키:": {
+    "en": "Quick conversion keys:",
+    "ja": "ファンクション変換キー:",
+    "zh-Hant": "快速轉換鍵：",
+    "zh-Hans": "快速转换键："
+  },
+  "F6(히라가나)·F7(가타카나)·F8(반각)·F9(전각)·F10(영문) 사용하기": {
+    "en": "Use F6 (hiragana), F7 (katakana), F8 (half-width), F9 (full-width), and F10 (Latin)",
+    "ja": "F6（ひらがな）・F7（カタカナ）・F8（半角）・F9（全角）・F10（英数）を使う",
+    "zh-Hant": "使用 F6（平假名）、F7（片假名）、F8（半形）、F9（全形）、F10（英文）",
+    "zh-Hans": "使用 F6（平假名）、F7（片假名）、F8（半角）、F9（全角）、F10（英文）"
+  },
+  "테마:": {
+    "en": "Theme:",
+    "ja": "テーマ:",
+    "zh-Hant": "佈景主題：",
+    "zh-Hans": "主题："
+  },
+  "시스템 테마 따르기 (기본값)": {
+    "en": "Follow system theme (default)",
+    "ja": "システムのテーマに従う（初期値）",
+    "zh-Hant": "跟隨系統主題（預設）",
+    "zh-Hans": "跟随系统主题（默认）"
+  },
+  "밝게": {
+    "en": "Light",
+    "ja": "ライト",
+    "zh-Hant": "淺色",
+    "zh-Hans": "浅色"
+  },
+  "어둡게": {
+    "en": "Dark",
+    "ja": "ダーク",
+    "zh-Hant": "深色",
+    "zh-Hans": "深色"
+  },
+  "고대비": {
+    "en": "High contrast",
+    "ja": "ハイコントラスト",
+    "zh-Hant": "高對比",
+    "zh-Hans": "高对比度"
+  },
+  "후보 창과 상태 표시 상자에 적용됩니다.": {
+    "en": "Applies to the candidate window and the mode indicator box.",
+    "ja": "候補ウィンドウと状態表示ボックスに適用されます。",
+    "zh-Hant": "套用於候選視窗與狀態顯示方塊。",
+    "zh-Hans": "应用于候选窗口和状态显示框。"
+  },
+  "한 페이지 후보 수:": {
+    "en": "Candidates per page:",
+    "ja": "1ページの候補数:",
+    "zh-Hant": "每頁候選數量：",
+    "zh-Hans": "每页候选数量："
+  },
+  "후보 창 크기:": {
+    "en": "Candidate window size:",
+    "ja": "候補ウィンドウの大きさ:",
+    "zh-Hant": "候選視窗大小：",
+    "zh-Hans": "候选窗口大小："
+  },
+  "상태 표시 크기:": {
+    "en": "Indicator size:",
+    "ja": "状態表示の大きさ:",
+    "zh-Hant": "狀態顯示大小：",
+    "zh-Hans": "状态显示大小："
+  },
+  "작게": {
+    "en": "Small",
+    "ja": "小",
+    "zh-Hant": "小",
+    "zh-Hans": "小"
+  },
+  "보통 (기본값)": {
+    "en": "Normal (default)",
+    "ja": "標準（初期値）",
+    "zh-Hant": "標準（預設）",
+    "zh-Hans": "标准（默认）"
+  },
+  "크게": {
+    "en": "Large",
+    "ja": "大",
+    "zh-Hant": "大",
+    "zh-Hans": "大"
+  },
+  "입력 시작 시 숨기기:": {
+    "en": "Hide when typing:",
+    "ja": "入力開始時に隠す:",
+    "zh-Hant": "開始輸入時隱藏：",
+    "zh-Hans": "开始输入时隐藏："
+  },
+  "글자를 입력하기 시작하면 상태 표시 상자를 바로 숨기기": {
+    "en": "Hide the mode indicator box as soon as you start typing",
+    "ja": "文字を入力し始めたら状態表示ボックスをすぐ隠す",
+    "zh-Hant": "開始輸入文字時立即隱藏狀態顯示方塊",
+    "zh-Hans": "开始输入文字时立即隐藏状态显示框"
   }
 };
 // END TABLE
@@ -692,6 +1070,35 @@ function requestedIn(args) {
 
 var current = detect(requestedIn(Qt.application.arguments), Qt.locale().uiLanguages)
 console.info("UI-LANGUAGE " + current)
+
+// Apply the saved [general] ui_language preference unless a CLI
+// `--ui-language=` override is active. Returns true when `current` changed.
+function applySaved(code) {
+    var cli = requestedIn(Qt.application.arguments)
+    if (cli !== "" && pick(cli) !== "") {
+        return false
+    }
+    var target = ""
+    if (code === "ko") {
+        target = "ko"
+    } else if (code === "en") {
+        target = "en"
+    } else if (code === "ja") {
+        target = "ja"
+    } else if (code === "zh_hant") {
+        target = "zh-Hant"
+    } else if (code === "zh_hans") {
+        target = "zh-Hans"
+    } else {
+        target = detect("", Qt.locale().uiLanguages)
+    }
+    if (target === current) {
+        return false
+    }
+    current = target
+    console.info("UI-LANGUAGE " + current)
+    return true
+}
 
 // Source texts that lack a translation, as "language: text".
 function incomplete() {

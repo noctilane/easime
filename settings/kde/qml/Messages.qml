@@ -28,6 +28,12 @@ ColumnLayout {
             return Tr.t("일본어 학습 기록을 지웠습니다.")
         case "learning_empty":
             return Tr.t("지울 일본어 학습 기록이 없습니다.")
+        case "exported":
+            return Tr.t("설정을 %1에 내보냈습니다.").arg(detail)
+        case "imported":
+            return detail !== ""
+                ? Tr.t("설정을 가져왔습니다. 이전 파일은 %1에 보관했습니다.").arg(detail)
+                : Tr.t("설정을 가져왔습니다.")
         case "reset":
             return detail !== ""
                 ? Tr.t("기본값으로 되돌렸습니다. 이전 파일은 %1에 보관했습니다.").arg(detail)
@@ -42,7 +48,10 @@ ColumnLayout {
         var text = goodNews(EasimeSettings.resultKind, EasimeSettings.resultDetail)
         var window = Window.window
         if (text !== "" && window) {
-            window.showPassiveNotification(text, EasimeSettings.resultKind === "reset" ? 8000 : 3000)
+            var longNotice = EasimeSettings.resultKind === "reset"
+                || EasimeSettings.resultKind === "exported"
+                || EasimeSettings.resultKind === "imported"
+            window.showPassiveNotification(text, longNotice ? 8000 : 3000)
         }
     }
 

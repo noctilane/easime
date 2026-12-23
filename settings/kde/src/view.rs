@@ -4,7 +4,9 @@
 
 use crate::activation::{Activation, State};
 use crate::model::{
-    Failure, FailureKind, Model, backspace_code, language_code, switch_mode_code, toggle_key_code,
+    Failure, FailureKind, Model, backspace_code, initial_language_code, japanese_kana_mode_code,
+    japanese_punctuation_code, language_code, switch_mode_code, theme_mode_code, toggle_key_code,
+    ui_language_code, ui_scale_code,
 };
 
 /// The code QML switches on for a failure.
@@ -62,20 +64,39 @@ impl ActivationView {
 /// Everything the pages show about the current settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
+    pub ui_language: String,
+    pub debug_key_log: bool,
     /// Enabled languages in switching order, comma separated (`korean,japanese`).
     pub languages: String,
     /// True while the user has not chosen languages and the system language
     /// decides which are on.
     pub languages_follow_system: bool,
+    pub initial_language: String,
     pub toggle_key: String,
     pub right_ctrl_hanja: bool,
+    pub shift_space_toggle: bool,
+    pub ctrl_space_toggle: bool,
+    pub caps_lock_toggle: bool,
+    pub f9_hanja: bool,
     /// What the plain switch key does (`toggle_last` or `cycle`).
     pub switch_mode: String,
     pub backspace: String,
+    pub korean_consonant_symbols: bool,
     pub japanese_learning: bool,
+    pub japanese_kana_mode: String,
+    pub japanese_punctuation_style: String,
+    pub japanese_commit_punctuation: bool,
+    pub japanese_quick_conversion_keys: bool,
     pub indicator_box: bool,
     pub indicator_ms: i32,
+    pub theme_mode: String,
+    pub candidate_page_size: i32,
+    pub candidate_scale: String,
+    pub indicator_size: String,
+    pub hide_indicator_on_type: bool,
     pub clipboard_enabled: bool,
+    pub clipboard_max_items: i32,
+    pub clipboard_exclude_password_hints: bool,
     /// Empty when the settings were read fine.
     pub problem_kind: String,
     pub problem_detail: String,
@@ -90,16 +111,38 @@ impl View {
             None => (String::new(), String::new()),
         };
         Self {
+            ui_language: ui_language_code(config.general.ui_language).to_owned(),
+            debug_key_log: config.general.debug_key_log,
             languages: languages.join(","),
             languages_follow_system: model.follows_system_language(),
+            initial_language: initial_language_code(config.languages.initial).to_owned(),
             toggle_key: toggle_key_code(config.shortcuts.toggle_key).to_owned(),
             right_ctrl_hanja: config.shortcuts.right_ctrl_hanja,
+            shift_space_toggle: config.shortcuts.shift_space_toggle,
+            ctrl_space_toggle: config.shortcuts.ctrl_space_toggle,
+            caps_lock_toggle: config.shortcuts.caps_lock_toggle,
+            f9_hanja: config.shortcuts.f9_hanja,
             switch_mode: switch_mode_code(config.languages.switch).to_owned(),
             backspace: backspace_code(config.korean.backspace).to_owned(),
+            korean_consonant_symbols: config.korean.consonant_symbols,
             japanese_learning: config.japanese.learning,
+            japanese_kana_mode: japanese_kana_mode_code(config.japanese.kana_mode).to_owned(),
+            japanese_punctuation_style: japanese_punctuation_code(
+                config.japanese.punctuation_style,
+            )
+            .to_owned(),
+            japanese_commit_punctuation: config.japanese.commit_punctuation,
+            japanese_quick_conversion_keys: config.japanese.quick_conversion_keys,
             indicator_box: config.appearance.indicator_box,
             indicator_ms: i32::try_from(config.appearance.indicator_ms).unwrap_or(i32::MAX),
+            theme_mode: theme_mode_code(config.appearance.theme).to_owned(),
+            candidate_page_size: i32::try_from(config.appearance.clamped_page_size()).unwrap_or(9),
+            candidate_scale: ui_scale_code(config.appearance.candidate_scale).to_owned(),
+            indicator_size: ui_scale_code(config.appearance.indicator_size).to_owned(),
+            hide_indicator_on_type: config.appearance.hide_indicator_on_type,
             clipboard_enabled: config.clipboard.enabled,
+            clipboard_max_items: i32::try_from(config.clipboard.clamped_max_items()).unwrap_or(50),
+            clipboard_exclude_password_hints: config.clipboard.exclude_password_hints,
             problem_kind,
             problem_detail,
         }
@@ -121,15 +164,35 @@ mod tests {
             ),
             vec![Language::Korean],
         ));
+        assert_eq!(view.ui_language, "system");
+        assert!(!view.debug_key_log);
         assert_eq!(view.languages, "korean");
         assert!(view.languages_follow_system);
+        assert_eq!(view.initial_language, "first_enabled");
         assert_eq!(view.toggle_key, "both");
         assert!(view.right_ctrl_hanja);
+        assert!(!view.shift_space_toggle);
+        assert!(!view.ctrl_space_toggle);
+        assert!(!view.caps_lock_toggle);
+        assert!(!view.f9_hanja);
         assert_eq!(view.switch_mode, "toggle_last");
         assert_eq!(view.backspace, "jamo");
+        assert!(view.korean_consonant_symbols);
+        assert!(view.japanese_learning);
+        assert_eq!(view.japanese_kana_mode, "hiragana");
+        assert_eq!(view.japanese_punctuation_style, "japanese");
+        assert!(view.japanese_commit_punctuation);
+        assert!(view.japanese_quick_conversion_keys);
         assert!(view.indicator_box);
         assert_eq!(view.indicator_ms, 1000);
+        assert_eq!(view.theme_mode, "system");
+        assert_eq!(view.candidate_page_size, 9);
+        assert_eq!(view.candidate_scale, "normal");
+        assert_eq!(view.indicator_size, "normal");
+        assert!(view.hide_indicator_on_type);
         assert!(!view.clipboard_enabled);
+        assert_eq!(view.clipboard_max_items, 50);
+        assert!(view.clipboard_exclude_password_hints);
         assert_eq!(view.problem_kind, "");
     }
 

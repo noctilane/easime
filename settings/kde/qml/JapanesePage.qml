@@ -50,6 +50,64 @@ Kirigami.ScrollablePage {
                 onClicked: page.openClearDialog()
             }
         }
+
+        AdvancedSection {
+            Kirigami.FormLayout {
+                Layout.fillWidth: true
+
+                QQC2.ComboBox {
+                    objectName: "japanese-kana-mode"
+                    Kirigami.FormData.label: Tr.t("기본 가나 모드:")
+                    readonly property var codes: ["hiragana", "katakana"]
+                    model: [
+                        Tr.t("히라가나 (あ, 기본값)"),
+                        Tr.t("가타카나 (ア)")
+                    ]
+                    currentIndex: Math.max(0, codes.indexOf(EasimeSettings.japaneseKanaMode))
+                    onActivated: index => {
+                        EasimeSettings.applyJapaneseKanaMode(codes[index])
+                        currentIndex = Qt.binding(() => Math.max(0, codes.indexOf(EasimeSettings.japaneseKanaMode)))
+                    }
+                }
+
+                QQC2.ComboBox {
+                    objectName: "japanese-punctuation-style"
+                    Kirigami.FormData.label: Tr.t("문장부호 스타일:")
+                    readonly property var codes: ["japanese", "ascii"]
+                    model: [
+                        Tr.t("일본어 문장부호 (、。・, 기본값)"),
+                        Tr.t("영문 문장부호 (, . /)")
+                    ]
+                    currentIndex: Math.max(0, codes.indexOf(EasimeSettings.japanesePunctuationStyle))
+                    onActivated: index => {
+                        EasimeSettings.applyJapanesePunctuationStyle(codes[index])
+                        currentIndex = Qt.binding(() => Math.max(0, codes.indexOf(EasimeSettings.japanesePunctuationStyle)))
+                    }
+                }
+
+                QQC2.CheckBox {
+                    objectName: "japanese-commit-punctuation"
+                    Kirigami.FormData.label: Tr.t("문장부호 자동 확정:")
+                    text: Tr.t("문장부호를 입력하면 조합 중인 가나를 바로 확정하기")
+                    checked: EasimeSettings.japaneseCommitPunctuation
+                    onToggled: {
+                        EasimeSettings.applyJapaneseCommitPunctuation(checked)
+                        checked = Qt.binding(() => EasimeSettings.japaneseCommitPunctuation)
+                    }
+                }
+
+                QQC2.CheckBox {
+                    objectName: "japanese-quick-conversion-keys"
+                    Kirigami.FormData.label: Tr.t("빠른 변환 키:")
+                    text: Tr.t("F6(히라가나)·F7(가타카나)·F8(반각)·F9(전각)·F10(영문) 사용하기")
+                    checked: EasimeSettings.japaneseQuickConversionKeys
+                    onToggled: {
+                        EasimeSettings.applyJapaneseQuickConversionKeys(checked)
+                        checked = Qt.binding(() => EasimeSettings.japaneseQuickConversionKeys)
+                    }
+                }
+            }
+        }
     }
 
     Kirigami.PromptDialog {

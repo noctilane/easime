@@ -7,7 +7,12 @@ import "tr.js" as Tr
 Kirigami.ApplicationWindow {
     id: root
 
-    title: Tr.t("easime 설정")
+    property int langTick: 0
+
+    title: {
+        void root.langTick
+        return Tr.t("easime 설정")
+    }
     width: Kirigami.Units.gridUnit * 46
     height: Kirigami.Units.gridUnit * 30
     minimumWidth: Kirigami.Units.gridUnit * 30
@@ -26,14 +31,17 @@ Kirigami.ApplicationWindow {
     }
 
     property int current: -1
-    readonly property var entries: [
-        { name: "general", file: "GeneralPage.qml", title: Tr.t("일반"), icon: "configure" },
-        { name: "languages", file: "LanguagesPage.qml", title: Tr.t("언어"), icon: "preferences-desktop-locale" },
-        { name: "shortcuts", file: "ShortcutsPage.qml", title: Tr.t("단축키"), icon: "preferences-desktop-keyboard-shortcut" },
-        { name: "korean", file: "KoreanPage.qml", title: Tr.t("한국어"), icon: "input-keyboard" },
-        { name: "japanese", file: "JapanesePage.qml", title: Tr.t("日本語"), icon: "input-keyboard" },
-        { name: "appearance", file: "AppearancePage.qml", title: Tr.t("모양"), icon: "preferences-desktop-theme" }
-    ]
+    readonly property var entries: {
+        void root.langTick
+        return [
+            { name: "general", file: "GeneralPage.qml", title: Tr.t("일반"), icon: "configure" },
+            { name: "languages", file: "LanguagesPage.qml", title: Tr.t("언어"), icon: "preferences-desktop-locale" },
+            { name: "shortcuts", file: "ShortcutsPage.qml", title: Tr.t("단축키"), icon: "preferences-desktop-keyboard-shortcut" },
+            { name: "korean", file: "KoreanPage.qml", title: Tr.t("한국어"), icon: "input-keyboard" },
+            { name: "japanese", file: "JapanesePage.qml", title: Tr.t("日本語"), icon: "input-keyboard" },
+            { name: "appearance", file: "AppearancePage.qml", title: Tr.t("모양"), icon: "preferences-desktop-theme" }
+        ]
+    }
 
     // One line per visible item that has text: what it says, where it is on
     // the page and how big, and whether it is checked or disabled. The CI
@@ -242,7 +250,25 @@ Kirigami.ApplicationWindow {
         ]
     }
 
+    Connections {
+        target: EasimeSettings
+
+        function onUiLanguageChanged() {
+            if (Tr.applySaved(EasimeSettings.uiLanguage)) {
+                root.langTick += 1
+                if (root.current >= 0) {
+                    var idx = root.current
+                    root.pageStack.clear()
+                    root.pageStack.push(Qt.resolvedUrl(root.entries[idx].file))
+                }
+            }
+        }
+    }
+
     Component.onCompleted: {
+        if (Tr.applySaved(EasimeSettings.uiLanguage)) {
+            langTick += 1
+        }
         show(0)
         console.info("SETTINGS-WINDOW-LOADED pages=" + entries.length)
         console.info("INPUT-LANGUAGES languages=" + EasimeSettings.languages

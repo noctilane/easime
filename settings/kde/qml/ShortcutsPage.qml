@@ -84,6 +84,71 @@ Kirigami.ScrollablePage {
                 wrapMode: Text.WordWrap
                 text: Tr.t("오른쪽 Ctrl과 다른 키를 함께 누르는 단축키는 그대로 동작합니다.")
             }
+
+            QQC2.TextField {
+                id: shortcutTestField
+                objectName: "shortcut-test"
+                Kirigami.FormData.label: Tr.t("입력 테스트:")
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 26
+                placeholderText: Tr.t("여기에 직접 입력해 단축키와 전환을 확인해 보세요")
+                selectByMouse: true
+            }
+        }
+
+        AdvancedSection {
+            Kirigami.FormLayout {
+                Layout.fillWidth: true
+
+                QQC2.CheckBox {
+                    objectName: "shift-space-toggle"
+                    Kirigami.FormData.label: Tr.t("추가 언어 전환 키:")
+                    text: Tr.t("Shift+Space로 언어 전환하기")
+                    checked: EasimeSettings.shiftSpaceToggle
+                    onToggled: {
+                        EasimeSettings.applyShiftSpaceToggle(checked)
+                        checked = Qt.binding(() => EasimeSettings.shiftSpaceToggle)
+                    }
+                }
+
+                QQC2.CheckBox {
+                    objectName: "ctrl-space-toggle"
+                    text: Tr.t("Ctrl+Space로 언어 전환하기")
+                    checked: EasimeSettings.ctrlSpaceToggle
+                    onToggled: {
+                        EasimeSettings.applyCtrlSpaceToggle(checked)
+                        checked = Qt.binding(() => EasimeSettings.ctrlSpaceToggle)
+                    }
+                }
+
+                QQC2.CheckBox {
+                    objectName: "caps-lock-toggle"
+                    text: Tr.t("Caps Lock으로 언어 전환하기")
+                    checked: EasimeSettings.capsLockToggle
+                    onToggled: {
+                        EasimeSettings.applyCapsLockToggle(checked)
+                        checked = Qt.binding(() => EasimeSettings.capsLockToggle)
+                    }
+                }
+
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                    wrapMode: Text.WordWrap
+                    text: Tr.t("보조 전환 키를 켜면 기본 전환 키와 함께 동작합니다. 앱이나 시스템의 기존 단축키와 겹칠 수 있으니 필요한 것만 켜세요.")
+                }
+
+                QQC2.CheckBox {
+                    objectName: "f9-hanja"
+                    Kirigami.FormData.label: Tr.t("추가 한자/기호 키:")
+                    text: Tr.t("F9 키로 한자/기호 후보 열기")
+                    checked: EasimeSettings.f9Hanja
+                    onToggled: {
+                        EasimeSettings.applyF9Hanja(checked)
+                        checked = Qt.binding(() => EasimeSettings.f9Hanja)
+                    }
+                }
+            }
         }
     }
 }
