@@ -61,6 +61,8 @@ struct Shared {
     /// What the window shows, to show it again if the application asks.
     last: Option<(Page, Language, Rect)>,
     window: CandidateWindow,
+    theme: easime_config::ThemeMode,
+    scale: easime_config::UiScale,
     handler: Option<Rc<dyn Fn(CandidateAction)>>,
 }
 
@@ -90,6 +92,14 @@ impl Default for Candidates {
 }
 
 impl Candidates {
+    /// Update theme override and size preset for easime's candidate window.
+    pub fn set_appearance(&self, theme: easime_config::ThemeMode, scale: easime_config::UiScale) {
+        if let Ok(mut shared) = self.shared.try_borrow_mut() {
+            shared.theme = theme;
+            shared.scale = scale;
+        }
+    }
+
     /// Show `list`, whose page on the screen is `page` (candidates of
     /// `language`). `manager` is TSF's, to ask whether the application draws
     /// them; `document` is where the conversion is. `caret` is where the text
@@ -163,7 +173,8 @@ impl Candidates {
         let Some(caret) = caret else {
             return false;
         };
-        let shown = shared.window.show(&page, language, caret);
+        let (theme, scale) = (shared.theme, shared.scale);
+        let shown = shared.window.show(&page, language, caret, theme, scale);
         if shown.is_some() {
             diag::log_key(|| format!("candidates at {shown:?}"));
         }
@@ -198,7 +209,8 @@ impl Candidates {
             shared.last = None;
             return false;
         };
-        let shown = shared.window.show(&page, language, caret);
+        let (theme, scale) = (shared.theme, shared.scale);
+        let shown = shared.window.show(&page, language, caret, theme, scale);
         shared.last = shown.map(|_| (page, language, caret));
         shown.is_some()
     }
@@ -291,7 +303,8 @@ impl ITfUIElement_Impl for Element_Impl {
         shared.ours = show.as_bool();
         match shared.last.clone() {
             Some((page, language, caret)) if shared.ours => {
-                shared.window.show(&page, language, caret);
+                let (theme, scale) = (shared.theme, shared.scale);
+                shared.window.show(&page, language, caret, theme, scale);
             }
             _ => shared.window.hide(),
         }

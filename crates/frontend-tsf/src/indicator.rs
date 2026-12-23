@@ -208,13 +208,19 @@ pub struct Indicator {
 }
 
 impl Indicator {
-    /// Show `language`'s glyph with its top-left near `caret`, for `milliseconds`.
+    /// Show `language`'s glyph with its top-left near `caret`, applying
+    /// `appearance` (duration, theme override, and box size preset).
     /// Returns where the box went, or `None` if no window could be made.
-    pub fn show(&mut self, language: Language, caret: Rect, milliseconds: u32) -> Option<Rect> {
+    pub fn show(
+        &mut self,
+        language: Language,
+        caret: Rect,
+        appearance: &easime_config::Appearance,
+    ) -> Option<Rect> {
         let window = self.window()?;
-        let palette = system_palette();
-        let scale = dpi_at(caret) as f32 / 96.0;
-        let size = (SIZE as f32 * scale).round() as i32;
+        let palette = Palette::resolve(appearance.theme, system_palette());
+        let scale = (dpi_at(caret) as f32 / 96.0) * appearance.indicator_size.factor();
+        let size = (SIZE as f32 * scale).round().max(16.0) as i32;
         let corner = (size as f32 * 0.25).round() as i32;
         FACE.with(|face| {
             *face.borrow_mut() = Some(Face {
@@ -251,7 +257,7 @@ impl Indicator {
             );
             // Repaint with the new glyph even if the box was still showing.
             let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(window), None, true);
-            SetTimer(Some(window), TIMER, milliseconds.max(100), None);
+            SetTimer(Some(window), TIMER, appearance.indicator_ms.max(100), None);
         }
         Some(Rect {
             left: x,

@@ -13,7 +13,7 @@ use crate::log;
 use crate::protocol::data_control::ext_data_control_device_v1::{self, ExtDataControlDeviceV1};
 use crate::protocol::data_control::ext_data_control_manager_v1::ExtDataControlManagerV1;
 use crate::protocol::data_control::ext_data_control_offer_v1::{self, ExtDataControlOfferV1};
-use ime_session::clipboard::{MAX_CLIPBOARD_ITEM_BYTES, preferred_text_mime};
+use ime_session::clipboard::{MAX_CLIPBOARD_ITEM_BYTES, preferred_text_mime_with_policy};
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::pipe::{PipeFlags, pipe_with};
 use rustix::time::Timespec;
@@ -29,7 +29,6 @@ use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, event_created_chi
 const READ_DEADLINE: Duration = Duration::from_secs(2);
 
 /// Tracks the compositor's `ext_data_control_v1` objects and active offers.
-#[derive(Default)]
 pub(crate) struct ClipboardWatcher {
     manager: Option<ExtDataControlManagerV1>,
     seat: Option<WlSeat>,
@@ -41,6 +40,22 @@ pub(crate) struct ClipboardWatcher {
     selection_offer: Option<ExtDataControlOfferV1>,
     enabled: bool,
     paused: bool,
+    exclude_password_hints: bool,
+}
+
+impl Default for ClipboardWatcher {
+    fn default() -> Self {
+        Self {
+            manager: None,
+            seat: None,
+            device: None,
+            pending_mimes: HashMap::new(),
+            selection_offer: None,
+            enabled: false,
+            paused: false,
+            exclude_password_hints: true,
+        }
+    }
 }
 
 impl ClipboardWatcher {
@@ -64,6 +79,10 @@ impl ClipboardWatcher {
 
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
+    }
+
+    pub fn set_exclude_password_hints(&mut self, exclude: bool) {
+        self.exclude_password_hints = exclude;
     }
 
     fn sync_device(&mut self, qh: &QueueHandle<App>) {
@@ -121,7 +140,7 @@ impl ClipboardWatcher {
             return;
         }
         let refs: Vec<&str> = mimes.iter().map(String::as_str).collect();
-        let Some(mime) = preferred_text_mime(&refs) else {
+        let Some(mime) = preferred_text_mime_with_policy(&refs, self.exclude_password_hints) else {
             offer.destroy();
             return;
         };

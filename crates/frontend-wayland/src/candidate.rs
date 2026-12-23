@@ -90,12 +90,27 @@ impl Painter {
         self.render_scaled_with_palette(list, reading, language, scale, &Palette::dark(), None)
     }
 
+    #[cfg(test)]
     pub fn render_scaled_with_palette(
         &self,
         list: &CandidateList,
         reading: &str,
         language: Language,
         scale: u32,
+        palette: &Palette,
+        notice: Option<&str>,
+    ) -> Option<Bitmap> {
+        self.render_with_options(list, reading, language, scale, 1.0, palette, notice)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_with_options(
+        &self,
+        list: &CandidateList,
+        reading: &str,
+        language: Language,
+        scale: u32,
+        ui_scale: f32,
         palette: &Palette,
         notice: Option<&str>,
     ) -> Option<Bitmap> {
@@ -107,21 +122,27 @@ impl Painter {
             return None;
         }
         let su = scale.max(1);
-        let s = su as f32;
-        let header = HEADER * su;
-        let row_h = ROW * su;
-        let footer_h = FOOTER * su;
+        let ui = ui_scale.clamp(0.5, 2.0);
+        let s = su as f32 * ui;
+        let dim = |base: u32| ((base as f32 * ui).round().max(1.0) as u32) * su;
+        let header = dim(HEADER);
+        let row_h = dim(ROW);
+        let footer_h = dim(FOOTER);
+        let preview_line = dim(PREVIEW_LINE);
+        let notice_line = dim(NOTICE_LINE);
+        let extra_pad = dim(EXTRA_PAD);
         let margin = MARGIN * s;
         let (start, end) = (list.page_start(), list.page_end());
         let labels: Vec<String> = (start..end)
             .map(|index| Self::label(&fonts, &list.items[index]))
             .collect();
         let footer = format!(
-            "{}/{}  PgUp/PgDn  1-9/Enter  Esc",
+            "{}/{}  PgUp/PgDn  1-{}/Enter  Esc",
             list.page_number(),
-            list.page_count()
+            list.page_count(),
+            list.page_size()
         );
-        let width = Self::width_for(&fonts, list, reading, &labels, &footer, su);
+        let width = Self::width_for(&fonts, list, reading, &labels, &footer, su, ui);
         let inner_w = (width as f32 - 2.0 * margin).max(1.0) as u32;
         let selected_row = list.selected - start;
         let preview_lines = Self::preview_lines(
@@ -143,9 +164,9 @@ impl Painter {
             .unwrap_or_default();
         let has_extra = !preview_lines.is_empty() || !notice_lines.is_empty();
         let extra_h = if has_extra {
-            EXTRA_PAD * su
-                + preview_lines.len() as u32 * PREVIEW_LINE * su
-                + notice_lines.len() as u32 * NOTICE_LINE * su
+            extra_pad
+                + preview_lines.len() as u32 * preview_line
+                + notice_lines.len() as u32 * notice_line
         } else {
             0
         };
@@ -216,7 +237,7 @@ impl Painter {
                 &mut bitmap,
                 &number,
                 10.0 * s,
-                (top + 24 * su) as f32,
+                top as f32 + 24.0 * s,
                 17.0 * s,
                 margin,
                 row_text,
@@ -228,7 +249,7 @@ impl Painter {
                 &mut bitmap,
                 label,
                 52.0 * s,
-                (top + 25 * su) as f32,
+                top as f32 + 25.0 * s,
                 23.0 * s,
                 margin,
                 row_text,
@@ -240,7 +261,7 @@ impl Painter {
                     &mut bitmap,
                     annotation,
                     (candidate_end + margin).max(100.0 * s),
-                    (top + 24 * su) as f32,
+                    top as f32 + 24.0 * s,
                     17.0 * s,
                     margin,
                     row_muted,
@@ -257,15 +278,15 @@ impl Painter {
                 su,
                 border,
             );
-            let mut cursor_y = rows_bottom + (EXTRA_PAD / 2) * su;
+            let mut cursor_y = rows_bottom + extra_pad / 2;
             for line in &preview_lines {
-                cursor_y += PREVIEW_LINE * su;
+                cursor_y += preview_line;
                 self.text(
                     &fonts,
                     &mut bitmap,
                     line,
                     margin,
-                    (cursor_y - 6 * su) as f32,
+                    cursor_y as f32 - 6.0 * s,
                     17.0 * s,
                     margin,
                     text_color,
@@ -273,13 +294,13 @@ impl Painter {
                 );
             }
             for line in &notice_lines {
-                cursor_y += NOTICE_LINE * su;
+                cursor_y += notice_line;
                 self.text(
                     &fonts,
                     &mut bitmap,
                     line,
                     margin,
-                    (cursor_y - 6 * su) as f32,
+                    cursor_y as f32 - 6.0 * s,
                     14.0 * s,
                     margin,
                     text_color,
@@ -292,7 +313,7 @@ impl Painter {
             &mut bitmap,
             &footer,
             12.0 * s,
-            (height - 10 * su) as f32,
+            height as f32 - 10.0 * s,
             14.0 * s,
             margin,
             muted_color,
@@ -723,8 +744,8 @@ impl Painter {
             .sum()
     }
 
-    /// The window width that shows the whole page: at least `WIDTH * scale`,
-    /// at most `MAX_WIDTH * scale`, always a multiple of `scale`.
+    /// The window width that shows the whole page: at least scaled `WIDTH * scale`,
+    /// at most scaled `MAX_WIDTH * scale`, always a multiple of `scale`.
     fn width_for(
         fonts: &[&FontVec],
         list: &CandidateList,
@@ -732,9 +753,11 @@ impl Painter {
         labels: &[String],
         footer: &str,
         scale: u32,
+        ui_scale: f32,
     ) -> u32 {
         let su = scale.max(1);
-        let s = su as f32;
+        let ui = ui_scale.clamp(0.5, 2.0);
+        let s = su as f32 * ui;
         let margin = MARGIN * s;
         let mut right = 12.0 * s + Self::measure(fonts, reading, 17.0 * s);
         right = right.max(12.0 * s + Self::measure(fonts, footer, 14.0 * s));
@@ -746,11 +769,10 @@ impl Painter {
                 right = right.max(start + Self::measure(fonts, annotation, 17.0 * s));
             }
         }
+        let min_w = ((WIDTH as f32 * ui).round().max(1.0) as u32) * su;
+        let max_w = ((MAX_WIDTH as f32 * ui).round().max(1.0) as u32) * su;
         let needed = (right + margin).ceil() as u32;
-        needed
-            .div_ceil(su)
-            .saturating_mul(su)
-            .clamp(WIDTH * su, MAX_WIDTH * su)
+        needed.div_ceil(su).saturating_mul(su).clamp(min_w, max_w)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1204,5 +1226,34 @@ mod tests {
             .unwrap();
         assert!(empty.glyph_pixels() > 20);
         assert!(filled.height > empty.height);
+    }
+
+    #[test]
+    fn ui_scale_changes_candidate_dimensions_and_keeps_buffer_scale_multiples() {
+        let painter = Painter::new();
+        assert!(painter.available(), "candidate tests require a system font");
+        let list = CandidateList {
+            items: (1..=6).map(|n| format!("候補{n}")).collect(),
+            selected: 0,
+            annotations: Vec::new(),
+            reading: "こうほ".into(),
+            page_size: 5,
+        };
+        let dark = Palette::dark();
+        let small = painter
+            .render_with_options(&list, "こうほ", Language::Japanese, 2, 0.85, &dark, None)
+            .unwrap();
+        let normal = painter
+            .render_with_options(&list, "こうほ", Language::Japanese, 2, 1.0, &dark, None)
+            .unwrap();
+        let large = painter
+            .render_with_options(&list, "こうほ", Language::Japanese, 2, 1.25, &dark, None)
+            .unwrap();
+        assert!(small.height < normal.height && normal.height < large.height);
+        assert!(small.width < normal.width && normal.width < large.width);
+        for bmp in [&small, &normal, &large] {
+            assert_eq!(bmp.width % 2, 0);
+            assert_eq!(bmp.height % 2, 0);
+        }
     }
 }

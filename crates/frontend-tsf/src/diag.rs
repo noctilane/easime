@@ -9,9 +9,11 @@
 
 use std::io::Write;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The log is moved to `easime.log.old` when it grows past this.
 const MAX_LOG: u64 = 1024 * 1024;
+static CONFIG_LOG_KEYS: AtomicBool = AtomicBool::new(false);
 
 /// Append a line to the log (the temporary folder if the process has no home,
 /// as an installer's helper process may not). A log that cannot be written is
@@ -37,10 +39,17 @@ pub fn log(line: &str) {
     }
 }
 
-/// Whether every key is logged (`EASIME_LOG_KEYS` is set to something but 0).
+/// Enable or disable per-key logging from `[general] debug_key_log`.
+pub fn set_log_keys(enabled: bool) {
+    CONFIG_LOG_KEYS.store(enabled, Ordering::Relaxed);
+}
+
+/// Whether every key is logged (`EASIME_LOG_KEYS` env var or `[general] debug_key_log`).
 pub fn logging_keys() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("EASIME_LOG_KEYS").is_ok_and(|v| !v.is_empty() && v != "0"))
+    static ENV_ON: OnceLock<bool> = OnceLock::new();
+    let env_on = *ENV_ON
+        .get_or_init(|| std::env::var("EASIME_LOG_KEYS").is_ok_and(|v| !v.is_empty() && v != "0"));
+    env_on || CONFIG_LOG_KEYS.load(Ordering::Relaxed)
 }
 
 /// Log a line about a key, if keys are being logged.

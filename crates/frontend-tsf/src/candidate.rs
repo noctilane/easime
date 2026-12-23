@@ -492,11 +492,19 @@ pub struct CandidateWindow {
 }
 
 impl CandidateWindow {
-    /// Show `page` (candidates of `language`) next to `caret`. Returns where
-    /// the window went, or `None` if it could not be shown.
-    pub fn show(&mut self, page: &Page, language: Language, caret: Rect) -> Option<Rect> {
+    /// Show `page` (candidates of `language`) next to `caret`, applying the
+    /// configured theme override and candidate size preset. Returns where the
+    /// window went, or `None` if it could not be shown.
+    pub fn show(
+        &mut self,
+        page: &Page,
+        language: Language,
+        caret: Rect,
+        theme: easime_config::ThemeMode,
+        size_scale: easime_config::UiScale,
+    ) -> Option<Rect> {
         let window = self.window()?;
-        let scale = dpi_at(caret) as f32 / 96.0;
+        let scale = (dpi_at(caret) as f32 / 96.0) * size_scale.factor();
         let s = |value: i32| scaled(value, scale);
 
         // As wide as the widest line needs, within the limits.
@@ -537,7 +545,7 @@ impl CandidateWindow {
         };
         let footer_h = if page.footer.is_empty() { 0 } else { s(FOOTER) };
         let height = s(HEADER) + page.rows.len() as i32 * s(ROW) + extra_h + footer_h;
-        let palette = system_palette();
+        let palette = Palette::resolve(theme, system_palette());
 
         WINDOWS.with(|windows| {
             let mut windows = windows.borrow_mut();

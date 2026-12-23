@@ -27,16 +27,18 @@ pub(crate) const KEY_PAGE_DOWN: u32 = 0xff56;
 const KEY_HANJA: u32 = 0xff34;
 const KEY_F6: u32 = 0xffc3;
 const KEY_F7: u32 = 0xffc4;
+pub(crate) const KEY_F9: u32 = 0xffc6;
 const KEY_F10: u32 = 0xffc7;
 const KEY_MODE_SWITCH: u32 = 0xff7e;
 const KEY_NUM_LOCK: u32 = 0xff7f;
 pub(crate) const KEY_KP_ENTER: u32 = 0xff8d;
 const KEY_SHIFT_L: u32 = 0xffe1;
+pub(crate) const KEY_CAPS_LOCK: u32 = 0xffe5;
 const KEY_HYPER_R: u32 = 0xffee;
 pub(crate) const KEY_ALT_R: u32 = 0xffea;
 /// The right Ctrl key: tapped alone it is the Hanja key (the user's decision of 2026-11-20).
 pub(crate) const KEY_CONTROL_R: u32 = 0xffe4;
-const KEY_SPACE: u32 = 0x20;
+pub(crate) const KEY_SPACE: u32 = 0x20;
 
 /// True for keys that only change modifier state (Shift, Ctrl, Alt, Super,
 /// Caps Lock, ...). They must never reach the engine, or pressing Shift in the

@@ -44,6 +44,7 @@ use crate::font::Fonts;
 use crate::indicator::{
     BOX_SIZE, Bitmap, glyph_for, render_label_with_palette, render_with_palette,
 };
+use easime_config::{ThemeMode, UiScale};
 use ime_core::{CandidateList, CandidateNotice, Language, Os};
 use ime_session::Palette;
 use ime_session::indicator::language_fallback_label;
@@ -126,21 +127,30 @@ fn fonts() -> &'static Fonts {
     FONTS.get_or_init(Fonts::load_system)
 }
 
-type IndicatorCache = Mutex<HashMap<(Language, i32, Palette), Bitmap>>;
+type IndicatorCache = Mutex<HashMap<(Language, i32, u32, Palette), Bitmap>>;
 
 fn indicator_bitmaps() -> &'static IndicatorCache {
     static BITMAPS: OnceLock<IndicatorCache> = OnceLock::new();
     BITMAPS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn indicator_bitmap(language: Language, scale: i32, palette: &Palette) -> Bitmap {
-    let scale = scale.max(1);
-    let key = (language, scale, *palette);
+fn indicator_logical_size(scale: UiScale) -> u32 {
+    (BOX_SIZE as f32 * scale.factor()).round().max(16.0) as u32
+}
+
+fn indicator_bitmap(
+    language: Language,
+    buffer_scale: i32,
+    logical_size: u32,
+    palette: &Palette,
+) -> Bitmap {
+    let scale = buffer_scale.max(1);
+    let key = (language, scale, logical_size, *palette);
     if let Some(cached) = indicator_bitmaps().lock().unwrap().get(&key).cloned() {
         return cached;
     }
     let glyph = glyph_for(language);
-    let size = BOX_SIZE * scale as u32;
+    let size = logical_size * scale as u32;
     let bitmap = if let Some(font) = fonts().font_for(glyph) {
         render_with_palette(glyph, Some(&font), size, palette)
     } else if let Some(latin) = fonts().font_for('A') {
@@ -241,7 +251,11 @@ pub struct Panel {
     painter: crate::candidate::Painter,
     candidate_buffer: Option<WlBuffer>,
     theme: SystemTheme,
+    theme_mode: ThemeMode,
+    indicator_scale: UiScale,
+    candidate_scale: UiScale,
     buffer_palette: Palette,
+    buffer_indicator_size: u32,
 }
 
 impl Panel {
@@ -253,6 +267,7 @@ impl Panel {
     ) -> Self {
         let theme = SystemTheme::new();
         let buffer_palette = theme.palette;
+        let indicator_scale = UiScale::default();
         Self {
             compositor,
             shm,
@@ -268,17 +283,46 @@ impl Panel {
             painter: crate::candidate::Painter::new(),
             candidate_buffer: None,
             theme,
+            theme_mode: ThemeMode::default(),
+            indicator_scale,
+            candidate_scale: UiScale::default(),
             buffer_palette,
+            buffer_indicator_size: indicator_logical_size(indicator_scale),
         }
+    }
+
+    /// Update theme override and UI size presets from `[appearance]`.
+    pub fn set_appearance(
+        &mut self,
+        theme_mode: ThemeMode,
+        indicator_scale: UiScale,
+        candidate_scale: UiScale,
+    ) {
+        let changed = self.theme_mode != theme_mode
+            || self.indicator_scale != indicator_scale
+            || self.candidate_scale != candidate_scale;
+        self.theme_mode = theme_mode;
+        self.indicator_scale = indicator_scale;
+        self.candidate_scale = candidate_scale;
+        if changed && self.mapped {
+            self.redraw_shown();
+        }
+    }
+
+    fn resolved_palette(&mut self) -> Palette {
+        let system = self.theme.current();
+        Palette::resolve(self.theme_mode, system)
     }
 
     /// Render the boxes now (scans fonts the first time) instead of at the
     /// first flash.
-    pub fn prepare(&self) {
+    pub fn prepare(&mut self) {
         let _ = fonts();
         let scale = self.effective_scale();
+        let palette = self.resolved_palette();
+        let logical_size = indicator_logical_size(self.indicator_scale);
         for language in LANGUAGES {
-            let _ = indicator_bitmap(language, scale, &self.theme.palette);
+            let _ = indicator_bitmap(language, scale, logical_size, &palette);
         }
     }
 
@@ -340,6 +384,10 @@ impl Panel {
         if !self.mapped || self.effective_scale() == before {
             return;
         }
+        self.redraw_shown();
+    }
+
+    fn redraw_shown(&mut self) {
         match self.shown.clone() {
             PanelContent::None => {}
             PanelContent::Indicator(language) => self.show(language),
@@ -396,14 +444,16 @@ impl Panel {
     /// Show the box for `language` (replacing whatever is shown).
     pub fn show(&mut self, language: Language) {
         let scale = self.effective_scale();
-        let palette = self.theme.current();
-        if palette != self.buffer_palette {
+        let palette = self.resolved_palette();
+        let logical_size = indicator_logical_size(self.indicator_scale);
+        if palette != self.buffer_palette || logical_size != self.buffer_indicator_size {
             for (_, buffer) in self.buffers.drain() {
                 buffer.destroy();
             }
             self.buffer_palette = palette;
+            self.buffer_indicator_size = logical_size;
         }
-        let bitmap = indicator_bitmap(language, scale, &palette);
+        let bitmap = indicator_bitmap(language, scale, logical_size, &palette);
         if !self.buffers.contains_key(&(language, scale)) {
             match make_buffer(&self.shm, &bitmap, &self.qh) {
                 Ok(buffer) => {
@@ -452,14 +502,15 @@ impl Panel {
         notice: Option<CandidateNotice>,
     ) -> bool {
         let scale = self.effective_scale();
-        let palette = self.theme.current();
+        let palette = self.resolved_palette();
         let tags = easime_config::system_language_tags();
         let notice_text = notice.map(|n| ime_session::candidate::notice_text(n, &tags));
-        let Some(bitmap) = self.painter.render_scaled_with_palette(
+        let Some(bitmap) = self.painter.render_with_options(
             list,
             reading,
             language,
             scale as u32,
+            self.candidate_scale.factor(),
             &palette,
             notice_text,
         ) else {
@@ -485,7 +536,7 @@ impl Panel {
         language: Language,
     ) -> bool {
         let scale = self.effective_scale();
-        let palette = self.theme.current();
+        let palette = self.resolved_palette();
         let tags = easime_config::system_language_tags();
         let text = ime_session::candidate::notice_text(notice, &tags);
         let Some(bitmap) = self.painter.render_notice_scaled_with_palette(
@@ -521,7 +572,7 @@ impl Panel {
         language: Language,
     ) -> bool {
         let scale = self.effective_scale();
-        let palette = self.theme.current();
+        let palette = self.resolved_palette();
         let Some(bitmap) = self.painter.render_clipboard_with_palette(
             items,
             selected,

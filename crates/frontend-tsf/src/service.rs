@@ -473,6 +473,8 @@ pub struct TextService {
     /// (some full-screen programs): the mode box, which is not one, stays away.
     ui_elements_only: Cell<bool>,
     appearance: RefCell<Appearance>,
+    /// Whether to share the active input language across applications.
+    share_mode: Cell<bool>,
     /// Whether the log already says that no cursor position could be found.
     told_no_caret: Cell<bool>,
     /// What the log last said about whether the keys of the text field are
@@ -525,6 +527,7 @@ impl TextService {
             candidates: Candidates::default(),
             ui_elements_only: Cell::new(false),
             appearance: RefCell::new(Appearance::default()),
+            share_mode: Cell::new(true),
             told_no_caret: Cell::new(false),
             told_keys: Cell::new(None),
             told_mode: Cell::new(0),
@@ -593,11 +596,12 @@ fn program_name() -> String {
 
 /// The input method this thread starts with: the user's settings, with the
 /// languages of the one easime profile as the cycle (English, then each language).
-fn make_typist() -> (Typist, Option<ConfigReloader>, Appearance) {
+fn make_typist() -> (Typist, Option<ConfigReloader>, Config) {
     let config = Config::load().unwrap_or_else(|why| {
         diag::log(&format!("settings not read, using the defaults: {why}"));
         Config::default()
     });
+    diag::set_log_keys(config.general.debug_key_log);
     let cycle = cycle_config(&config);
     diag::log(&format!(
         "start in {} (build {}): languages {:?}, switch key {:?}",
@@ -619,11 +623,11 @@ fn make_typist() -> (Typist, Option<ConfigReloader>, Appearance) {
     let session = Session::new(&cycle, dictionary, Box::new(diag::log));
     let reloader = easime_config::config_path().map(|path| ConfigReloader::new(path, CONFIG_POLL));
     let mut typist = Typist::new(session, config.shortcuts.toggle_key);
-    typist.set_right_ctrl_hanja(config.shortcuts.right_ctrl_hanja);
+    typist.set_shortcuts(config.shortcuts.clone());
     // The service shows candidates itself (`candidate`); a conversion whose
     // window cannot be shown is taken back (`show_candidates`).
     typist.set_candidate_window(true);
-    (typist, reloader, config.appearance)
+    (typist, reloader, config)
 }
 
 impl TextService_Impl {
@@ -669,10 +673,13 @@ impl TextService_Impl {
         }
         self.ui_elements_only.set(elements_only);
 
-        let (typist, reloader, appearance) = make_typist();
+        let (typist, reloader, config) = make_typist();
         *self.typist.borrow_mut() = Some(typist);
         *self.reloader.borrow_mut() = reloader;
-        *self.appearance.borrow_mut() = appearance;
+        self.candidates
+            .set_appearance(config.appearance.theme, config.appearance.candidate_scale);
+        *self.appearance.borrow_mut() = config.appearance;
+        self.share_mode.set(config.languages.share_mode);
         let shared = match SharedMemory::open_default() {
             Ok(memory) => Some(memory),
             Err(e) => {
@@ -811,6 +818,9 @@ impl TextService {
     /// Publish this thread's active and last non-English language to the
     /// session-local shared slot after an explicit switch.
     fn publish_shared_mode(&self) {
+        if !self.share_mode.get() {
+            return;
+        }
         let state = self
             .typist
             .borrow()
@@ -826,6 +836,9 @@ impl TextService {
     /// idle (never interrupts an active composition and never pops up the mode
     /// box on focus entry).
     fn sync_shared_mode(&self, refresh_bar: bool) {
+        if !self.share_mode.get() {
+            return;
+        }
         let Some(remote) = self.shared.borrow().as_ref().and_then(SharedMemory::read) else {
             return;
         };
@@ -1215,7 +1228,7 @@ impl TextService {
         let shown = self
             .indicator
             .borrow_mut()
-            .show(language, caret, appearance.indicator_ms);
+            .show(language, caret, &appearance);
         diag::log_key(|| format!("mode box {language:?} at {shown:?} for {caret:?}"));
     }
 
@@ -1539,9 +1552,11 @@ impl TextService {
         };
         diag::log_key(|| format!("key down {key:?} -> {outcome:?}"));
         // The user has seen which language it is and goes on: the box next
-        // to the text cursor does not wait for its time. The switch keys
-        // and the modifiers do not count (`starts_typing`).
-        if keys::starts_typing(key) {
+        // to the text cursor does not wait for its time when configured.
+        if outcome.switched_to.is_none()
+            && self.appearance.borrow().hide_indicator_on_type
+            && keys::starts_typing(key)
+        {
             self.indicator.borrow_mut().hide();
         }
         if !self.perform(context, &outcome) && outcome.eaten {
@@ -1572,6 +1587,10 @@ impl TextService {
         match result {
             Ok(config) => {
                 diag::log("settings changed, using them");
+                diag::set_log_keys(config.general.debug_key_log);
+                self.share_mode.set(config.languages.share_mode);
+                self.candidates
+                    .set_appearance(config.appearance.theme, config.appearance.candidate_scale);
                 *self.appearance.borrow_mut() = config.appearance.clone();
                 let edit = self
                     .typist

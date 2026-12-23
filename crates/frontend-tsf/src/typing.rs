@@ -29,7 +29,7 @@
 
 use crate::keys::{self, KeyInfo, KeyboardState};
 use crate::marks::{Mark, marks};
-use easime_config::ToggleKey;
+use easime_config::{Shortcuts, ToggleKey};
 use ime_core::{CandidateList, EngineOutput, Key, Language};
 use ime_session::{Decision, KeyRole, Session, ToggleTracker};
 use std::collections::HashSet;
@@ -125,9 +125,8 @@ pub fn plan_outside(composing: bool, edit: &Edit) -> Vec<Step> {
 /// The input method of one thread of one application.
 pub struct Typist {
     session: Session,
-    toggle_key: ToggleKey,
+    shortcuts: Shortcuts,
     toggle: ToggleTracker<u16, ()>,
-    right_ctrl_hanja: bool,
     /// Right Ctrl virtual key while held alone; released like that, it triggers Hanja.
     hanja_tap: Option<u16>,
     /// Keys whose press was taken, so their release is taken too.
@@ -142,11 +141,14 @@ pub struct Typist {
 
 impl Typist {
     pub fn new(session: Session, toggle_key: ToggleKey) -> Self {
+        let shortcuts = Shortcuts {
+            toggle_key,
+            ..Shortcuts::default()
+        };
         Self {
             session,
-            toggle_key,
+            shortcuts,
             toggle: ToggleTracker::with_setting(toggle_key),
-            right_ctrl_hanja: true,
             hanja_tap: None,
             taken_presses: HashSet::new(),
             shown: String::new(),
@@ -155,9 +157,18 @@ impl Typist {
         }
     }
 
+    /// Apply shortcut settings (`toggle_key`, `right_ctrl_hanja`, extra switch keys, `f9_hanja`).
+    pub fn set_shortcuts(&mut self, shortcuts: Shortcuts) {
+        self.toggle.set_setting(shortcuts.toggle_key);
+        if !shortcuts.right_ctrl_hanja {
+            self.hanja_tap = None;
+        }
+        self.shortcuts = shortcuts;
+    }
+
     /// Enable or disable treating a lone Right Ctrl tap as Hanja/symbol conversion.
     pub fn set_right_ctrl_hanja(&mut self, enabled: bool) {
-        self.right_ctrl_hanja = enabled;
+        self.shortcuts.right_ctrl_hanja = enabled;
         if !enabled {
             self.hanja_tap = None;
         }
@@ -202,14 +213,34 @@ impl Typist {
         &self.shown
     }
 
+    /// Optional extra switch shortcut (`Some(false)` = toggle, `Some(true)` = next in cycle).
+    fn extra_switch_action(&self, key: KeyInfo, state: &KeyboardState) -> Option<bool> {
+        if self.shortcuts.caps_lock_toggle
+            && keys::is_caps_lock(key)
+            && !keys::modifiers(state).any()
+        {
+            return Some(keys::shift_held(state));
+        }
+        if self.shortcuts.shift_space_toggle && keys::is_shift_space(key, state) {
+            return Some(false);
+        }
+        if self.shortcuts.ctrl_space_toggle && keys::is_ctrl_space(key, state) {
+            return Some(keys::shift_held(state));
+        }
+        None
+    }
+
     /// `OnTestKeyDown`: would the key be taken? Changes nothing, and is exact:
     /// [`Typist::key_down`] eats the key if and only if this says so.
     pub fn test_key_down(&self, key: KeyInfo, state: &KeyboardState) -> bool {
         match keys::toggle_role(key) {
-            KeyRole::HangulKey if self.toggle_key.uses_hangul_key() => return true,
+            KeyRole::HangulKey if self.shortcuts.toggle_key.uses_hangul_key() => return true,
             // The press goes to the application; the tap is taken on release.
-            KeyRole::RightAlt if self.toggle_key.uses_right_alt() => return false,
+            KeyRole::RightAlt if self.shortcuts.toggle_key.uses_right_alt() => return false,
             _ => {}
+        }
+        if self.extra_switch_action(key, state).is_some() {
+            return true;
         }
         self.engine_event(key, state)
             .is_some_and(|event| self.session.takes_key(event))
@@ -224,9 +255,12 @@ impl Typist {
     /// (the first Space after a syllable in Excel, 2026-12-04).
     pub fn finishes_composition(&self, key: KeyInfo, state: &KeyboardState) -> bool {
         match keys::toggle_role(key) {
-            KeyRole::HangulKey if self.toggle_key.uses_hangul_key() => return false,
-            KeyRole::RightAlt if self.toggle_key.uses_right_alt() => return false,
+            KeyRole::HangulKey if self.shortcuts.toggle_key.uses_hangul_key() => return false,
+            KeyRole::RightAlt if self.shortcuts.toggle_key.uses_right_alt() => return false,
             _ => {}
+        }
+        if self.extra_switch_action(key, state).is_some() {
+            return false;
         }
         self.engine_event(key, state)
             .is_some_and(|event| self.session.wants_key(event) && !self.session.takes_key(event))
@@ -236,6 +270,11 @@ impl Typist {
     /// that only change what others mean, nor for the Hanja key while no
     /// candidate window can be shown.
     fn engine_event(&self, key: KeyInfo, state: &KeyboardState) -> Option<ime_core::KeyEvent> {
+        if self.shortcuts.f9_hanja && keys::is_plain_f9(key, state) {
+            return self
+                .candidate_window
+                .then_some(ime_core::KeyEvent::new(Key::Hanja));
+        }
         keys::key_event(key, state).filter(|event| event.key != Key::Hanja || self.candidate_window)
     }
 
@@ -247,7 +286,7 @@ impl Typist {
             if self.hanja_tap == Some(key.vk) {
                 self.hanja_tap = None;
             }
-        } else if self.right_ctrl_hanja
+        } else if self.shortcuts.right_ctrl_hanja
             && keys::is_right_ctrl(key)
             && !keys::modifiers(state).alt
             && !keys::modifiers(state).meta
@@ -276,7 +315,7 @@ impl Typist {
     /// one-time no-candidates notice) from an armed lone Right Ctrl tap.
     pub fn hanja_tap_ready(&self, key: KeyInfo) -> bool {
         self.hanja_tap == Some(key.vk)
-            && self.right_ctrl_hanja
+            && self.shortcuts.right_ctrl_hanja
             && self.candidate_window
             && self.session.takes_key(ime_core::KeyEvent::new(Key::Hanja))
     }
@@ -292,7 +331,7 @@ impl Typist {
             }
             role => role,
         };
-        if key.repeat && role == KeyRole::HangulKey && self.toggle_key.uses_hangul_key() {
+        if key.repeat && role == KeyRole::HangulKey && self.shortcuts.toggle_key.uses_hangul_key() {
             // Held down: one press switched, the repeats are not more presses.
             return Outcome::eaten();
         }
@@ -309,13 +348,16 @@ impl Typist {
             Decision::Swallow => return Outcome::passed(),
             Decision::Pass => {}
         }
-        let Some(event) = keys::key_event(key, state) else {
+        if let Some(next) = self.extra_switch_action(key, state) {
+            if key.repeat {
+                return Outcome::eaten();
+            }
+            self.taken_presses.insert(key.vk);
+            return self.switch(next);
+        }
+        let Some(event) = self.engine_event(key, state) else {
             return Outcome::passed();
         };
-        if event.key == Key::Hanja && !self.candidate_window {
-            // Conversion needs a candidate window.
-            return Outcome::passed();
-        }
         let Some(mut output) = self.session.process_key(event) else {
             // English: the application gets the key untouched.
             return Outcome::passed();
@@ -523,9 +565,7 @@ impl Typist {
     /// (the edit to make in the document, if any) only when engine-relevant
     /// settings changed.
     pub fn apply_config(&mut self, config: &easime_config::Config) -> Option<Edit> {
-        self.toggle_key = config.shortcuts.toggle_key;
-        self.toggle.set_setting(self.toggle_key);
-        self.set_right_ctrl_hanja(config.shortcuts.right_ctrl_hanja);
+        self.set_shortcuts(config.shortcuts.clone());
         let leftover = self.session.apply_config(config)?;
         self.finished(leftover)
     }
@@ -1684,5 +1724,85 @@ mod tests {
             None
         );
         assert_eq!(field.typist.language(), Language::Japanese);
+    }
+
+    #[test]
+    fn extra_switch_shortcuts_and_f9_hanja_agree_between_test_and_key_down() {
+        use crate::keys::{VK_CAPITAL, VK_F9};
+        let mut field = Field::new(korean_and_japanese(ime_core::SwitchMode::ToggleLast));
+        field.typist.set_candidate_window(true);
+        let shortcuts = Shortcuts {
+            shift_space_toggle: true,
+            ctrl_space_toggle: true,
+            caps_lock_toggle: true,
+            f9_hanja: true,
+            ..Shortcuts::default()
+        };
+        field.typist.set_shortcuts(shortcuts);
+
+        let space = KeyInfo {
+            vk: VK_SPACE,
+            scan: 0x39,
+            extended: false,
+            repeat: false,
+        };
+        let caps = KeyInfo {
+            vk: VK_CAPITAL,
+            scan: 0x3A,
+            extended: false,
+            repeat: false,
+        };
+        let f9 = KeyInfo {
+            vk: VK_F9,
+            scan: 0x43,
+            extended: false,
+            repeat: false,
+        };
+
+        // Shift+Space toggles Korean -> English -> Korean.
+        let shift = held(&[VK_SHIFT]);
+        assert!(field.typist.test_key_down(space, &shift));
+        assert!(!field.typist.finishes_composition(space, &shift));
+        let out = field.typist.key_down(space, &shift);
+        assert!(out.eaten);
+        assert_eq!(out.switched_to, Some(Language::English));
+
+        // Ctrl+Space toggles English -> Korean; Ctrl+Shift+Space advances to Japanese.
+        let ctrl = held(&[VK_CONTROL]);
+        assert!(field.typist.test_key_down(space, &ctrl));
+        assert_eq!(
+            field.typist.key_down(space, &ctrl).switched_to,
+            Some(Language::Korean)
+        );
+        let ctrl_shift = held(&[VK_CONTROL, VK_SHIFT]);
+        assert!(field.typist.test_key_down(space, &ctrl_shift));
+        assert_eq!(
+            field.typist.key_down(space, &ctrl_shift).switched_to,
+            Some(Language::Japanese)
+        );
+
+        // Caps Lock toggles Japanese -> English -> Japanese, and repeat is swallowed without re-toggling.
+        assert!(field.typist.test_key_down(caps, &NO_KEYS));
+        assert_eq!(
+            field.typist.key_down(caps, &NO_KEYS).switched_to,
+            Some(Language::English)
+        );
+        let caps_repeat = KeyInfo {
+            repeat: true,
+            ..caps
+        };
+        let rep = field.typist.key_down(caps_repeat, &NO_KEYS);
+        assert!(rep.eaten && rep.switched_to.is_none());
+
+        // Switch back to Korean and verify F9 triggers Hanja while composing, passes through when idle.
+        field.typist.select_language(Language::Korean);
+        assert!(!field.typist.test_key_down(f9, &NO_KEYS));
+        assert!(!field.typist.key_down(f9, &NO_KEYS).eaten);
+
+        field.type_letters("gks"); // 한
+        assert!(field.typist.test_key_down(f9, &NO_KEYS));
+        let hanja = field.typist.key_down(f9, &NO_KEYS);
+        assert!(hanja.eaten);
+        assert!(field.typist.candidates().is_some());
     }
 }

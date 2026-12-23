@@ -15,6 +15,7 @@
 use crate::clipboard::ClipboardWatcher;
 use crate::control;
 use crate::log;
+use crate::log_key;
 use crate::panel::Panel;
 use crate::protocol::client::zwp_input_method_context_v1::{self, ZwpInputMethodContextV1};
 use crate::protocol::client::zwp_input_method_v1::{self, ZwpInputMethodV1};
@@ -24,11 +25,12 @@ use crate::protocol::data_control::ext_data_control_manager_v1::ExtDataControlMa
 use crate::repeat::RepeatInfo;
 use crate::timer::Timer;
 use crate::translate::{
-    KEY_BACKSPACE, KEY_CONTROL_R, KEY_DELETE, KEY_DOWN, KEY_ESCAPE, KEY_KP_ENTER, KEY_PAGE_DOWN,
-    KEY_PAGE_UP, KEY_RETURN, KEY_UP, case_from_shift, is_modifier_keysym, toggle_role, translate,
+    KEY_BACKSPACE, KEY_CAPS_LOCK, KEY_CONTROL_R, KEY_DELETE, KEY_DOWN, KEY_ESCAPE, KEY_F9,
+    KEY_KP_ENTER, KEY_PAGE_DOWN, KEY_PAGE_UP, KEY_RETURN, KEY_SPACE, KEY_UP, case_from_shift,
+    is_modifier_keysym, toggle_role, translate,
 };
 use crate::watch::ConfigWatcher;
-use easime_config::Config;
+use easime_config::{Config, Shortcuts};
 use engine_japanese::Dictionary;
 use ime_core::{EngineOutput, Key, KeyEvent, Language, Modifiers};
 use ime_session::clipboard::{ClipboardHistory, ClipboardPopup, ClipboardStrings, PopupAction};
@@ -147,7 +149,7 @@ pub(crate) struct App {
     /// The switch key. The key is the evdev code; the token is what forwarding
     /// a held-back press to the application needs: its serial and time.
     toggle: ToggleTracker<u32, (u32, u32)>,
-    right_ctrl_hanja: bool,
+    shortcuts: Shortcuts,
     /// The right Ctrl key (evdev code) while it is down and nothing else has
     /// been pressed since: released like that, it is a tap and means Hanja.
     hanja_tap: Option<u32>,
@@ -177,6 +179,7 @@ pub(crate) struct App {
 struct IndicatorSettings {
     enabled: bool,
     duration: Duration,
+    hide_on_type: bool,
 }
 
 impl IndicatorSettings {
@@ -184,6 +187,7 @@ impl IndicatorSettings {
         Self {
             enabled: config.appearance.indicator_box,
             duration: Duration::from_millis(u64::from(config.appearance.indicator_ms)),
+            hide_on_type: config.appearance.hide_indicator_on_type,
         }
     }
 }
@@ -201,6 +205,7 @@ impl App {
         learning_path: Option<PathBuf>,
         qh: QueueHandle<App>,
     ) -> std::io::Result<Self> {
+        crate::log::set_debug_key_log(config.general.debug_key_log);
         let session = Session::with_system_languages_and_learning(
             config,
             dictionary,
@@ -210,6 +215,10 @@ impl App {
         );
         let tags = easime_config::system_language_tags();
         let locale = tags.first().map(String::as_str).unwrap_or("en");
+        let mut clipboard = ClipboardHistory::with_limit(config.clipboard.clamped_max_items());
+        clipboard.set_exclude_password_hints(config.clipboard.exclude_password_hints);
+        let mut clipboard_watcher = ClipboardWatcher::default();
+        clipboard_watcher.set_exclude_password_hints(config.clipboard.exclude_password_hints);
         Ok(Self {
             session,
             context: None,
@@ -221,7 +230,7 @@ impl App {
             repeat_info: RepeatInfo::default(),
             repeating: None,
             toggle: ToggleTracker::with_setting(config.shortcuts.toggle_key),
-            right_ctrl_hanja: config.shortcuts.right_ctrl_hanja,
+            shortcuts: config.shortcuts.clone(),
             hanja_tap: None,
             timer: Timer::new()?,
             settings: None,
@@ -233,9 +242,9 @@ impl App {
             notice_visible: false,
             qh,
             clipboard_enabled: config.clipboard.enabled,
-            clipboard: ClipboardHistory::new(),
+            clipboard,
             clipboard_popup: ClipboardPopup::new(),
-            clipboard_watcher: ClipboardWatcher::default(),
+            clipboard_watcher,
             clipboard_visible: false,
             clipboard_strings: ClipboardStrings::for_locale(locale),
         })
@@ -246,12 +255,26 @@ impl App {
     /// is still enabled.
     fn apply_config(&mut self, config: &Config) {
         log!("applying new settings");
+        crate::log::set_debug_key_log(config.general.debug_key_log);
         self.toggle.set_setting(config.shortcuts.toggle_key);
-        self.right_ctrl_hanja = config.shortcuts.right_ctrl_hanja;
-        if !self.right_ctrl_hanja {
+        self.shortcuts = config.shortcuts.clone();
+        if !self.shortcuts.right_ctrl_hanja {
             self.hanja_tap = None;
         }
+        if let Some(panel) = &mut self.panel {
+            panel.set_appearance(
+                config.appearance.theme,
+                config.appearance.indicator_size,
+                config.appearance.candidate_scale,
+            );
+        }
         self.set_indicator(IndicatorSettings::from_config(config));
+        self.clipboard
+            .set_max_items(config.clipboard.clamped_max_items());
+        self.clipboard
+            .set_exclude_password_hints(config.clipboard.exclude_password_hints);
+        self.clipboard_watcher
+            .set_exclude_password_hints(config.clipboard.exclude_password_hints);
         self.set_clipboard_enabled(config.clipboard.enabled);
         if let Some(leftover) = self.session.apply_config(config) {
             self.stop_repeat();
@@ -287,7 +310,7 @@ impl App {
         self.indicator = settings;
         if !settings.enabled {
             self.hide_indicator();
-        } else if let Some(panel) = &self.panel {
+        } else if let Some(panel) = &mut self.panel {
             panel.prepare();
         }
     }
@@ -718,13 +741,32 @@ impl App {
             Decision::Swallow => return,
             Decision::Pass => {}
         }
+        let mods = self.current_modifiers();
+        log_key!("key press evdev={key} keysym={keysym:#x} mods={mods:?}");
+
+        if self.shortcuts.caps_lock_toggle && keysym == KEY_CAPS_LOCK && !mods.any() {
+            if self.shift_held() {
+                self.next_language();
+            } else {
+                self.toggle_language();
+            }
+            self.swallowed.insert(
+                key,
+                Swallowed {
+                    event: None,
+                    serial,
+                    time,
+                },
+            );
+            return;
+        }
         if is_modifier_keysym(keysym) {
             // Right Ctrl alone, with no modifier held: it may turn out to be a
             // tap. It is forwarded as always, so Ctrl shortcuts keep working.
-            if self.right_ctrl_hanja
+            if self.shortcuts.right_ctrl_hanja
                 && !self.clipboard_popup.is_open()
                 && keysym == KEY_CONTROL_R
-                && !self.current_modifiers().any()
+                && !mods.any()
                 && !self.shift_held()
             {
                 self.hanja_tap = Some(key);
@@ -733,7 +775,44 @@ impl App {
             return;
         }
 
-        let mods = self.current_modifiers();
+        if self.shortcuts.shift_space_toggle
+            && keysym == KEY_SPACE
+            && self.shift_held()
+            && !mods.any()
+        {
+            self.toggle_language();
+            self.swallowed.insert(
+                key,
+                Swallowed {
+                    event: None,
+                    serial,
+                    time,
+                },
+            );
+            return;
+        }
+        if self.shortcuts.ctrl_space_toggle
+            && keysym == KEY_SPACE
+            && mods.ctrl
+            && !mods.alt
+            && !mods.meta
+        {
+            if self.shift_held() {
+                self.next_language();
+            } else {
+                self.toggle_language();
+            }
+            self.swallowed.insert(
+                key,
+                Swallowed {
+                    event: None,
+                    serial,
+                    time,
+                },
+            );
+            return;
+        }
+
         if self.clipboard_enabled
             && mods.meta
             && !mods.ctrl
@@ -765,11 +844,18 @@ impl App {
         }
 
         // The user has seen which language it is and goes on typing: the box
-        // does not wait for its time. (The switch keys returned above.)
-        self.hide_indicator();
+        // does not wait for its time when hide_indicator_on_type is enabled.
+        if self.indicator.hide_on_type {
+            self.hide_indicator();
+        }
 
         let keysym = case_from_shift(keysym, self.shift_held());
-        let event = translate(keysym, mods);
+        let event =
+            if self.shortcuts.f9_hanja && keysym == KEY_F9 && !mods.any() && !self.shift_held() {
+                KeyEvent::new(Key::Hanja)
+            } else {
+                translate(keysym, mods)
+            };
         if event.key == Key::Hanja && !self.panel.as_ref().is_some_and(Panel::can_show_candidates) {
             // Keep the composition intact when conversion cannot be shown.
             self.forward_key(serial, time, key, KeyAction::Pressed);
@@ -1423,6 +1509,13 @@ fn serve(
         App::new(config, dictionary, learning_path, qh.clone()).map_err(|e| startup(&e))?;
     notify_language(&app.session);
     app.panel = bind_panel(&globals, &qh);
+    if let Some(panel) = &mut app.panel {
+        panel.set_appearance(
+            config.appearance.theme,
+            config.appearance.indicator_size,
+            config.appearance.candidate_scale,
+        );
+    }
     let registry = globals.registry();
     for global in globals.contents().clone_list() {
         if global.interface == WlOutput::interface().name {
@@ -1445,7 +1538,7 @@ fn serve(
     app.clipboard_watcher
         .set_enabled(config.clipboard.enabled, &qh);
     if app.indicator.enabled
-        && let Some(panel) = &app.panel
+        && let Some(panel) = &mut app.panel
     {
         panel.prepare();
     }

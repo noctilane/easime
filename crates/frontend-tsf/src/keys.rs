@@ -46,6 +46,7 @@ pub const VK_ADD: u16 = 0x6B;
 pub const VK_SUBTRACT: u16 = 0x6D;
 pub const VK_DECIMAL: u16 = 0x6E;
 pub const VK_DIVIDE: u16 = 0x6F;
+pub const VK_F9: u16 = 0x78;
 pub const VK_LSHIFT: u16 = 0xA0;
 pub const VK_RSHIFT: u16 = 0xA1;
 pub const VK_LCONTROL: u16 = 0xA2;
@@ -103,6 +104,27 @@ pub fn toggle_role(key: KeyInfo) -> KeyRole {
 /// True for the right Ctrl key (either `VK_RCONTROL` or extended `VK_CONTROL`).
 pub fn is_right_ctrl(key: KeyInfo) -> bool {
     key.vk == VK_RCONTROL || (key.vk == VK_CONTROL && key.extended)
+}
+
+/// True for Caps Lock.
+pub fn is_caps_lock(key: KeyInfo) -> bool {
+    key.vk == VK_CAPITAL
+}
+
+/// True for Shift+Space with no Ctrl, Alt, or Win modifier held.
+pub fn is_shift_space(key: KeyInfo, state: &KeyboardState) -> bool {
+    key.vk == VK_SPACE && shift_held(state) && !modifiers(state).any()
+}
+
+/// True for Ctrl+Space with no Alt or Win modifier held.
+pub fn is_ctrl_space(key: KeyInfo, state: &KeyboardState) -> bool {
+    let mods = modifiers(state);
+    key.vk == VK_SPACE && mods.ctrl && !mods.alt && !mods.meta
+}
+
+/// True for plain F9 with no modifiers held.
+pub fn is_plain_f9(key: KeyInfo, state: &KeyboardState) -> bool {
+    key.vk == VK_F9 && !modifiers(state).any() && !shift_held(state)
 }
 
 /// True for the keys that only change what other keys mean: they are never
