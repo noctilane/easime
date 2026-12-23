@@ -8,37 +8,37 @@
 
 | 크레이트 | 하는 일 | 상태 |
 |---|---|---|
-| `ime-core` | 키 이벤트(`LanguageSwitcher`의 `toggle`/`advance`, `SwitchMode`), `InputEngine`(`wants_key`, `takes_key` 포함), `EngineOutput`(`CandidateNotice` 포함), `CandidateList`(9개 쪽, 번호 1–9), `Language`/`LanguageSwitcher`, `Os` | 완료. `ime_core::contract`가 모든 엔진이 같은 약속을 지키는지 시험 |
-| `ime-session` | `Session`(언어 전환·후보 조작·`notice` 유지/해제, 설정 재적용 시 조합 유지), `ToggleTracker`, `JapaneseDictionary`, `indicator`(`language_glyph`·`language_fallback_label`), `candidate`(`wrap_text`·`notice_text`), `clipboard`(메모리 전용 50개, 비밀번호 힌트 제외, 팝업 상태), `theme`(`Palette`, 4.5:1 대비 보정) | 완료 |
-| `engine-hangul` | 두벌식, 겹모음·겹받침, 자모/글자 단위 백스페이스, 조합 중 한 글자 한자·자음 기호 변환(후보 없음 1회 알림) | 완료. 한자 변환은 실제 KDE 재검증 필요, 자음 기호·알림은 실제 PC/KDE 확인 전 |
-| `engine-japanese` | 로마자 → 히라가나/가타카나, Space로 단어 단위 사전 변환(사전 없음 1회 알림), 사전 로더 | 완료. 실제 데스크톱에서는 시험하지 않음 |
+| `ime-core` | 키 이벤트(`LanguageSwitcher`의 `toggle`/`advance`, `SwitchMode`), `InputEngine`(`wants_key`, `takes_key`), `EngineOutput`, `CandidateList`(쪽당 5–9개), `Language`, `Os` | 완료. `ime_core::contract`가 모든 엔진이 같은 약속을 지키는지 시험 |
+| `ime-session` | `Session`(시작 언어·언어 전환·엔진 옵션 재적용·후보 조작·`notice`), `ToggleTracker`, `JapaneseDictionary`, `indicator`, `candidate`, `clipboard`(보관 개수·비밀번호 제외 설정), `theme`(`Palette::resolve`) | 완료 |
+| `engine-hangul` | 두벌식, 겹모음·겹받침, 자모/글자 단위 백스페이스, 조합 중 한 글자 한자·자음 기호 변환(토글 가능, 후보 없음 1회 알림) | 완료. 한자 변환은 실제 KDE 재검증 필요, 자음 기호·알림은 실제 PC/KDE 확인 전 |
+| `engine-japanese` | 로마자 → 히라가나/가타카나(기본 가나·문장부호·자동 확정·빠른 변환 키 설정), Space로 단어 단위 사전 변환(사전 없음 1회 알림), 사전 로더 | 완료. 실제 데스크톱에서는 시험하지 않음 |
 | `easime-dict-tool` | Mozc OSS 사전 → easime 이진 사전 변환기 | 완료 |
-| `easime-config` | TOML 설정(`[clipboard] enabled = false` 기본 포함), OS별 경로, 원자적 저장, 시스템 언어 읽기, 언어 기본값 | 완료 |
-| `easime-settings-model` | 설정 앱이 보여 주는 값과 변경을 저장하는 규칙, 일본어 사전 상태. UI 툴킷 없음 | 완료 (2026-11-09 `settings/kde`에서 분리, KDE와 Windows 설정 앱이 공유) |
+| `easime-config` | TOML 설정(기본값 생략 저장, 일반·언어·단축키·한·일·모양·클립보드 세부 옵션), OS별 경로, 원자적 저장, 시스템 언어 읽기 | 완료 |
+| `easime-settings-model` | 설정 앱이 보여 주는 값과 변경 저장 규칙, TOML 내보내기/가져오기(검증·`.bak` 백업), 일본어 사전 상태. UI 툴킷 없음 | 완료(KDE와 Windows 설정 앱이 공유) |
 | `easime-cli` | 터미널 데모 | 완료 |
-| `engine-chinese` | 병음 → 간체/번체 | **없음** ([architecture.md](../architecture.md)) |
+| `engine-chinese` | 병음 → 간체/번체 | **없음**([v0.2.0 예정](../decisions.md)) |
 
 ## 한글 엔진 (`engine-hangul`)
 
 - 두벌식 표준 자판, 겹모음(ㅘ ㅙ ㅚ ㅝ ㅞ ㅟ ㅢ), 겹받침, 종성의 다음 음절 초성 이동(`갑`+`ㅏ` → `가바`, `값`+`ㅏ` → `갑사`).
 - 백스페이스는 자모 단위가 기본(`한` → `하` → `ㅎ`)이고 설정에서 글자 단위로 바꿀 수 있다.
-- **한자·기호 변환(조합 중 한 글자·자음)**: 한자 키 → ↑↓/Space 이동, PgUp/PgDn·←→ 쪽 이동, Enter 또는 현재 쪽의 1–9로 확정, Esc/Backspace는 한글 조합으로 복귀. 후보가 없거나 후보창을 띄울 수 없으면 글자를 잃지 않으며, 후보 없음 알림(`CandidateNotice::NoCandidates`)은 첫 실패 시 한 번만 낸다. 한자 데이터는 `data/hanja/single-syllable.txt`(libhangul `hanja.txt`의 한 글자 항목), 자음 기호 데이터는 `data/hanja/mssymbol.txt`(libhangul 원본 그대로: `ㄱ`–`ㅎ`·`ㄲ`·`ㄸ`·`ㅃ`·`ㅆ` 18자, 988개 기호, 원본 라이선스 보존). 단어·선택 영역·확정한 글자의 재변환과 한자 키가 없는 키보드의 대체 키는 후속이다.
+- **한자·기호 변환(조합 중 한 글자·자음)**: 한자 키 → ↑↓/Space 이동, PgUp/PgDn·←→ 쪽 이동, Enter 또는 현재 쪽의 `1..=page_size`로 확정, Esc/Backspace는 한글 조합으로 복귀. 자음 기호 변환은 `[korean] consonant_symbols`로 켜고 끌 수 있다(기본 켬). 후보가 없거나 후보창을 띄울 수 없으면 글자를 잃지 않으며, 후보 없음 알림(`CandidateNotice::NoCandidates`)은 첫 실패 시 한 번만 낸다. 한자 데이터는 `data/hanja/single-syllable.txt`(libhangul `hanja.txt`의 한 글자 항목), 자음 기호 데이터는 `data/hanja/mssymbol.txt`(libhangul 원본 그대로: `ㄱ`–`ㅎ`·`ㄲ`·`ㄸ`·`ㅃ`·`ㅆ` 18자, 988개 기호, 원본 라이선스 보존). 단어·선택 영역·확정한 글자의 재변환은 후속이다.
 
 ## 일본어 엔진 (`engine-japanese`)
 
-- 로마자 → 히라가나/가타카나(`'`는 대기 중인 `n` 뒤에서만 읽기 구분으로 받아 `kan'i → かんい`를 만든다). 문장부호(`,`, `.`, `?`, `!`, `[`, `]`)는 현재 읽기나 선택한 후보와 함께 즉시 확정하고(`nihon.` → `にほん。`), 장음·가운데점·물결(`-`, `/`, `~`)은 읽기에 남긴다. 조합·변환 중 `F6`(히라가나)·`F7`(가타카나)·`F10`(반각 영문)으로 즉시 바꿀 수 있고, 비조합 상태에서는 앱에 그대로 넘긴다. Space로 변환을 시작하고, 후보는 Space/↑↓로 순환, Enter로 확정, Esc/Backspace로 가나로 복귀, 숫자로 선택한다. 변환은 **단어 단위**이며 문절 분할과 문맥 변환은 없다.
+- 로마자 → 히라가나/가타카나(`'`는 대기 중인 `n` 뒤에서만 읽기 구분으로 받아 `kan'i → かんい`를 만든다). 기본 가나 모드(`[japanese] kana_mode`), 문장부호 스타일(`[japanese] punctuation_style`: 일본어 `、。・` / 영문 `, . /`), 문장부호 입력 시 즉시 확정(`[japanese] commit_punctuation`), 조합·변환 중 빠른 변환 키 `F6`(히라가나)·`F7`(가타카나)·`F8`(반각)·`F9`(전각)·`F10`(영문)(`[japanese] quick_conversion_keys`)을 설정할 수 있다. Space로 변환을 시작하고, 후보는 Space/↑↓로 순환, Enter로 확정, Esc/Backspace로 가나로 복귀, 숫자로 선택한다. 변환은 **단어 단위**이며 문절 분할과 문맥 변환은 없다.
 - **학습 기록**(`learning.rs`): 기본 켬(`[japanese] learning = true`). 같은 읽기에서 명시적으로 고른 마지막 후보를 로컬 TSV(`japanese-learning.tsv`, Linux `$XDG_DATA_HOME/easime/`, Windows `%APPDATA%\easime\`, macOS `~/Library/Application Support/easime/`)에 저장해 다음 변환 시작 시 첫 후보로 올린다(변환 도중 순서는 바꾸지 않는다). 설정 창에서 기록 파일을 삭제하면 다음 변환에 즉시 반영된다.
 - **사전**: `Dictionary` trait(`is_available` 포함), `MemoryDictionary`(TSV), `FileDictionary`(이진, 로드 약 0.1초, Windows는 읽기 전용 메모리 매핑), `LayeredDictionary`, `load_default()`. 사전 폴더는 OS별이다(`loader.rs`, `ime-core::Os`): Linux는 `~/.local/share/easime/dictionary`와 `/usr/share/easime/dictionary`, Windows는 `%APPDATA%\easime\dictionary`와 DLL 옆 `dictionary`. 사전이 없으면 가나(히라가나·가타카나)만 후보로 나오고, 첫 변환 시 `CandidateNotice::DictionaryMissing`을 한 번만 낸다.
 - **데이터**: Mozc OSS 사전(BSD-3, IPAdic·오키나와 사전 포함)을 `scripts/fetch-mozc-dictionary.sh`(고정 커밋, SHA-256 검증)로 받아 `scripts/build-dictionary.sh sample|mozc`로 이진 사전을 만든다. 저장소에는 데이터가 없고 원본 라이선스만 `data/mozc/`와 [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)에 있다. 패키지와 CI는 실제 Mozc 사전을 쓰고 `おおさか → 大阪` 조회를 확인한다.
-- 후보창의 키 안내(PgUp/PgDn, 1–9, Enter, Esc)가 한국어와 같도록 쪽 이동과 쪽 기준 숫자 선택을 같게 맞췄다. 마지막 쪽에서 범위를 벗어난 숫자는 확정하지 않고 무시한다.
+- 후보창의 쪽 크기(`appearance.candidate_page_size`, 5–9, 기본 9)와 쪽 기준 숫자 선택을 한국어·일본어가 같이 따른다. 마지막 쪽에서 범위를 벗어난 숫자는 확정하지 않고 무시한다.
 - 사전 상태(있음·찾지 못함·읽지 못함)는 설정 앱의 일반 화면에 있다. 입력 중에는 첫 변환 시도 때 후보창 안내 줄에 한 번만 알린다.
 
 ## 설정과 언어 기본값 (`easime-config`)
 
-- **입력 언어 기본값**(2026-11-07 사용자 결정): 설정 파일에 `languages.enabled`가 없으면 **영어 + 시스템 언어**다. 한국어 시스템이면 한국어, 일본어 시스템이면 일본어만 켜고, 그 밖의 시스템(영어, 프랑스어, 중국어 등)은 모두 꺼 영어만 입력된다. 한 번 고르면(`enabled = [...]`, 빈 목록 포함) 그 선택이 우선한다.
+- **입력 언어 기본값**(2026-11-07 사용자 결정): 설정 파일에 `languages.enabled`가 없으면 **영어 + 시스템 언어**다. 한국어 시스템이면 한국어, 일본어 시스템이면 일본어만 켜고, 그 밖의 시스템(영어, 프랑스어, 중국어 등)은 모두 꺼 영어만 입력된다. 한 번 고르면(`enabled = [...]`, 빈 목록 포함) 그 선택이 우선한다. 시작 언어(`[languages] initial = "first_enabled" | "english"`)로 시작 시 기본 모드를 고를 수 있다.
 - 시스템 언어는 Linux에서 `LANGUAGE`(C/POSIX 로케일이면 무시), `LC_ALL`, `LC_MESSAGES`, `LANG` 순으로, Windows에서 `GetUserPreferredUILanguages`로 읽는다(`locale.rs`, macOS는 아직 없음). 데몬은 시작할 때와 설정을 다시 읽을 때 어느 쪽인지 로그에 남긴다.
-- **중국어**는 간체(`chinese_simplified`)와 번체(`chinese_traditional`)가 별개의 입력 언어다(2026-11-07 사용자 결정). 로케일 대응: `zh_TW`/`zh_HK`/`zh_MO`/`Hant` → 번체, `zh_CN`/`zh_SG`/`Hans`/`zh` → 간체. 엔진이 없어 기본으로 켜지지 않고 설정 앱에서도 켤 수 없다("준비 중").
-- 설정 파일 위치: Linux `~/.config/easime/config.toml`, Windows `%APPDATA%\easime\config.toml`, macOS `~/Library/Application Support/easime/config.toml`. 저장은 임시 파일 후 교체(원자적)이고, 읽을 수 없는 파일은 덮어쓰지 않는다.
+- **중국어**는 간체(`chinese_simplified`)와 번체(`chinese_traditional`)가 별개의 입력 언어다(2026-11-07 사용자 결정). 로케일 대응: `zh_TW`/`zh_HK`/`zh_MO`/`Hant` → 번체, `zh_CN`/`zh_SG`/`Hans`/`zh` → 간체. 엔진은 v0.2.0 예정이라 기본으로 켜지지 않고 설정 앱에서도 켤 수 없다("준비 중").
+- 설정 파일 위치: Linux `~/.config/easime/config.toml`, Windows `%APPDATA%\easime\config.toml`, macOS `~/Library/Application Support/easime/config.toml`. 저장은 임시 파일 후 교체(원자적)이고, 읽을 수 없는 파일은 덮어쓰지 않으며, TOML 내보내기/가져오기(유효성 검증 및 기존 파일 `.bak` 보관)를 지원한다.
 - 설정 변경 감지는 OS별이다: Linux는 inotify(즉시), Windows는 `ConfigReloader`가 키·포커스 같은 일이 있을 때 파일 시각을 본다([platforms.md](../platforms.md)).
 
 ## 언어 전환 (2026-11-09 사용자 결정)
