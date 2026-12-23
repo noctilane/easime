@@ -12,7 +12,11 @@ pub use locale::{
     system_language_tags_in, system_languages, system_languages_in,
 };
 pub use model::{
-    Appearance, BackspaceUnit, Clipboard, Config, Japanese, Korean, Languages, Shortcuts, ToggleKey,
+    Appearance, BackspaceUnit, Clipboard, Config, DEFAULT_CANDIDATE_PAGE_SIZE,
+    DEFAULT_CLIPBOARD_ITEMS, General, InitialLanguage, Japanese, JapaneseKanaMode,
+    JapanesePunctuationStyle, Korean, Languages, MAX_CANDIDATE_PAGE_SIZE, MAX_CLIPBOARD_ITEMS,
+    MIN_CANDIDATE_PAGE_SIZE, MIN_CLIPBOARD_ITEMS, Shortcuts, ThemeMode, ToggleKey, UiLanguage,
+    UiScale,
 };
 pub use store::{
     StoreError, config_path, config_path_for, learning_path, learning_path_for, log_path,

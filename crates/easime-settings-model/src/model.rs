@@ -7,7 +7,11 @@
 //! does not know stay as they are. A file that cannot be read is never
 //! overwritten by a change.
 
-use easime_config::{AVAILABLE_LANGUAGES, BackspaceUnit, Config, ToggleKey};
+use easime_config::{
+    AVAILABLE_LANGUAGES, BackspaceUnit, Config, InitialLanguage, JapaneseKanaMode,
+    JapanesePunctuationStyle, MAX_CANDIDATE_PAGE_SIZE, MAX_CLIPBOARD_ITEMS,
+    MIN_CANDIDATE_PAGE_SIZE, MIN_CLIPBOARD_ITEMS, ThemeMode, ToggleKey, UiLanguage, UiScale,
+};
 use ime_core::{Language, SwitchMode};
 use std::fs;
 use std::io;
@@ -80,6 +84,106 @@ pub fn backspace_from_code(code: &str) -> Option<BackspaceUnit> {
     [BackspaceUnit::Jamo, BackspaceUnit::Syllable]
         .into_iter()
         .find(|&unit| backspace_code(unit) == code)
+}
+
+pub fn ui_language_code(lang: UiLanguage) -> &'static str {
+    match lang {
+        UiLanguage::System => "system",
+        UiLanguage::Ko => "ko",
+        UiLanguage::En => "en",
+        UiLanguage::Ja => "ja",
+        UiLanguage::ZhHant => "zh_hant",
+        UiLanguage::ZhHans => "zh_hans",
+    }
+}
+
+pub fn ui_language_from_code(code: &str) -> Option<UiLanguage> {
+    [
+        UiLanguage::System,
+        UiLanguage::Ko,
+        UiLanguage::En,
+        UiLanguage::Ja,
+        UiLanguage::ZhHant,
+        UiLanguage::ZhHans,
+    ]
+    .into_iter()
+    .find(|&lang| ui_language_code(lang) == code)
+}
+
+pub fn initial_language_code(initial: InitialLanguage) -> &'static str {
+    match initial {
+        InitialLanguage::FirstEnabled => "first_enabled",
+        InitialLanguage::English => "english",
+    }
+}
+
+pub fn initial_language_from_code(code: &str) -> Option<InitialLanguage> {
+    [InitialLanguage::FirstEnabled, InitialLanguage::English]
+        .into_iter()
+        .find(|&initial| initial_language_code(initial) == code)
+}
+
+pub fn japanese_kana_mode_code(mode: JapaneseKanaMode) -> &'static str {
+    match mode {
+        JapaneseKanaMode::Hiragana => "hiragana",
+        JapaneseKanaMode::Katakana => "katakana",
+    }
+}
+
+pub fn japanese_kana_mode_from_code(code: &str) -> Option<JapaneseKanaMode> {
+    [JapaneseKanaMode::Hiragana, JapaneseKanaMode::Katakana]
+        .into_iter()
+        .find(|&mode| japanese_kana_mode_code(mode) == code)
+}
+
+pub fn japanese_punctuation_code(style: JapanesePunctuationStyle) -> &'static str {
+    match style {
+        JapanesePunctuationStyle::Japanese => "japanese",
+        JapanesePunctuationStyle::Ascii => "ascii",
+    }
+}
+
+pub fn japanese_punctuation_from_code(code: &str) -> Option<JapanesePunctuationStyle> {
+    [
+        JapanesePunctuationStyle::Japanese,
+        JapanesePunctuationStyle::Ascii,
+    ]
+    .into_iter()
+    .find(|&style| japanese_punctuation_code(style) == code)
+}
+
+pub fn theme_mode_code(mode: ThemeMode) -> &'static str {
+    match mode {
+        ThemeMode::System => "system",
+        ThemeMode::Light => "light",
+        ThemeMode::Dark => "dark",
+        ThemeMode::HighContrast => "high_contrast",
+    }
+}
+
+pub fn theme_mode_from_code(code: &str) -> Option<ThemeMode> {
+    [
+        ThemeMode::System,
+        ThemeMode::Light,
+        ThemeMode::Dark,
+        ThemeMode::HighContrast,
+    ]
+    .into_iter()
+    .find(|&mode| theme_mode_code(mode) == code)
+}
+
+pub fn ui_scale_code(scale: UiScale) -> &'static str {
+    match scale {
+        UiScale::Small => "small",
+        UiScale::Normal => "normal",
+        UiScale::Large => "large",
+    }
+}
+
+pub fn ui_scale_from_code(code: &str) -> Option<UiScale> {
+    [UiScale::Small, UiScale::Normal, UiScale::Large]
+        .into_iter()
+        .find(|&scale| ui_scale_code(scale) == code)
 }
 
 /// Why a change or a reset did not happen. The window words the message
@@ -241,12 +345,44 @@ impl Model {
         self.change(|config| config.languages.enabled = Some(list))
     }
 
+    pub fn set_ui_language(&mut self, language: UiLanguage) -> Result<(), Failure> {
+        self.change(|config| config.general.ui_language = language)
+    }
+
+    pub fn set_debug_key_log(&mut self, enabled: bool) -> Result<(), Failure> {
+        self.change(|config| config.general.debug_key_log = enabled)
+    }
+
+    pub fn set_initial_language(&mut self, initial: InitialLanguage) -> Result<(), Failure> {
+        self.change(|config| config.languages.initial = initial)
+    }
+
+    pub fn set_share_mode(&mut self, shared: bool) -> Result<(), Failure> {
+        self.change(|config| config.languages.share_mode = shared)
+    }
+
     pub fn set_toggle_key(&mut self, key: ToggleKey) -> Result<(), Failure> {
         self.change(|config| config.shortcuts.toggle_key = key)
     }
 
     pub fn set_right_ctrl_hanja(&mut self, enabled: bool) -> Result<(), Failure> {
         self.change(|config| config.shortcuts.right_ctrl_hanja = enabled)
+    }
+
+    pub fn set_shift_space_toggle(&mut self, enabled: bool) -> Result<(), Failure> {
+        self.change(|config| config.shortcuts.shift_space_toggle = enabled)
+    }
+
+    pub fn set_ctrl_space_toggle(&mut self, enabled: bool) -> Result<(), Failure> {
+        self.change(|config| config.shortcuts.ctrl_space_toggle = enabled)
+    }
+
+    pub fn set_caps_lock_toggle(&mut self, enabled: bool) -> Result<(), Failure> {
+        self.change(|config| config.shortcuts.caps_lock_toggle = enabled)
+    }
+
+    pub fn set_f9_hanja(&mut self, enabled: bool) -> Result<(), Failure> {
+        self.change(|config| config.shortcuts.f9_hanja = enabled)
     }
 
     /// What the plain switch key does with three or more languages on.
@@ -258,8 +394,31 @@ impl Model {
         self.change(|config| config.korean.backspace = unit)
     }
 
+    pub fn set_korean_consonant_symbols(&mut self, enabled: bool) -> Result<(), Failure> {
+        self.change(|config| config.korean.consonant_symbols = enabled)
+    }
+
     pub fn set_japanese_learning(&mut self, enabled: bool) -> Result<(), Failure> {
         self.change(|config| config.japanese.learning = enabled)
+    }
+
+    pub fn set_japanese_kana_mode(&mut self, mode: JapaneseKanaMode) -> Result<(), Failure> {
+        self.change(|config| config.japanese.kana_mode = mode)
+    }
+
+    pub fn set_japanese_punctuation_style(
+        &mut self,
+        style: JapanesePunctuationStyle,
+    ) -> Result<(), Failure> {
+        self.change(|config| config.japanese.punctuation_style = style)
+    }
+
+    pub fn set_japanese_commit_punctuation(&mut self, enabled: bool) -> Result<(), Failure> {
+        self.change(|config| config.japanese.commit_punctuation = enabled)
+    }
+
+    pub fn set_japanese_quick_conversion_keys(&mut self, enabled: bool) -> Result<(), Failure> {
+        self.change(|config| config.japanese.quick_conversion_keys = enabled)
     }
 
     /// Delete the local Japanese learning history file if present. Returns
@@ -281,8 +440,88 @@ impl Model {
         self.change(|config| config.appearance.indicator_ms = milliseconds)
     }
 
+    pub fn set_theme(&mut self, theme: ThemeMode) -> Result<(), Failure> {
+        self.change(|config| config.appearance.theme = theme)
+    }
+
+    pub fn set_candidate_page_size(&mut self, size: u8) -> Result<(), Failure> {
+        let clamped = size.clamp(MIN_CANDIDATE_PAGE_SIZE, MAX_CANDIDATE_PAGE_SIZE);
+        self.change(|config| config.appearance.candidate_page_size = clamped)
+    }
+
+    pub fn set_candidate_scale(&mut self, scale: UiScale) -> Result<(), Failure> {
+        self.change(|config| config.appearance.candidate_scale = scale)
+    }
+
+    pub fn set_indicator_size(&mut self, size: UiScale) -> Result<(), Failure> {
+        self.change(|config| config.appearance.indicator_size = size)
+    }
+
+    pub fn set_hide_indicator_on_type(&mut self, hide: bool) -> Result<(), Failure> {
+        self.change(|config| config.appearance.hide_indicator_on_type = hide)
+    }
+
     pub fn set_clipboard_enabled(&mut self, enabled: bool) -> Result<(), Failure> {
         self.change(|config| config.clipboard.enabled = enabled)
+    }
+
+    pub fn set_clipboard_max_items(&mut self, max_items: u16) -> Result<(), Failure> {
+        let clamped = max_items.clamp(MIN_CLIPBOARD_ITEMS, MAX_CLIPBOARD_ITEMS);
+        self.change(|config| config.clipboard.max_items = clamped)
+    }
+
+    pub fn set_clipboard_exclude_password_hints(&mut self, exclude: bool) -> Result<(), Failure> {
+        self.change(|config| config.clipboard.exclude_password_hints = exclude)
+    }
+
+    /// Suggested default path for exporting or importing a TOML settings backup.
+    pub fn default_backup_path(&self) -> Option<PathBuf> {
+        self.path
+            .as_ref()
+            .map(|path| path.with_file_name("easime-backup.toml"))
+    }
+
+    /// Export the current settings to `dest`. If a valid settings file exists
+    /// on disk, its comments and formatting are preserved; otherwise the active
+    /// settings are serialized. Refuses to export when the current file is
+    /// unreadable.
+    pub fn export_to(&self, dest: &Path) -> Result<(), Failure> {
+        if dest.as_os_str().is_empty() {
+            return Err(Failure::new(FailureKind::Invalid, "empty backup path"));
+        }
+        if let Some(problem) = &self.problem {
+            return Err(problem.clone());
+        }
+        let text = match self.path.as_deref() {
+            Some(path) if path.exists() => fs::read_to_string(path)
+                .map_err(|e| Failure::new(FailureKind::Unreadable, e.to_string()))?,
+            _ => self.config.to_toml(),
+        };
+        Config::from_toml(&text)
+            .map_err(|e| Failure::new(FailureKind::Unreadable, e.to_string()))?;
+        write_atomic(dest, &text)
+    }
+
+    /// Validate `src` as a TOML settings file and replace the active settings
+    /// file with it, keeping the previous file next to it as `.bak` if one
+    /// existed. An invalid file leaves the active settings untouched.
+    pub fn import_from(&mut self, src: &Path) -> Result<Option<PathBuf>, Failure> {
+        if src.as_os_str().is_empty() {
+            return Err(Failure::new(FailureKind::Invalid, "empty backup path"));
+        }
+        let path = self
+            .path
+            .clone()
+            .ok_or_else(|| Failure::new(FailureKind::NoHome, "no home directory"))?;
+        let text = fs::read_to_string(src)
+            .map_err(|e| Failure::new(FailureKind::Unreadable, e.to_string()))?;
+        let imported = Config::from_toml(&text)
+            .map_err(|e| Failure::new(FailureKind::Unreadable, e.to_string()))?;
+        let backup = backup_existing(&path)?;
+        write_atomic(&path, &text)?;
+        self.config = imported;
+        self.problem = None;
+        Ok(backup)
     }
 
     /// Replace the settings with the defaults. The old file is kept next to it
@@ -293,16 +532,7 @@ impl Model {
             .path
             .clone()
             .ok_or_else(|| Failure::new(FailureKind::NoHome, "no home directory"))?;
-        let backup = if path.exists() {
-            let mut name = path.as_os_str().to_owned();
-            name.push(".bak");
-            let backup = PathBuf::from(name);
-            fs::copy(&path, &backup)
-                .map_err(|e| Failure::new(FailureKind::WriteFailed, e.to_string()))?;
-            Some(backup)
-        } else {
-            None
-        };
+        let backup = backup_existing(&path)?;
         write_atomic(&path, &Config::default().to_toml())?;
         self.config = Config::default();
         self.problem = None;
@@ -330,6 +560,17 @@ impl Model {
     }
 }
 
+fn backup_existing(path: &Path) -> Result<Option<PathBuf>, Failure> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let mut name = path.as_os_str().to_owned();
+    name.push(".bak");
+    let backup = PathBuf::from(name);
+    fs::copy(path, &backup).map_err(|e| Failure::new(FailureKind::WriteFailed, e.to_string()))?;
+    Ok(Some(backup))
+}
+
 /// Bring the file in line with `next`, touching only the keys that differ
 /// from what the file says now.
 fn save_changes(path: &Path, next: &Config) -> Result<(), Failure> {
@@ -342,6 +583,19 @@ fn save_changes(path: &Path, next: &Config) -> Result<(), Failure> {
     };
     let on_disk = Config::from_toml(&text).map_err(|e| unreadable(&e))?;
     let mut doc: DocumentMut = text.parse().map_err(|e| unreadable(&e))?;
+
+    if on_disk.general.ui_language != next.general.ui_language {
+        let code = ui_language_code(next.general.ui_language);
+        set(&mut doc, "general", "ui_language", Value::from(code));
+    }
+    if on_disk.general.debug_key_log != next.general.debug_key_log {
+        set(
+            &mut doc,
+            "general",
+            "debug_key_log",
+            Value::from(next.general.debug_key_log),
+        );
+    }
 
     // A language list is only written once the user has chosen one; until then
     // the key stays absent and the system language decides.
@@ -358,6 +612,19 @@ fn save_changes(path: &Path, next: &Config) -> Result<(), Failure> {
         let code = switch_mode_code(next.languages.switch);
         set(&mut doc, "languages", "switch", Value::from(code));
     }
+    if on_disk.languages.initial != next.languages.initial {
+        let code = initial_language_code(next.languages.initial);
+        set(&mut doc, "languages", "initial", Value::from(code));
+    }
+    if on_disk.languages.share_mode != next.languages.share_mode {
+        set(
+            &mut doc,
+            "languages",
+            "share_mode",
+            Value::from(next.languages.share_mode),
+        );
+    }
+
     if on_disk.shortcuts.toggle_key != next.shortcuts.toggle_key {
         let code = toggle_key_code(next.shortcuts.toggle_key);
         set(&mut doc, "shortcuts", "toggle_key", Value::from(code));
@@ -370,10 +637,52 @@ fn save_changes(path: &Path, next: &Config) -> Result<(), Failure> {
             Value::from(next.shortcuts.right_ctrl_hanja),
         );
     }
-    if on_disk.korean != next.korean {
+    if on_disk.shortcuts.shift_space_toggle != next.shortcuts.shift_space_toggle {
+        set(
+            &mut doc,
+            "shortcuts",
+            "shift_space_toggle",
+            Value::from(next.shortcuts.shift_space_toggle),
+        );
+    }
+    if on_disk.shortcuts.ctrl_space_toggle != next.shortcuts.ctrl_space_toggle {
+        set(
+            &mut doc,
+            "shortcuts",
+            "ctrl_space_toggle",
+            Value::from(next.shortcuts.ctrl_space_toggle),
+        );
+    }
+    if on_disk.shortcuts.caps_lock_toggle != next.shortcuts.caps_lock_toggle {
+        set(
+            &mut doc,
+            "shortcuts",
+            "caps_lock_toggle",
+            Value::from(next.shortcuts.caps_lock_toggle),
+        );
+    }
+    if on_disk.shortcuts.f9_hanja != next.shortcuts.f9_hanja {
+        set(
+            &mut doc,
+            "shortcuts",
+            "f9_hanja",
+            Value::from(next.shortcuts.f9_hanja),
+        );
+    }
+
+    if on_disk.korean.backspace != next.korean.backspace {
         let code = backspace_code(next.korean.backspace);
         set(&mut doc, "korean", "backspace", Value::from(code));
     }
+    if on_disk.korean.consonant_symbols != next.korean.consonant_symbols {
+        set(
+            &mut doc,
+            "korean",
+            "consonant_symbols",
+            Value::from(next.korean.consonant_symbols),
+        );
+    }
+
     if on_disk.japanese.learning != next.japanese.learning {
         set(
             &mut doc,
@@ -382,6 +691,31 @@ fn save_changes(path: &Path, next: &Config) -> Result<(), Failure> {
             Value::from(next.japanese.learning),
         );
     }
+    if on_disk.japanese.kana_mode != next.japanese.kana_mode {
+        let code = japanese_kana_mode_code(next.japanese.kana_mode);
+        set(&mut doc, "japanese", "kana_mode", Value::from(code));
+    }
+    if on_disk.japanese.punctuation_style != next.japanese.punctuation_style {
+        let code = japanese_punctuation_code(next.japanese.punctuation_style);
+        set(&mut doc, "japanese", "punctuation_style", Value::from(code));
+    }
+    if on_disk.japanese.commit_punctuation != next.japanese.commit_punctuation {
+        set(
+            &mut doc,
+            "japanese",
+            "commit_punctuation",
+            Value::from(next.japanese.commit_punctuation),
+        );
+    }
+    if on_disk.japanese.quick_conversion_keys != next.japanese.quick_conversion_keys {
+        set(
+            &mut doc,
+            "japanese",
+            "quick_conversion_keys",
+            Value::from(next.japanese.quick_conversion_keys),
+        );
+    }
+
     if on_disk.appearance.indicator_box != next.appearance.indicator_box {
         let shown = next.appearance.indicator_box;
         set(&mut doc, "appearance", "indicator_box", Value::from(shown));
@@ -390,12 +724,58 @@ fn save_changes(path: &Path, next: &Config) -> Result<(), Failure> {
         let ms = i64::from(next.appearance.indicator_ms);
         set(&mut doc, "appearance", "indicator_ms", Value::from(ms));
     }
+    if on_disk.appearance.theme != next.appearance.theme {
+        let code = theme_mode_code(next.appearance.theme);
+        set(&mut doc, "appearance", "theme", Value::from(code));
+    }
+    if on_disk.appearance.candidate_page_size != next.appearance.candidate_page_size {
+        let size = i64::from(next.appearance.candidate_page_size);
+        set(
+            &mut doc,
+            "appearance",
+            "candidate_page_size",
+            Value::from(size),
+        );
+    }
+    if on_disk.appearance.candidate_scale != next.appearance.candidate_scale {
+        let code = ui_scale_code(next.appearance.candidate_scale);
+        set(&mut doc, "appearance", "candidate_scale", Value::from(code));
+    }
+    if on_disk.appearance.indicator_size != next.appearance.indicator_size {
+        let code = ui_scale_code(next.appearance.indicator_size);
+        set(&mut doc, "appearance", "indicator_size", Value::from(code));
+    }
+    if on_disk.appearance.hide_indicator_on_type != next.appearance.hide_indicator_on_type {
+        set(
+            &mut doc,
+            "appearance",
+            "hide_indicator_on_type",
+            Value::from(next.appearance.hide_indicator_on_type),
+        );
+    }
+
     if on_disk.clipboard.enabled != next.clipboard.enabled {
         set(
             &mut doc,
             "clipboard",
             "enabled",
             Value::from(next.clipboard.enabled),
+        );
+    }
+    if on_disk.clipboard.max_items != next.clipboard.max_items {
+        set(
+            &mut doc,
+            "clipboard",
+            "max_items",
+            Value::from(i64::from(next.clipboard.max_items)),
+        );
+    }
+    if on_disk.clipboard.exclude_password_hints != next.clipboard.exclude_password_hints {
+        set(
+            &mut doc,
+            "clipboard",
+            "exclude_password_hints",
+            Value::from(next.clipboard.exclude_password_hints),
         );
     }
     write_atomic(path, &doc.to_string())
@@ -853,5 +1233,152 @@ extra = \"keep me\"
         assert!(text.contains("[shortcuts]"), "{text}");
         assert!(text.contains("right_ctrl_hanja = false"), "{text}");
         assert!(!open(&dir).config().shortcuts.right_ctrl_hanja);
+    }
+
+    #[test]
+    fn new_enum_codes_round_trip() {
+        for lang in [
+            UiLanguage::System,
+            UiLanguage::Ko,
+            UiLanguage::En,
+            UiLanguage::Ja,
+            UiLanguage::ZhHant,
+            UiLanguage::ZhHans,
+        ] {
+            assert_eq!(ui_language_from_code(ui_language_code(lang)), Some(lang));
+        }
+        for init in [InitialLanguage::FirstEnabled, InitialLanguage::English] {
+            assert_eq!(
+                initial_language_from_code(initial_language_code(init)),
+                Some(init)
+            );
+        }
+        for mode in [JapaneseKanaMode::Hiragana, JapaneseKanaMode::Katakana] {
+            assert_eq!(
+                japanese_kana_mode_from_code(japanese_kana_mode_code(mode)),
+                Some(mode)
+            );
+        }
+        for style in [
+            JapanesePunctuationStyle::Japanese,
+            JapanesePunctuationStyle::Ascii,
+        ] {
+            assert_eq!(
+                japanese_punctuation_from_code(japanese_punctuation_code(style)),
+                Some(style)
+            );
+        }
+        for theme in [
+            ThemeMode::System,
+            ThemeMode::Light,
+            ThemeMode::Dark,
+            ThemeMode::HighContrast,
+        ] {
+            assert_eq!(theme_mode_from_code(theme_mode_code(theme)), Some(theme));
+        }
+        for scale in [UiScale::Small, UiScale::Normal, UiScale::Large] {
+            assert_eq!(ui_scale_from_code(ui_scale_code(scale)), Some(scale));
+        }
+        assert_eq!(ui_language_from_code("fr"), None);
+        assert_eq!(theme_mode_from_code("neon"), None);
+        assert_eq!(ui_scale_from_code("huge"), None);
+    }
+
+    #[test]
+    fn all_new_customization_setters_save_and_reload() {
+        let dir = TempDir::new();
+        let mut model = open(&dir);
+
+        model.set_ui_language(UiLanguage::En).unwrap();
+        model.set_debug_key_log(true).unwrap();
+        model
+            .set_initial_language(InitialLanguage::English)
+            .unwrap();
+        model.set_share_mode(false).unwrap();
+        model.set_shift_space_toggle(true).unwrap();
+        model.set_ctrl_space_toggle(true).unwrap();
+        model.set_caps_lock_toggle(true).unwrap();
+        model.set_f9_hanja(true).unwrap();
+        model.set_korean_consonant_symbols(false).unwrap();
+        model
+            .set_japanese_kana_mode(JapaneseKanaMode::Katakana)
+            .unwrap();
+        model
+            .set_japanese_punctuation_style(JapanesePunctuationStyle::Ascii)
+            .unwrap();
+        model.set_japanese_commit_punctuation(false).unwrap();
+        model.set_japanese_quick_conversion_keys(false).unwrap();
+        model.set_theme(ThemeMode::Dark).unwrap();
+        model.set_candidate_page_size(2).unwrap(); // clamped to 5
+        model.set_candidate_scale(UiScale::Large).unwrap();
+        model.set_indicator_size(UiScale::Small).unwrap();
+        model.set_hide_indicator_on_type(false).unwrap();
+        model.set_clipboard_max_items(999).unwrap(); // clamped to 200
+        model.set_clipboard_exclude_password_hints(false).unwrap();
+
+        let reloaded = open(&dir);
+        let c = reloaded.config();
+        assert_eq!(c.general.ui_language, UiLanguage::En);
+        assert!(c.general.debug_key_log);
+        assert_eq!(c.languages.initial, InitialLanguage::English);
+        assert!(!c.languages.share_mode);
+        assert!(c.shortcuts.shift_space_toggle);
+        assert!(c.shortcuts.ctrl_space_toggle);
+        assert!(c.shortcuts.caps_lock_toggle);
+        assert!(c.shortcuts.f9_hanja);
+        assert!(!c.korean.consonant_symbols);
+        assert_eq!(c.japanese.kana_mode, JapaneseKanaMode::Katakana);
+        assert_eq!(
+            c.japanese.punctuation_style,
+            JapanesePunctuationStyle::Ascii
+        );
+        assert!(!c.japanese.commit_punctuation);
+        assert!(!c.japanese.quick_conversion_keys);
+        assert_eq!(c.appearance.theme, ThemeMode::Dark);
+        assert_eq!(c.appearance.candidate_page_size, 5);
+        assert_eq!(c.appearance.candidate_scale, UiScale::Large);
+        assert_eq!(c.appearance.indicator_size, UiScale::Small);
+        assert!(!c.appearance.hide_indicator_on_type);
+        assert_eq!(c.clipboard.max_items, 200);
+        assert!(!c.clipboard.exclude_password_hints);
+    }
+
+    #[test]
+    fn export_and_import_preserve_comments_backup_and_reject_invalid_toml() {
+        let dir = TempDir::new();
+        let original = "# custom note\n[appearance]\ntheme = \"dark\"\n";
+        dir.write(original);
+        let mut model = open(&dir);
+        let backup_dest = model.default_backup_path().unwrap();
+        assert_eq!(
+            backup_dest.file_name().and_then(|n| n.to_str()),
+            Some("easime-backup.toml")
+        );
+
+        model.export_to(&backup_dest).unwrap();
+        assert_eq!(fs::read_to_string(&backup_dest).unwrap(), original);
+
+        // Change active config so importing proves restoration.
+        model.set_theme(ThemeMode::Light).unwrap();
+        assert_eq!(model.config().appearance.theme, ThemeMode::Light);
+
+        // Invalid import must fail without modifying active config.
+        let bad = dir.file().with_file_name("broken.toml");
+        fs::write(&bad, "[appearance\ntheme = \"dark\"\n").unwrap();
+        let err = model.import_from(&bad).unwrap_err();
+        assert_eq!(err.kind, FailureKind::Unreadable);
+        assert_eq!(model.config().appearance.theme, ThemeMode::Light);
+        assert!(dir.read().contains("theme = \"light\""));
+
+        // Valid import restores settings and saves the prior config as `.bak`.
+        let prev_bak = model.import_from(&backup_dest).unwrap().expect("backup");
+        assert!(
+            fs::read_to_string(prev_bak)
+                .unwrap()
+                .contains("theme = \"light\"")
+        );
+        assert_eq!(model.config().appearance.theme, ThemeMode::Dark);
+        assert_eq!(dir.read(), original);
+        assert!(model.problem().is_none());
     }
 }
