@@ -16,15 +16,22 @@ pub enum KanaMode {
     Katakana,
 }
 
+/// Punctuation style for sentence marks (`,.?![]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PunctuationStyle {
+    /// Full-width Japanese punctuation: `、。？！「」`.
+    #[default]
+    Japanese,
+    /// Half-width ASCII punctuation: `,.?![]`.
+    Ascii,
+}
+
 /// Punctuation keys that are part of the romaji table.
 const PUNCTUATION: &str = "-,./[]~?!";
 
 /// Sentence punctuation marks that finish the current reading or choice and
-/// commit immediately instead of staying stuck in preedit.
+/// commit immediately when `commit_punctuation` is enabled.
 const SENTENCE_PUNCTUATION: &str = ",.?![]";
-
-/// Candidates per page, the same as the candidate window draws.
-const PAGE_SIZE: usize = CandidateList::PAGE_SIZE;
 
 /// Quick script conversion requested via F6 / F7 / F10 while composing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,10 +54,14 @@ impl QuickMode {
 
 /// Replay raw ASCII characters through a fresh `Romaji` buffer to align raw
 /// input length after `Romaji::backspace`.
-fn replay_romaji(raw: &str) -> (String, String) {
+fn replay_romaji(raw: &str, ascii_punctuation: bool) -> (String, String) {
     let mut r = Romaji::new();
     for c in raw.chars() {
-        r.push(c);
+        if ascii_punctuation && SENTENCE_PUNCTUATION.contains(c) {
+            r.push_literal(c);
+        } else {
+            r.push(c);
+        }
     }
     let preedit = r.preedit();
     let flushed = r.flush();
@@ -89,6 +100,10 @@ pub struct JapaneseEngine {
     raw_input: String,
     quick_mode: Option<QuickMode>,
     mode: KanaMode,
+    punctuation_style: PunctuationStyle,
+    commit_punctuation: bool,
+    quick_conversion_keys: bool,
+    page_size: usize,
     dictionary: Box<dyn Dictionary>,
     conversion: Option<Conversion>,
     warned_missing_dict: bool,
@@ -105,6 +120,10 @@ impl Default for JapaneseEngine {
             raw_input: String::new(),
             quick_mode: None,
             mode: KanaMode::default(),
+            punctuation_style: PunctuationStyle::default(),
+            commit_punctuation: true,
+            quick_conversion_keys: true,
+            page_size: CandidateList::PAGE_SIZE,
             dictionary: Box::new(EmptyDictionary),
             conversion: None,
             warned_missing_dict: false,
@@ -134,6 +153,31 @@ impl JapaneseEngine {
             dictionary,
             ..Self::default()
         }
+    }
+
+    pub fn with_kana_mode(mut self, mode: KanaMode) -> Self {
+        self.mode = mode;
+        self
+    }
+
+    pub fn with_punctuation_style(mut self, style: PunctuationStyle) -> Self {
+        self.punctuation_style = style;
+        self
+    }
+
+    pub fn with_commit_punctuation(mut self, enabled: bool) -> Self {
+        self.commit_punctuation = enabled;
+        self
+    }
+
+    pub fn with_quick_conversion_keys(mut self, enabled: bool) -> Self {
+        self.quick_conversion_keys = enabled;
+        self
+    }
+
+    pub fn with_page_size(mut self, page_size: usize) -> Self {
+        self.page_size = page_size.clamp(CandidateList::MIN_PAGE_SIZE, CandidateList::PAGE_SIZE);
+        self
     }
 
     /// Configure local candidate learning (enabled by default). When `path` is
@@ -211,11 +255,12 @@ impl JapaneseEngine {
             self.raw_input.clear();
             return;
         }
+        let ascii_punct = self.punctuation_style == PunctuationStyle::Ascii;
         let target = self.romaji.preedit();
         let original = self.raw_input.clone();
         let mut candidate = original.clone();
         while !candidate.is_empty() {
-            let (preedit, flushed) = replay_romaji(&candidate);
+            let (preedit, flushed) = replay_romaji(&candidate, ascii_punct);
             if preedit == target || flushed == target {
                 self.raw_input = candidate;
                 return;
@@ -229,7 +274,7 @@ impl JapaneseEngine {
         let mut prefix = original.clone();
         let mut matched_bytes = 0usize;
         while !prefix.is_empty() {
-            let (preedit, flushed) = replay_romaji(&prefix);
+            let (preedit, flushed) = replay_romaji(&prefix, ascii_punct);
             if !preedit.is_empty() && preedit == flushed && target.starts_with(&preedit) {
                 matched_bytes = preedit.len();
                 break;
@@ -261,7 +306,11 @@ impl JapaneseEngine {
     }
 
     fn push_reading_char(&mut self, c: char) {
-        self.romaji.push(c);
+        if self.punctuation_style == PunctuationStyle::Ascii && SENTENCE_PUNCTUATION.contains(c) {
+            self.romaji.push_literal(c);
+        } else {
+            self.romaji.push(c);
+        }
         self.raw_input.push(c);
     }
 
@@ -278,6 +327,7 @@ impl JapaneseEngine {
                     selected: conv.selected,
                     annotations: Vec::new(),
                     reading: conv.reading.clone(),
+                    page_size: self.page_size,
                 }),
                 notice: None,
                 handled,
@@ -383,20 +433,23 @@ impl JapaneseEngine {
 
     /// Jump to the first candidate of the next or previous page (the last
     /// candidate when there is no further page). The candidate window shows
-    /// `PAGE_SIZE` candidates at a time, numbered from 1 on every page.
+    /// `self.page_size` candidates at a time, numbered from 1 on every page.
     fn move_page(&mut self, forward: bool) {
         if let Some(conv) = &mut self.conversion {
-            let page = conv.selected / PAGE_SIZE;
+            let size = self.page_size;
+            let page = conv.selected / size;
             conv.selected = if forward {
-                ((page + 1) * PAGE_SIZE).min(conv.candidates.len() - 1)
+                ((page + 1) * size).min(conv.candidates.len() - 1)
             } else {
-                page.saturating_sub(1) * PAGE_SIZE
+                page.saturating_sub(1) * size
             };
         }
     }
 
     fn process_converting(&mut self, event: KeyEvent) -> EngineOutput {
-        if let Some(quick) = QuickMode::from_key(event.key) {
+        if self.quick_conversion_keys
+            && let Some(quick) = QuickMode::from_key(event.key)
+        {
             self.cancel_conversion();
             self.quick_mode = Some(quick);
             return self.output(String::new(), true);
@@ -427,11 +480,14 @@ impl JapaneseEngine {
                 // The number on screen counts from 1 on the page being shown.
                 // A number beyond the candidates on this page is ignored (same
                 // as Korean Hanja), never committing a different candidate.
-                let (page_start, count) = self.conversion.as_ref().map_or((0, 0), |c| {
-                    (c.selected / PAGE_SIZE * PAGE_SIZE, c.candidates.len())
-                });
-                let index = page_start + (c as usize - '1' as usize);
-                if index < count {
+                let offset = c as usize - '1' as usize;
+                let size = self.page_size;
+                let (page_start, count) = self
+                    .conversion
+                    .as_ref()
+                    .map_or((0, 0), |c| (c.selected / size * size, c.candidates.len()));
+                let index = page_start + offset;
+                if offset < size && index < count {
                     if let Some(conv) = &mut self.conversion {
                         conv.selected = index;
                     }
@@ -441,7 +497,7 @@ impl JapaneseEngine {
                     self.output(String::new(), true)
                 }
             }
-            Key::Char(c) if SENTENCE_PUNCTUATION.contains(c) => {
+            Key::Char(c) if SENTENCE_PUNCTUATION.contains(c) && self.commit_punctuation => {
                 let mut commit = self.commit_conversion();
                 self.push_reading_char(c);
                 commit.push_str(&self.finish());
@@ -459,6 +515,7 @@ impl JapaneseEngine {
             }
         }
     }
+
     fn accepts_reading_char(&self, c: char) -> bool {
         c.is_ascii_alphabetic()
             || PUNCTUATION.contains(c)
@@ -482,7 +539,9 @@ impl InputEngine for JapaneseEngine {
         }
 
         let composing = !self.romaji.is_empty();
-        if let Some(quick) = QuickMode::from_key(event.key) {
+        if self.quick_conversion_keys
+            && let Some(quick) = QuickMode::from_key(event.key)
+        {
             if composing {
                 self.quick_mode = Some(quick);
                 return self.output(String::new(), true);
@@ -496,7 +555,7 @@ impl InputEngine for JapaneseEngine {
                 out.notice = notice;
                 out
             }
-            Key::Char(c) if SENTENCE_PUNCTUATION.contains(c) => {
+            Key::Char(c) if SENTENCE_PUNCTUATION.contains(c) && self.commit_punctuation => {
                 let mut commit = if self.quick_mode.is_some() {
                     self.finish()
                 } else {
@@ -565,7 +624,7 @@ impl InputEngine for JapaneseEngine {
                 Key::Char(c) if c.is_ascii_alphabetic() || PUNCTUATION.contains(c)
             );
             return converting_reading
-                || QuickMode::from_key(event.key).is_some()
+                || (self.quick_conversion_keys && QuickMode::from_key(event.key).is_some())
                 || matches!(
                     event.key,
                     Key::Space
@@ -582,7 +641,7 @@ impl InputEngine for JapaneseEngine {
                 );
         }
         let composing = !self.romaji.is_empty();
-        if QuickMode::from_key(event.key).is_some() {
+        if self.quick_conversion_keys && QuickMode::from_key(event.key).is_some() {
             return composing;
         }
         match event.key {
@@ -1353,5 +1412,74 @@ mod tests {
         assert!(!sokuon_ascii.preedit.text.is_empty());
         assert!(sokuon_ascii.preedit.text.is_ascii());
         assert_eq!(key(&mut e, Key::Enter).commit, sokuon_ascii.preedit.text);
+    }
+
+    #[test]
+    fn ascii_punctuation_and_delayed_punctuation_commit_and_quick_key_toggle() {
+        // ASCII punctuation with immediate commit.
+        let mut ascii = JapaneseEngine::new().with_punctuation_style(PunctuationStyle::Ascii);
+        let (committed, preedit) = type_keys(&mut ascii, "nihon.");
+        assert_eq!(committed, "にほん.");
+        assert!(preedit.is_empty());
+
+        // Delayed punctuation commit keeps punctuation in preedit until Enter.
+        let mut delayed = JapaneseEngine::new().with_commit_punctuation(false);
+        let (committed, preedit) = type_keys(&mut delayed, "nihon.");
+        assert!(committed.is_empty());
+        assert_eq!(preedit, "にほん。");
+        assert_eq!(key(&mut delayed, Key::Enter).commit, "にほん。");
+
+        // Disabling quick conversion keys commits composition and forwards F6/F7/F10.
+        let mut no_quick = JapaneseEngine::new().with_quick_conversion_keys(false);
+        type_keys(&mut no_quick, "nihon");
+        assert!(!no_quick.takes_key(KeyEvent::new(Key::ConvertKatakana)));
+        let f7 = key(&mut no_quick, Key::ConvertKatakana);
+        assert!(!f7.handled);
+        assert_eq!(f7.commit, "にほん");
+
+        // Custom page_size=5 bounds PageDown and ignores digit '6'.
+        let mut dict_text = String::new();
+        for i in 1..=8 {
+            dict_text.push_str(&format!("こうほ\t候補{i}\n"));
+        }
+        let mut paged =
+            JapaneseEngine::with_dictionary(Box::new(MemoryDictionary::parse(&dict_text).0))
+                .with_page_size(5);
+        type_keys(&mut paged, "kouho");
+        let opened = key(&mut paged, Key::Space).candidates.unwrap();
+        assert_eq!(opened.page_size(), 5);
+        let ignored = paged.process_key(KeyEvent::ch('6'));
+        assert!(ignored.handled && ignored.commit.is_empty() && ignored.candidates.is_some());
+        let p2 = key(&mut paged, Key::PageDown).candidates.unwrap();
+        assert_eq!(p2.selected, 5);
+        assert_eq!(paged.process_key(KeyEvent::ch('1')).commit, opened.items[5]);
+
+        // Contract check with all non-default options active.
+        ime_core::contract::check_wants_key(
+            &|| {
+                Box::new(
+                    JapaneseEngine::with_dictionary(Box::new(
+                        MemoryDictionary::parse("にほん\t日本\n").0,
+                    ))
+                    .with_kana_mode(KanaMode::Katakana)
+                    .with_punctuation_style(PunctuationStyle::Ascii)
+                    .with_commit_punctuation(false)
+                    .with_quick_conversion_keys(false)
+                    .with_page_size(5),
+                )
+            },
+            &[
+                vec![],
+                vec![KeyEvent::ch('n'), KeyEvent::ch('i')],
+                vec![
+                    KeyEvent::ch('n'),
+                    KeyEvent::ch('i'),
+                    KeyEvent::ch('h'),
+                    KeyEvent::ch('o'),
+                    KeyEvent::ch('n'),
+                    KeyEvent::new(Key::Space),
+                ],
+            ],
+        );
     }
 }

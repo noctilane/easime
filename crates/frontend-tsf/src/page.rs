@@ -79,9 +79,10 @@ pub fn page_with_notice(
         })
         .collect();
     let footer = format!(
-        "{}/{}  PgUp/PgDn  1-9/Enter  Esc",
+        "{}/{}  PgUp/PgDn  1-{}/Enter  Esc",
         list.page_number(),
-        list.page_count()
+        list.page_count(),
+        list.page_size()
     );
     Some(Page {
         reading,
@@ -106,7 +107,7 @@ pub fn row_at(y: i32, header_height: i32, row_height: i32, row_count: usize) -> 
 /// from.
 pub fn page_starts(list: &CandidateList) -> Vec<u32> {
     (0..list.items.len())
-        .step_by(CandidateList::PAGE_SIZE)
+        .step_by(list.page_size())
         .map(|start| start as u32)
         .collect()
 }
@@ -170,6 +171,17 @@ mod tests {
     }
 
     #[test]
+    fn custom_page_size_updates_page_starts_and_footer_range() {
+        let mut custom = list(12, 5);
+        custom.page_size = 5;
+        assert_eq!(page_starts(&custom), [0, 5, 10]);
+        assert_eq!(current_page(&custom), 1);
+        let p = page(&custom, "候補6").unwrap();
+        assert_eq!(p.rows.len(), 5);
+        assert_eq!(p.footer, "2/3  PgUp/PgDn  1-5/Enter  Esc");
+    }
+
+    #[test]
     fn only_what_changed_is_reported() {
         let first = list(12, 0);
         assert!(!changes(&first, &first).any());
@@ -202,6 +214,7 @@ mod tests {
             selected,
             annotations: Vec::new(),
             reading: "こうほ".into(),
+            ..CandidateList::default()
         }
     }
 
@@ -224,6 +237,7 @@ mod tests {
             selected: 0,
             annotations: vec!["나라 이름 한".into(), String::new()],
             reading: String::new(),
+            ..CandidateList::default()
         };
         let page = page(&hanja, "한").unwrap();
         assert_eq!(page.reading, "한");

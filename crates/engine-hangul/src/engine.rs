@@ -19,12 +19,27 @@ pub enum BackspaceMode {
 /// For keys it does not consume (`handled == false`), the returned `commit`
 /// holds any finished text; the frontend must insert it **before** forwarding
 /// the key to the application.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct HangulEngine {
     composer: Composer,
     backspace_mode: BackspaceMode,
+    consonant_symbols: bool,
+    page_size: usize,
     conversion: Option<ime_core::CandidateList>,
     warned_no_candidates: bool,
+}
+
+impl Default for HangulEngine {
+    fn default() -> Self {
+        Self {
+            composer: Composer::default(),
+            backspace_mode: BackspaceMode::default(),
+            consonant_symbols: true,
+            page_size: ime_core::CandidateList::PAGE_SIZE,
+            conversion: None,
+            warned_no_candidates: false,
+        }
+    }
 }
 
 impl HangulEngine {
@@ -39,8 +54,32 @@ impl HangulEngine {
         }
     }
 
+    pub fn with_consonant_symbols(mut self, enabled: bool) -> Self {
+        self.consonant_symbols = enabled;
+        self
+    }
+
+    pub fn with_page_size(mut self, page_size: usize) -> Self {
+        self.page_size = page_size.clamp(
+            ime_core::CandidateList::MIN_PAGE_SIZE,
+            ime_core::CandidateList::PAGE_SIZE,
+        );
+        self
+    }
+
     pub fn set_backspace_mode(&mut self, mode: BackspaceMode) {
         self.backspace_mode = mode;
+    }
+
+    pub fn set_consonant_symbols(&mut self, enabled: bool) {
+        self.consonant_symbols = enabled;
+    }
+
+    pub fn set_page_size(&mut self, page_size: usize) {
+        self.page_size = page_size.clamp(
+            ime_core::CandidateList::MIN_PAGE_SIZE,
+            ime_core::CandidateList::PAGE_SIZE,
+        );
     }
 
     fn output(&self, commit: String, handled: bool) -> EngineOutput {
@@ -66,7 +105,7 @@ impl HangulEngine {
     fn convert_key(&mut self, key: Key) -> Option<EngineOutput> {
         let list = self.conversion.as_mut()?;
         let count = list.items.len();
-        let page_size = ime_core::CandidateList::PAGE_SIZE;
+        let page_size = list.page_size();
         match key {
             Key::Down | Key::Space => list.selected = (list.selected + 1) % count,
             Key::Up => list.selected = (list.selected + count - 1) % count,
@@ -78,10 +117,13 @@ impl HangulEngine {
             }
             Key::Enter => return Some(self.commit_candidate()),
             Key::Char(c @ '1'..='9') => {
-                let index = list.selected / page_size * page_size + (c as usize - '1' as usize);
-                if index < count {
-                    list.selected = index;
-                    return Some(self.commit_candidate());
+                let offset = c as usize - '1' as usize;
+                if offset < page_size {
+                    let index = list.selected / page_size * page_size + offset;
+                    if index < count {
+                        list.selected = index;
+                        return Some(self.commit_candidate());
+                    }
                 }
             }
             Key::Escape | Key::Backspace => self.conversion = None,
@@ -113,7 +155,8 @@ impl InputEngine for HangulEngine {
         match event.key {
             Key::Hanja => {
                 let reading = self.composer.preedit();
-                self.conversion = crate::hanja::lookup(&reading);
+                self.conversion =
+                    crate::hanja::lookup(&reading, self.consonant_symbols, self.page_size);
                 let notice = if !reading.is_empty()
                     && self.conversion.is_none()
                     && !self.warned_no_candidates
@@ -335,5 +378,66 @@ mod tests {
         type_keys(&mut e, "gk");
         e.reset();
         assert_eq!(e.flush(), "");
+    }
+
+    #[test]
+    fn consonant_symbols_can_be_disabled_without_affecting_syllable_hanja() {
+        let mut e = HangulEngine::new().with_consonant_symbols(false);
+        type_keys(&mut e, "r"); // ㄱ
+        let out = e.process_key(KeyEvent::new(Key::Hanja));
+        assert!(out.handled);
+        assert!(out.candidates.is_none());
+        assert_eq!(out.notice, Some(CandidateNotice::NoCandidates));
+        assert_eq!(out.preedit.text, "ㄱ");
+
+        // Regular syllable Hanja still works.
+        e.reset();
+        type_keys(&mut e, "gks"); // 한
+        let han = e.process_key(KeyEvent::new(Key::Hanja));
+        assert!(han.candidates.is_some());
+    }
+
+    #[test]
+    fn custom_page_size_bounds_paging_and_digit_shortcuts() {
+        let mut e = HangulEngine::new().with_page_size(5);
+        type_keys(&mut e, "gks"); // 한 (has > 10 candidates)
+        let opened = e.process_key(KeyEvent::new(Key::Hanja));
+        let list = opened.candidates.unwrap();
+        assert_eq!(list.page_size(), 5);
+        assert!(list.items.len() > 5);
+
+        // Digit '6' is outside the 5-item page and must be ignored without committing.
+        let ignored = e.process_key(KeyEvent::ch('6'));
+        assert!(ignored.handled);
+        assert!(ignored.commit.is_empty());
+        assert!(ignored.candidates.is_some());
+
+        // PageDown jumps by 5 instead of 9.
+        let next = e.process_key(KeyEvent::new(Key::PageDown));
+        assert_eq!(next.candidates.unwrap().selected, 5);
+
+        // Digit '1' on page 2 commits item index 5.
+        let picked = e.process_key(KeyEvent::ch('1'));
+        assert_eq!(picked.commit, list.items[5]);
+        assert!(picked.candidates.is_none());
+
+        ime_core::contract::check_wants_key(
+            &|| {
+                Box::new(
+                    HangulEngine::new()
+                        .with_consonant_symbols(false)
+                        .with_page_size(5),
+                )
+            },
+            &[
+                vec![],
+                vec![KeyEvent::ch('r')],
+                vec![
+                    KeyEvent::ch('g'),
+                    KeyEvent::ch('k'),
+                    KeyEvent::new(Key::Hanja),
+                ],
+            ],
+        );
     }
 }

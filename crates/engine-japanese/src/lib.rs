@@ -10,7 +10,7 @@ pub mod romaji;
 pub mod table;
 
 pub use dictionary::Dictionary;
-pub use engine::{JapaneseEngine, KanaMode};
+pub use engine::{JapaneseEngine, KanaMode, PunctuationStyle};
 pub use file_dict::FileDictionary;
 pub use learning::LearningHistory;
 pub use loader::{

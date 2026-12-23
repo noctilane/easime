@@ -6,9 +6,12 @@
 //! frontend creates one, feeds it keys and shows what comes back.
 
 use crate::dictionary::JapaneseDictionary;
-use easime_config::{BackspaceUnit, Config};
+use easime_config::{
+    BackspaceUnit, Config, InitialLanguage, Japanese, JapaneseKanaMode, JapanesePunctuationStyle,
+    Korean,
+};
 use engine_hangul::{BackspaceMode, HangulEngine};
-use engine_japanese::JapaneseEngine;
+use engine_japanese::{JapaneseEngine, KanaMode, PunctuationStyle};
 use ime_core::{
     CandidateList, CandidateNotice, EngineOutput, InputEngine, Key, KeyEvent, Language,
     LanguageSwitcher,
@@ -30,8 +33,9 @@ pub struct Session {
     /// The engine-relevant choices currently active, so reloading appearance or
     /// shortcut settings keeps text in progress untouched.
     applied_languages: Vec<Language>,
-    applied_backspace: BackspaceUnit,
-    applied_japanese_learning: bool,
+    applied_korean: Korean,
+    applied_japanese: Japanese,
+    applied_page_size: usize,
     learning_path: Option<std::path::PathBuf>,
     /// Candidate list from the active engine's latest output, if any.
     candidates: Option<CandidateList>,
@@ -74,23 +78,28 @@ impl Session {
         learning_path: Option<std::path::PathBuf>,
     ) -> Self {
         let applied_languages = config.languages.resolved(system);
-        let applied_backspace = config.korean.backspace;
-        let applied_japanese_learning = config.japanese.learning;
-        let (engines, switcher) = build_engines(
+        let applied_korean = config.korean.clone();
+        let applied_japanese = config.japanese.clone();
+        let applied_page_size = config.appearance.clamped_page_size();
+        let (engines, mut switcher) = build_engines(
             config,
             &mut dictionary,
             learning_path.as_deref(),
             &*log,
             &applied_languages,
         );
+        if config.languages.initial == InitialLanguage::English {
+            switcher.select(Language::English);
+        }
         Self {
             engines,
             switcher,
             dictionary,
             system: system.to_vec(),
             applied_languages,
-            applied_backspace,
-            applied_japanese_learning,
+            applied_korean,
+            applied_japanese,
+            applied_page_size,
             learning_path,
             candidates: None,
             notice: None,
@@ -106,9 +115,11 @@ impl Session {
     #[must_use = "the text in progress has to be committed"]
     pub fn apply_config(&mut self, config: &Config) -> Option<String> {
         let resolved = config.languages.resolved(&self.system);
+        let page_size = config.appearance.clamped_page_size();
         if resolved == self.applied_languages
-            && config.korean.backspace == self.applied_backspace
-            && config.japanese.learning == self.applied_japanese_learning
+            && config.korean == self.applied_korean
+            && config.japanese == self.applied_japanese
+            && page_size == self.applied_page_size
         {
             self.switcher.set_mode(config.languages.switch);
             return None;
@@ -130,8 +141,9 @@ impl Session {
         self.engines = engines;
         self.switcher = switcher;
         self.applied_languages = resolved;
-        self.applied_backspace = config.korean.backspace;
-        self.applied_japanese_learning = config.japanese.learning;
+        self.applied_korean = config.korean.clone();
+        self.applied_japanese = config.japanese.clone();
+        self.applied_page_size = page_size;
         Some(leftover)
     }
 
@@ -342,6 +354,15 @@ fn build_engines(
         BackspaceUnit::Jamo => BackspaceMode::Jamo,
         BackspaceUnit::Syllable => BackspaceMode::Syllable,
     };
+    let kana_mode = match config.japanese.kana_mode {
+        JapaneseKanaMode::Hiragana => KanaMode::Hiragana,
+        JapaneseKanaMode::Katakana => KanaMode::Katakana,
+    };
+    let punctuation_style = match config.japanese.punctuation_style {
+        JapanesePunctuationStyle::Japanese => PunctuationStyle::Japanese,
+        JapanesePunctuationStyle::Ascii => PunctuationStyle::Ascii,
+    };
+    let page_size = config.appearance.clamped_page_size();
     let mut engines: HashMap<Language, Box<dyn InputEngine>> = HashMap::new();
     if config.languages.follows_system() {
         log(&format!(
@@ -355,7 +376,11 @@ fn build_engines(
             Language::Korean => {
                 engines.insert(
                     language,
-                    Box::new(HangulEngine::with_backspace_mode(backspace)),
+                    Box::new(
+                        HangulEngine::with_backspace_mode(backspace)
+                            .with_consonant_symbols(config.korean.consonant_symbols)
+                            .with_page_size(page_size),
+                    ),
                 );
             }
             Language::Japanese => {
@@ -363,6 +388,11 @@ fn build_engines(
                     language,
                     Box::new(
                         JapaneseEngine::with_dictionary(Box::new(dictionary.get(log)))
+                            .with_kana_mode(kana_mode)
+                            .with_punctuation_style(punctuation_style)
+                            .with_commit_punctuation(config.japanese.commit_punctuation)
+                            .with_quick_conversion_keys(config.japanese.quick_conversion_keys)
+                            .with_page_size(page_size)
                             .with_learning(
                                 config.japanese.learning,
                                 learning_path.map(std::path::Path::to_path_buf),
@@ -838,5 +868,27 @@ mod tests {
         let second = session.process_key(KeyEvent::new(Key::Space)).unwrap();
         assert_eq!(second.notice, None);
         assert_eq!(session.notice(), None);
+    }
+
+    #[test]
+    fn initial_english_starts_in_english_and_remembers_first_language() {
+        let mut cfg = config(Some(vec![Language::Korean, Language::Japanese]));
+        cfg.languages.initial = InitialLanguage::English;
+        let mut session = Session::with_system_languages(&cfg, dictionary(), Box::new(|_| {}), &[]);
+        assert_eq!(session.language(), Language::English);
+        assert_eq!(session.last_language(), Some(Language::Korean));
+        assert_eq!(session.switch_language(), (String::new(), Language::Korean));
+    }
+
+    #[test]
+    fn session_wires_japanese_kana_mode_and_candidate_page_size() {
+        let mut cfg = config(Some(vec![Language::Japanese]));
+        cfg.japanese.kana_mode = JapaneseKanaMode::Katakana;
+        cfg.appearance.candidate_page_size = 6;
+        let mut session = Session::with_system_languages(&cfg, dictionary(), Box::new(|_| {}), &[]);
+        let out = press(&mut session, "nihon").unwrap();
+        assert_eq!(out.preedit.text, "ニホn");
+        let opened = session.process_key(KeyEvent::new(Key::Space)).unwrap();
+        assert_eq!(opened.candidates.unwrap().page_size(), 6);
     }
 }

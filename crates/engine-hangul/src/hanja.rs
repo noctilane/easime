@@ -20,23 +20,38 @@ fn load_table(table: &mut HashMap<&'static str, Vec<Entry>>, data: &'static str)
     }
 }
 
-pub(crate) fn lookup(reading: &str) -> Option<CandidateList> {
-    static TABLE: OnceLock<HashMap<&str, Vec<Entry>>> = OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        let mut table: HashMap<&str, Vec<Entry>> = HashMap::new();
+pub(crate) fn lookup(
+    reading: &str,
+    consonant_symbols: bool,
+    page_size: usize,
+) -> Option<CandidateList> {
+    static HANJA: OnceLock<HashMap<&str, Vec<Entry>>> = OnceLock::new();
+    static SYMBOLS: OnceLock<HashMap<&str, Vec<Entry>>> = OnceLock::new();
+    let hanja = HANJA.get_or_init(|| {
+        let mut table = HashMap::new();
         load_table(
             &mut table,
             include_str!("../../../data/hanja/single-syllable.txt"),
         );
-        load_table(&mut table, include_str!("../../../data/hanja/mssymbol.txt"));
         table
     });
-    let entries = table.get(reading)?;
+    let entries = hanja.get(reading).or_else(|| {
+        if !consonant_symbols {
+            return None;
+        }
+        let symbols = SYMBOLS.get_or_init(|| {
+            let mut table = HashMap::new();
+            load_table(&mut table, include_str!("../../../data/hanja/mssymbol.txt"));
+            table
+        });
+        symbols.get(reading)
+    })?;
     Some(CandidateList {
         items: entries.iter().map(|(value, _)| (*value).into()).collect(),
         annotations: entries.iter().map(|(_, note)| (*note).into()).collect(),
         selected: 0,
         // The Hangul preedit stays visible while converting and is the reading.
         reading: String::new(),
+        page_size,
     })
 }

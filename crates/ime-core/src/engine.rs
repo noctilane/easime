@@ -41,35 +41,49 @@ pub struct CandidateList {
     /// else (the Japanese preedit is the chosen candidate, not the reading).
     /// Empty means the preedit itself is the reading, as in Korean Hanja.
     pub reading: String,
+    /// Candidates per page (`5..=9`). Zero means the default [`Self::PAGE_SIZE`].
+    pub page_size: usize,
 }
 
 impl CandidateList {
-    /// Candidates per page. Every page is numbered 1 to `PAGE_SIZE` and the
-    /// number keys pick from the page on screen, on every OS.
+    /// Default candidates per page. Every page is numbered 1 to `page_size()`
+    /// and the number keys pick from the page on screen, on every OS.
     pub const PAGE_SIZE: usize = 9;
+    /// Minimum configurable candidates per page.
+    pub const MIN_PAGE_SIZE: usize = 5;
+
+    /// Effective candidates per page, bounded to `MIN_PAGE_SIZE..=PAGE_SIZE`.
+    pub fn page_size(&self) -> usize {
+        if self.page_size == 0 {
+            Self::PAGE_SIZE
+        } else {
+            self.page_size.clamp(Self::MIN_PAGE_SIZE, Self::PAGE_SIZE)
+        }
+    }
 
     /// Index of the first candidate on the page that holds the selection.
     pub fn page_start(&self) -> usize {
         if self.items.is_empty() {
             return 0;
         }
+        let size = self.page_size();
         let selected = self.selected.min(self.items.len() - 1);
-        selected / Self::PAGE_SIZE * Self::PAGE_SIZE
+        selected / size * size
     }
 
     /// One past the index of the last candidate on that page.
     pub fn page_end(&self) -> usize {
-        (self.page_start() + Self::PAGE_SIZE).min(self.items.len())
+        (self.page_start() + self.page_size()).min(self.items.len())
     }
 
     /// Number of the page holding the selection, counted from 1.
     pub fn page_number(&self) -> usize {
-        self.page_start() / Self::PAGE_SIZE + 1
+        self.page_start() / self.page_size() + 1
     }
 
     /// How many pages there are.
     pub fn page_count(&self) -> usize {
-        self.items.len().div_ceil(Self::PAGE_SIZE)
+        self.items.len().div_ceil(self.page_size())
     }
 }
 
@@ -170,6 +184,22 @@ mod tests {
         let p = Preedit::new("한글");
         assert_eq!(p.cursor, 2);
         assert!(!p.is_empty());
+    }
+
+    #[test]
+    fn custom_page_size_paginates_and_clamps() {
+        let mut l = list(12, 5);
+        l.page_size = 5;
+        assert_eq!(l.page_size(), 5);
+        assert_eq!((l.page_start(), l.page_end()), (5, 10));
+        assert_eq!((l.page_number(), l.page_count()), (2, 3));
+
+        l.page_size = 2;
+        assert_eq!(l.page_size(), CandidateList::MIN_PAGE_SIZE);
+        l.page_size = 99;
+        assert_eq!(l.page_size(), CandidateList::PAGE_SIZE);
+        l.page_size = 0;
+        assert_eq!(l.page_size(), CandidateList::PAGE_SIZE);
     }
 
     #[test]

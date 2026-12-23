@@ -50,7 +50,16 @@ pub fn is_password_hint(mime_types: &[&str]) -> bool {
 /// Choose the plain-text MIME type to read from `mime_types`, or `None` if
 /// the entry carries a password-manager hint or offers no plain text.
 pub fn preferred_text_mime<'a>(mime_types: &[&'a str]) -> Option<&'a str> {
-    if is_password_hint(mime_types) {
+    preferred_text_mime_with_policy(mime_types, true)
+}
+
+/// Like [`preferred_text_mime`], optionally allowing entries that carry
+/// password-manager hint MIME types when `exclude_password_hints` is `false`.
+pub fn preferred_text_mime_with_policy<'a>(
+    mime_types: &[&'a str],
+    exclude_password_hints: bool,
+) -> Option<&'a str> {
+    if exclude_password_hints && is_password_hint(mime_types) {
         return None;
     }
     for wanted in TEXT_MIME_PRIORITY {
@@ -75,6 +84,7 @@ pub struct ClipboardHistory {
     /// Newest item first.
     items: VecDeque<String>,
     max_items: usize,
+    exclude_password_hints: bool,
     paused: bool,
 }
 
@@ -93,6 +103,7 @@ impl ClipboardHistory {
         Self {
             items: VecDeque::new(),
             max_items: max_items.max(1),
+            exclude_password_hints: true,
             paused: false,
         }
     }
@@ -103,6 +114,26 @@ impl ClipboardHistory {
 
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
+    }
+
+    pub fn max_items(&self) -> usize {
+        self.max_items
+    }
+
+    /// Update the maximum number of retained entries, trimming older entries if needed.
+    pub fn set_max_items(&mut self, max_items: usize) {
+        self.max_items = max_items.max(1);
+        while self.items.len() > self.max_items {
+            self.items.pop_back();
+        }
+    }
+
+    pub fn exclude_password_hints(&self) -> bool {
+        self.exclude_password_hints
+    }
+
+    pub fn set_exclude_password_hints(&mut self, exclude: bool) {
+        self.exclude_password_hints = exclude;
     }
 
     pub fn is_paused(&self) -> bool {
@@ -128,8 +159,7 @@ impl ClipboardHistory {
         if self.paused
             || text.is_empty()
             || text.len() > MAX_CLIPBOARD_ITEM_BYTES
-            || is_password_hint(mime_types)
-            || preferred_text_mime(mime_types).is_none()
+            || preferred_text_mime_with_policy(mime_types, self.exclude_password_hints).is_none()
         {
             return false;
         }
@@ -576,5 +606,25 @@ mod tests {
         assert_eq!(ko.no_match, "다른 검색어로 찾아보세요");
         let en = ClipboardStrings::for_locale("en_US.UTF-8");
         assert_eq!(en.empty, "Copied text will appear here");
+    }
+
+    #[test]
+    fn max_items_trims_and_password_hint_policy_is_configurable() {
+        let mut h = ClipboardHistory::new();
+        for i in 0..15 {
+            h.record_text(&format!("entry-{i}"));
+        }
+        assert_eq!(h.len(), 15);
+        h.set_max_items(10);
+        assert_eq!(h.max_items(), 10);
+        assert_eq!(h.len(), 10);
+        assert_eq!(h.items()[0], "entry-14");
+        assert_eq!(h.items()[9], "entry-5");
+
+        let mimes = ["text/plain;charset=utf-8", "x-kde-passwordManagerHint"];
+        assert!(!h.record("secret", &mimes));
+        h.set_exclude_password_hints(false);
+        assert!(h.record("secret", &mimes));
+        assert_eq!(h.items()[0], "secret");
     }
 }

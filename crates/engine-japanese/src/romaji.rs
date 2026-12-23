@@ -42,6 +42,18 @@ impl Romaji {
         self.resolve();
     }
 
+    /// Flush any pending romaji (turning a lone `'n'` into `'ん'`) and append
+    /// `c` literally without Japanese punctuation mapping.
+    pub fn push_literal(&mut self, c: char) {
+        if self.pending == "n" {
+            self.kana.push('ん');
+        } else {
+            self.kana.push_str(&self.pending);
+        }
+        self.pending.clear();
+        self.kana.push(c);
+    }
+
     /// Turn as much of `pending` into kana as can be decided now.
     fn resolve(&mut self) {
         while !self.pending.is_empty() {

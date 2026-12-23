@@ -180,6 +180,17 @@ impl Palette {
             high_contrast,
         }
     }
+
+    /// Resolve a user theme override (`system`, `light`, `dark`, `high_contrast`)
+    /// against the detected `system` palette.
+    pub fn resolve(mode: easime_config::ThemeMode, system: Self) -> Self {
+        match mode {
+            easime_config::ThemeMode::System => system,
+            easime_config::ThemeMode::Light => Self::light(),
+            easime_config::ThemeMode::Dark => Self::dark(),
+            easime_config::ThemeMode::HighContrast => Self::from_system(true, None, true),
+        }
+    }
 }
 
 /// WCAG 2.1 relative luminance (0.0 for black to 1.0 for white).
@@ -586,5 +597,26 @@ ForegroundNormal=0,0,0
             None
         );
         assert_eq!(kdeglobals_path_for(Os::MacOs, Some(xdg), Some(home)), None);
+    }
+
+    #[test]
+    fn resolve_theme_mode_applies_override_and_keeps_wcag_contrast() {
+        use easime_config::ThemeMode;
+        let custom_system = Palette::from_system(false, Some(Rgb::new(0x10, 0x70, 0x30)), false);
+        assert_eq!(
+            Palette::resolve(ThemeMode::System, custom_system),
+            custom_system
+        );
+        assert_eq!(
+            Palette::resolve(ThemeMode::Light, custom_system),
+            Palette::light()
+        );
+        assert_eq!(
+            Palette::resolve(ThemeMode::Dark, custom_system),
+            Palette::dark()
+        );
+        let hc = Palette::resolve(ThemeMode::HighContrast, custom_system);
+        assert!(hc.high_contrast);
+        assert_wcag(&hc);
     }
 }
