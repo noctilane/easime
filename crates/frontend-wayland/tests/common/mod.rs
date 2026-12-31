@@ -343,11 +343,21 @@ impl Fake {
     /// Start with Chinese conversion using `text` (`pin'yin<TAB>word<TAB>cost`,
     /// as the engine's `MemoryDictionary` reads it) for `script`.
     pub fn start_chinese(config: Config, script: engine_chinese::Script, text: &str) -> Self {
+        Self::start_chinese_with_globals(config, script, text, Globals::default())
+    }
+
+    /// Like [`Fake::start_chinese`], offering only the given optional globals.
+    pub fn start_chinese_with_globals(
+        config: Config,
+        script: engine_chinese::Script,
+        text: &str,
+        globals: Globals,
+    ) -> Self {
         let words = engine_chinese::MemoryDictionary::parse(text);
         Self::start_with_dictionaries(
             config,
             None,
-            Globals::default(),
+            globals,
             Dictionaries::fixed(Arc::new(EmptyDictionary)).with_chinese(script, Arc::new(words)),
         )
     }

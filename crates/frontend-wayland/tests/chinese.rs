@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Fake, PanelEv, Req};
+use common::{Fake, Globals, PanelEv, Req};
 use easime_config::Config;
 use engine_chinese::Script;
 use ime_core::Language;
@@ -13,6 +13,7 @@ const KEY_2: u32 = 3;
 const BACKSPACE: u32 = 14;
 const ENTER: u32 = 28;
 const SPACE: u32 = 57;
+const COMMA: u32 = 51;
 const DOWN: u32 = 108;
 const TOGGLE: u32 = 122;
 
@@ -21,6 +22,7 @@ const I: u32 = 23;
 const H: u32 = 35;
 const A: u32 = 30;
 const O: u32 = 24;
+const M: u32 = 50;
 const NIHAO: [u32; 5] = [N, I, H, A, O];
 
 const WORDS: &str = "ni'hao\t你好\t100\nni\t你\t200\nni\t尼\t900\nhao\t好\t200\nhao\t号\t900\n";
@@ -198,4 +200,87 @@ fn the_clipboard_search_never_takes_a_word_that_is_not_on_the_screen() {
     assert!(fake.indicator_mapped(), "the search was not empty");
     fake.tap_all(&[ESCAPE]);
     fake.wait_for_indicator_hidden();
+}
+
+#[test]
+fn a_mark_takes_the_sentence_and_is_the_chinese_one() {
+    let mut fake = typed(chinese());
+    fake.tap_all(&[COMMA]);
+    assert_eq!(commits(&fake.settle()).concat(), "你好，");
+    fake.wait_for_indicator_hidden();
+}
+
+#[test]
+fn traditional_chinese_is_its_own_language() {
+    let mut config = chinese();
+    config.languages.enabled = Some(vec![Language::ChineseTraditional]);
+    let words = "ma\t嗎\t100\nma\t媽\t200\n";
+    let mut fake = Fake::start_chinese(config, Script::Traditional, words);
+    fake.activate();
+    fake.tap_all(&[M, A]);
+    fake.wait_for_indicator_shown();
+    let _ = fake.settle();
+    fake.tap_all(&[KEY_2]);
+    assert_eq!(commits(&fake.settle()), ["媽"]);
+    fake.wait_for_indicator_hidden();
+}
+
+/// KWin without the panel, or a panel that could not be made.
+#[test]
+fn without_a_window_the_letters_stay_and_no_word_is_taken() {
+    let mut fake = Fake::start_chinese_with_globals(
+        chinese(),
+        Script::Simplified,
+        WORDS,
+        Globals {
+            input_panel: false,
+            ..Globals::default()
+        },
+    );
+    fake.activate();
+    fake.tap_all(&NIHAO);
+    let requests = fake.settle();
+    assert!(commits(&requests).is_empty());
+    fake.tap_all(&[KEY_2]);
+    let requests = fake.settle();
+    let typed = commits(&requests).concat();
+    assert!(typed.starts_with("nihao"), "{requests:?}");
+    assert!(
+        typed == "nihao2" || forwarded(&requests, KEY_2),
+        "{requests:?}"
+    );
+}
+
+#[test]
+fn without_a_dictionary_the_letters_are_typed_and_the_window_says_why_once() {
+    let mut fake = Fake::start_chinese(chinese(), Script::Traditional, WORDS);
+    fake.activate();
+    fake.tap_all(&[N, I]);
+    let shot = fake.wait_for_indicator_shown();
+    assert!(shot.width > shot.height, "the notice, not the language box");
+    fake.tap_all(&[SPACE]);
+    assert_eq!(commits(&fake.settle()).concat(), "ni");
+    fake.wait_for_indicator_hidden();
+    fake.tap_all(&[N, I]);
+    let _ = fake.settle();
+    let _ = fake.settle_panel();
+    assert!(!fake.indicator_mapped(), "said once");
+}
+
+/// The time of the language box is over while candidates are on the screen.
+#[test]
+fn the_end_of_the_box_does_not_take_the_candidates_along() {
+    let mut config = chinese();
+    config.appearance.indicator_ms = 150;
+    let mut fake = Fake::start_chinese(config, Script::Simplified, WORDS);
+    fake.activate();
+    fake.tap_all(&[TOGGLE, TOGGLE]);
+    fake.wait_for_indicator_shown();
+    fake.tap_all(&NIHAO);
+    let _ = fake.settle();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let _ = fake.settle_panel();
+    assert!(fake.indicator_mapped());
+    fake.tap_all(&[SPACE]);
+    assert_eq!(commits(&fake.settle()), ["你好"]);
 }

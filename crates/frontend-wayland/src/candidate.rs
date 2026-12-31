@@ -543,7 +543,12 @@ impl<'a> Canvas<'a> {
 
     fn fill(&mut self, columns: Range<u32>, rows: Range<u32>, color: [u8; 3]) {
         let color = pixel(color);
-        for y in rows {
+        // Never outside the window, however small it is.
+        let columns = columns.start.min(self.bitmap.width)..columns.end.min(self.bitmap.width);
+        for y in rows.start..rows.end.min(self.bitmap.height) {
+            if columns.is_empty() {
+                break;
+            }
             let line = (y * self.bitmap.stride) as usize;
             let part = line + columns.start as usize * 4..line + columns.end as usize * 4;
             for target in self.bitmap.data[part].as_chunks_mut::<4>().0 {
