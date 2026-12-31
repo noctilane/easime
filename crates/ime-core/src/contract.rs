@@ -139,6 +139,10 @@ mod tests {
             self.greedy || matches!(key.key, Key::Char('a')) && !key.modifiers.any()
         }
 
+        fn withdraw_candidates(&mut self) -> EngineOutput {
+            EngineOutput::default()
+        }
+
         fn reset(&mut self) {
             self.text.clear();
         }

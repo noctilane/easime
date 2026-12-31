@@ -207,16 +207,16 @@ impl Session {
     }
 
     /// [`Session::process_key`] for a place that has no candidate window, such
-    /// as the search box of the clipboard list. Candidates offered while
-    /// typing are not on the screen there, so they are withdrawn and the
-    /// letters stay. A conversion the user asked for goes on: its choice
-    /// stands in the text itself.
+    /// as the search box of the clipboard list. Candidates that are only seen
+    /// in a window (those offered while typing, and Hanja) are withdrawn there
+    /// and the text stays. A Japanese conversion goes on: its choice stands in
+    /// the text itself.
     pub fn process_key_without_window(&mut self, event: KeyEvent) -> Option<EngineOutput> {
         let output = self.process_key(event)?;
         if !self
             .candidates
             .as_ref()
-            .is_some_and(|list| list.while_typing)
+            .is_some_and(|list| list.while_typing || list.reading.is_empty())
         {
             return Some(output);
         }
@@ -376,8 +376,9 @@ impl Session {
     /// The candidate list could not be shown, and a selection the user cannot
     /// see must never be made: take the conversion back and keep what was
     /// typed ([`InputEngine::withdraw_candidates`]). The result replaces the
-    /// output that carried the candidates.
+    /// output that carried the candidates. `None` if there are none.
     pub fn cancel_conversion(&mut self) -> Option<EngineOutput> {
+        self.candidates.as_ref()?;
         let output = self.engine().map(InputEngine::withdraw_candidates);
         self.took(output)
     }
@@ -842,6 +843,37 @@ mod tests {
         let taken_back = session.cancel_conversion().unwrap();
         assert!(taken_back.candidates.is_none());
         assert_eq!(taken_back.preedit.text, "한", "the Hangul is still there");
+        assert!(session.cancel_conversion().is_none(), "there is none now");
+        assert_eq!(session.flush(), "한");
+    }
+
+    #[test]
+    fn hanja_that_cannot_be_seen_are_not_chosen() {
+        let (mut session, _) = start(&config(Some(vec![Language::Korean])), &[]);
+        press(&mut session, "gks");
+        let output = session
+            .process_key_without_window(KeyEvent::new(Key::Hanja))
+            .unwrap();
+        assert!(output.candidates.is_none());
+        assert_eq!(output.preedit.text, "한");
+        assert_eq!(session.flush(), "한");
+    }
+
+    #[test]
+    fn withdrawing_candidates_never_takes_what_is_typed() {
+        use Language::{ChineseSimplified, Japanese, Korean};
+        for (language, keys) in [
+            (Korean, "gks"),
+            (Japanese, "kana"),
+            (ChineseSimplified, "ni"),
+        ] {
+            let (mut session, _) = start(&config(Some(vec![language])), &[]);
+            let typed = press(&mut session, keys).unwrap();
+            let output = session.engine().unwrap().withdraw_candidates();
+            assert_eq!(output.commit, "");
+            assert!(output.candidates.is_none());
+            assert_eq!(output.preedit.text, typed.preedit.text, "{language:?}");
+        }
     }
 
     #[test]

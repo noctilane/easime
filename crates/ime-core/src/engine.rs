@@ -1,6 +1,6 @@
 //! The `InputEngine` trait and the types engines return.
 
-use crate::key::{Key, KeyEvent};
+use crate::key::KeyEvent;
 use std::ops::Range;
 
 /// Text being composed but not yet committed (shown underlined by the app).
@@ -146,10 +146,9 @@ pub trait InputEngine {
 
     /// The candidates of the last output are not on screen, or the application
     /// closed them: withdraw them so that nothing is chosen that the user
-    /// cannot see. What was typed stays in the composition.
-    fn withdraw_candidates(&mut self) -> EngineOutput {
-        self.process_key(KeyEvent::new(Key::Escape))
-    }
+    /// cannot see. What was typed stays in the composition, also when there
+    /// are no candidates.
+    fn withdraw_candidates(&mut self) -> EngineOutput;
 
     /// Drop the composition state without committing (e.g. on focus loss).
     fn reset(&mut self);

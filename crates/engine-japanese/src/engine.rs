@@ -615,6 +615,11 @@ impl InputEngine for JapaneseEngine {
         }
     }
 
+    fn withdraw_candidates(&mut self) -> EngineOutput {
+        self.cancel_conversion();
+        self.output(String::new(), true)
+    }
+
     fn reset(&mut self) {
         self.conversion = None;
         self.romaji.reset();
