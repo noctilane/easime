@@ -9,8 +9,9 @@ use std::collections::HashSet;
 
 /// The longest word of the dictionary, in syllables.
 const LONGEST_WORD: usize = 4;
-/// The cost of a letter that stands for itself: more than any word.
-const LETTER_COST: u32 = 40_000;
+/// The cost of a letter that stands for itself: more than any few words (a word
+/// costs at most `u16::MAX`).
+const LETTER_COST: u32 = 1_000_000;
 /// The cost of a phrase the user has put together and the dictionary does not
 /// know: less than any two characters, which it was put together from.
 const LEARNED_COST: u32 = 6_000;
@@ -46,6 +47,9 @@ struct Found {
     text: String,
     reading: String,
     cost: u32,
+    /// For what the user has chosen before: whether its pinyin is typed whole,
+    /// and when it was chosen. The larger one counts.
+    chosen: Option<(bool, u64)>,
     /// The pieces it takes up.
     ends: Vec<usize>,
 }
@@ -93,6 +97,7 @@ pub fn convert(
                         text: text.to_owned(),
                         reading: reading.to_owned(),
                         cost,
+                        chosen: None,
                         ends: ends.to_vec(),
                     };
                     if from == 0 {
@@ -107,7 +112,7 @@ pub fn convert(
         if let Some(history) = learned {
             // The choice that counts for each end: of the pinyin as typed
             // rather than of shortened pinyin, and the latest of those.
-            let mut latest: Vec<Option<(bool, u64, Found)>> = Vec::new();
+            let mut latest: Vec<Option<Found>> = Vec::new();
             latest.resize_with(best.len(), || None);
             learned_at(pieces, from, history, &mut |entry, whole, ends| {
                 let end = *ends.last().expect("a word has a piece");
@@ -121,15 +126,15 @@ pub fn convert(
                     text: entry.candidate.to_owned(),
                     reading: entry.reading.to_owned(),
                     cost: LEARNED_COST,
+                    chosen: Some((whole, entry.when)),
                     ends: ends.to_vec(),
                 };
                 let slot = &mut latest[end - from];
                 let better = slot
                     .as_ref()
-                    .is_none_or(|(w, when, _)| (*w, *when) < (whole, entry.when));
+                    .is_none_or(|other| other.chosen < found.chosen);
                 let other = if better {
-                    slot.replace((whole, entry.when, found))
-                        .map(|(_, _, found)| found)
+                    slot.replace(found)
                 } else {
                     Some(found)
                 };
@@ -138,15 +143,13 @@ pub fn convert(
                 }
             });
             for (length, found) in latest.into_iter().enumerate() {
-                let Some((_, _, mut found)) = found else {
+                let Some(mut found) = found else {
                     continue;
                 };
+                // Never more than the older ones, which are offered after it.
                 let slot = &mut best[length];
                 if let Some(known) = slot {
-                    found.cost = known.cost.saturating_sub(1);
-                    if length == count {
-                        found.cost = found.cost.min(LEARNED_COST);
-                    }
+                    found.cost = known.cost.saturating_sub(1).min(LEARNED_COST);
                 }
                 if from == 0 {
                     first.push(found.clone());
@@ -163,6 +166,7 @@ pub fn convert(
                     text: pieces.text(*piece).to_owned(),
                     reading: String::new(),
                     cost: LETTER_COST,
+                    chosen: None,
                     ends: vec![piece.end],
                 });
             }
@@ -209,7 +213,10 @@ pub fn convert(
     }
     first.sort_by(|a, b| {
         let end = |found: &Found| found.ends.last().copied();
-        end(b).cmp(&end(a)).then_with(|| a.cost.cmp(&b.cost))
+        end(b)
+            .cmp(&end(a))
+            .then_with(|| a.cost.cmp(&b.cost))
+            .then_with(|| b.chosen.cmp(&a.chosen))
     });
     let mut seen: HashSet<String> = candidates.iter().map(|c| c.text.clone()).collect();
     for found in first {
@@ -428,6 +435,14 @@ mod tests {
         history.record("fang'an", "方案");
         assert_eq!(with("fangan", &history).candidates[0].text, "方案");
 
+        // Also with more typed after it, and the older one is not lost.
+        let more: Vec<String> = with("fanganwo", &history)
+            .candidates
+            .into_iter()
+            .map(|c| c.text)
+            .collect();
+        assert_eq!(more[..3], ["方案我", "方案", "反感"]);
+
         // A character chosen for one pinyin is not the answer to its initial.
         history.record("zuo", "座");
         assert_ne!(with("z", &history).candidates[0].text, "座");
@@ -440,6 +455,32 @@ mod tests {
         history.record("shi'de", "似的");
         let found = convert(&Pieces::new("shide"), &common, Some(&history));
         assert_eq!(found.candidates[0].text, "似的");
+    }
+
+    #[test]
+    fn a_phrase_counts_in_a_sentence_whether_or_not_the_dictionary_has_another() {
+        let mut history = LearningHistory::new();
+        history.record("shi'de", "似的");
+        for rare in ["", "shi'de\t失德\t14000\n"] {
+            let words = format!("shi\t是\t3700\nde\t的\t3200\nwo\t我\t4500\n{rare}");
+            let words = MemoryDictionary::parse(&words);
+            for (typed, best) in [("woshide", "我似的"), ("shidewo", "似的我")] {
+                let found = convert(&Pieces::new(typed), &words, Some(&history));
+                assert_eq!(found.candidates[0].text, best);
+            }
+        }
+    }
+
+    #[test]
+    fn older_choices_are_in_the_order_they_were_made() {
+        let words = MemoryDictionary::parse("a\t啊\t9000\n");
+        let mut history = LearningHistory::new();
+        for (reading, text) in [("bei'jing", "三"), ("ba'jie", "二"), ("bu'ji", "一")] {
+            history.record(reading, text);
+        }
+        let found = convert(&Pieces::new("bj"), &words, Some(&history));
+        let texts: Vec<&str> = found.candidates.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(texts, ["一", "二", "三"]);
     }
 
     #[test]

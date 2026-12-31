@@ -54,9 +54,9 @@ const INITIALS: &[&str] = &[
     "w", "x", "y", "z", "zh",
 ];
 
-/// The initials of two letters that are also two initials of one: `sh` can be
-/// one shortened syllable (是) or two (上海).
-const DOUBLE: &[&str] = &["ch", "sh", "zh"];
+/// The initials that with an `h` are also one initial: `sh` can be two
+/// shortened syllables (上海) or one (是).
+const BEFORE_H: &[u8] = b"csz";
 
 /// Whether `text` is a whole syllable.
 pub fn is_syllable(text: &str) -> bool {
@@ -89,18 +89,23 @@ impl Kind {
     fn cost(self) -> usize {
         match self {
             Kind::Whole => 0,
-            Kind::Beginning => 1,
-            Kind::Letter => 1000,
+            Kind::Beginning => 2,
+            Kind::Letter => 2000,
         }
     }
 }
 
-/// How much is missing in `piece`. `sh` counts as much as `s` and `h` do, so
-/// that both ways to read it are kept.
+/// How much is missing in `piece`. `s` and `h` together count as much as `sh`
+/// does, so that both ways to read it are kept.
 fn missing(letters: &str, piece: &Piece) -> usize {
-    let double =
-        piece.kind == Kind::Beginning && DOUBLE.contains(&&letters[piece.start..piece.end]);
-    piece.kind.cost() * if double { 2 } else { 1 }
+    let letters = letters.as_bytes();
+    let half = piece.kind == Kind::Beginning
+        && match letters[piece.start..piece.end] {
+            [b'h'] => piece.start > 0 && BEFORE_H.contains(&letters[piece.start - 1]),
+            [c] => BEFORE_H.contains(&c) && letters.get(piece.end) == Some(&b'h'),
+            _ => false,
+        };
+    piece.kind.cost() / if half { 2 } else { 1 }
 }
 
 /// One syllable, or its beginning, somewhere in the letters.
@@ -312,6 +317,11 @@ mod tests {
         assert_eq!(ways("zg"), ["z'g"]);
         assert_eq!(ways("zhg"), ["z'h'g", "zh'g"], "中国 or 自豪感");
         assert_eq!(ways("sh"), ["s'h", "sh"], "上海 or 是");
+        // 十二 and 这儿 as well as 社人 and 这人.
+        assert_eq!(ways("sher"), ["s'h'er", "sh'er", "she'r"]);
+        assert_eq!(ways("zher"), ["z'h'er", "zh'er", "zhe'r"]);
+        assert_eq!(ways("cher"), ["c'h'er", "ch'er", "che'r"]);
+        assert_eq!(ways("shan"), ["shan"], "nothing is missing");
         assert_eq!(ways("nich"), ["ni'c'h", "ni'ch"]);
         assert_eq!(ways("zhongg"), ["zhong'g"]);
         // The last one can be cut anywhere.

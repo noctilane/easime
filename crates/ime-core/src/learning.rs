@@ -234,6 +234,11 @@ impl LearningStore {
         Some(&self.history)
     }
 
+    /// What [`LearningStore::history`] last said, without looking at the file.
+    pub fn remembered(&self) -> Option<&LearningHistory> {
+        self.enabled.then_some(&self.history)
+    }
+
     /// Remember `candidate` as the choice for `reading`, unless learning is
     /// off. While the file cannot be read (another program has it open for
     /// itself) it is left alone: what it holds is worth more than one choice.

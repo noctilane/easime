@@ -29,6 +29,11 @@ use std::path::PathBuf;
 /// Phrases put together from choices are remembered up to this many syllables.
 const LONGEST_PHRASE: usize = 8;
 
+/// More letters than anyone converts at once. What a stuck key types must not
+/// grow without end: every key would take longer, and a text too long for one
+/// message ends the connection to the Wayland compositor.
+const LONGEST_TYPED: usize = 128;
+
 /// Which marks the punctuation keys type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PunctuationStyle {
@@ -139,11 +144,13 @@ impl ChineseEngine {
                 ends: Vec::new(),
             }
         } else {
-            convert(
-                &Pieces::new(&self.typed),
-                &*self.dictionary,
-                self.learning.history(),
-            )
+            // The file is looked at once for a composition, not for each key.
+            let learned = if self.typed.len() <= 1 && self.chosen.is_empty() {
+                self.learning.history()
+            } else {
+                self.learning.remembered()
+            };
+            convert(&Pieces::new(&self.typed), &*self.dictionary, learned)
         };
     }
 
@@ -322,11 +329,14 @@ impl ChineseEngine {
     fn process_composing(&mut self, key: Key) -> EngineOutput {
         let mut commit = String::new();
         match key {
-            Key::Char(c) if c.is_ascii_alphabetic() || c == '\'' => {
-                self.typed.push(c);
-                self.convert();
-            }
-            Key::Char(c @ '0'..='9') if self.is_latin() => {
+            Key::Char(c)
+                if c.is_ascii_alphabetic()
+                    || c == '\''
+                    || c.is_ascii_digit() && self.is_latin() =>
+            {
+                if self.typed.len() >= LONGEST_TYPED {
+                    commit = self.finish_with_best();
+                }
                 self.typed.push(c);
                 self.convert();
             }
@@ -334,6 +344,7 @@ impl ChineseEngine {
             Key::Char(c @ ('0'..='9' | '-' | '=')) if self.candidates().is_empty() => {
                 commit = self.finish_as_typed();
                 commit.push(c);
+                self.after_digit = c.is_ascii_digit();
             }
             Key::Char(c @ '0'..='9') => {
                 let start = self.selected / self.page_size * self.page_size;
@@ -632,6 +643,24 @@ mod tests {
         assert_eq!(document("10:30"), "10:30");
         assert_eq!(document("3\n."), "3。", "another key came between");
         assert_eq!(document("nihao1."), "你好。", "that digit was a choice");
+        // No word has a v, so the digit is one here too.
+        assert_eq!(document("v3.14"), "v3.14");
+    }
+
+    #[test]
+    fn a_stuck_key_does_not_make_one_endless_composition() {
+        for stuck in ["a", "n", "v", "A", "'"] {
+            let start = if stuck == "'" { "n" } else { "" };
+            let typed_text = format!("{start}{}", stuck.repeat(500));
+            let mut engine = engine();
+            let (committed, shown) = typed(&mut engine, &typed_text);
+            assert!(shown.preedit.text.len() <= 2 * LONGEST_TYPED, "{stuck}");
+            // Letters without a word come out as they went in.
+            if !["n", "'"].contains(&stuck) {
+                let all = committed + &engine.flush();
+                assert!(all == typed_text, "{stuck}: nothing is lost");
+            }
+        }
     }
 
     #[test]
