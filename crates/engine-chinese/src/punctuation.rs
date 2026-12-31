@@ -38,7 +38,9 @@ impl Marks {
             '[' => "【",
             ']' => "】",
             '$' if !traditional => "￥",
-            '`' if !traditional => "·",
+            // Between the parts of a foreign name. Taiwan writes it wider.
+            '`' if traditional => "‧",
+            '`' => "·",
             '"' => {
                 self.double_open = !self.double_open;
                 if self.double_open { "“" } else { "”" }
@@ -80,6 +82,8 @@ mod tests {
         assert_eq!(marks.of('[', Script::Traditional), Some("「"));
         assert_eq!(marks.of('$', Script::Simplified), Some("￥"));
         assert_eq!(marks.of('$', Script::Traditional), None);
+        assert_eq!(marks.of('`', Script::Simplified), Some("·"));
+        assert_eq!(marks.of('`', Script::Traditional), Some("‧"));
         assert!(!marks.has('@', Script::Simplified) && !marks.has('a', Script::Simplified));
     }
 }

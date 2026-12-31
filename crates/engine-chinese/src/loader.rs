@@ -22,7 +22,8 @@ pub fn find(script: Script, dirs: &[PathBuf], mapped: bool) -> Found {
     let mut found = Found::default();
     for dir in dirs {
         let path = dir.join(script.dictionary_file());
-        if !path.is_file() {
+        // Something else of that name (a folder, a broken link) is reported.
+        if path.symlink_metadata().is_err() {
             continue;
         }
         let opened = if mapped {
@@ -67,6 +68,11 @@ mod tests {
         assert_eq!(found.failed.len(), 1);
         assert_eq!(found.dictionary.unwrap().0, dirs[1].join(name));
         assert!(find(Script::Traditional, &dirs, true).dictionary.is_none());
+        assert!(find(Script::Traditional, &dirs, true).failed.is_empty());
+        std::fs::create_dir(dirs[0].join(Script::Traditional.dictionary_file())).unwrap();
+        for mapped in [false, true] {
+            assert_eq!(find(Script::Traditional, &dirs, mapped).failed.len(), 1);
+        }
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

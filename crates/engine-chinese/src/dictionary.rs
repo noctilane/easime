@@ -208,12 +208,21 @@ impl From<io::Error> for DictionaryError {
     }
 }
 
-fn push_varint(out: &mut Vec<u8>, mut value: usize) {
+/// The most bytes of a varint: 28 bits, far more than any word has.
+const VARINT_BYTES: usize = 4;
+
+fn push_varint(out: &mut Vec<u8>, mut value: usize) -> Result<(), DictionaryError> {
+    if value >> (7 * VARINT_BYTES) != 0 {
+        return Err(DictionaryError::InvalidInput(format!(
+            "{value} is too long"
+        )));
+    }
     while value >= 0x80 {
         out.push((value & 0x7f) as u8 | 0x80);
         value >>= 7;
     }
     out.push(value as u8);
+    Ok(())
 }
 
 fn is_reading(text: &str) -> bool {
@@ -235,12 +244,12 @@ pub fn encode(meta: &str, mut words: Vec<Word>) -> Result<Vec<u8>, DictionaryErr
     let mut blob = Vec::new();
     for group in words.chunk_by(|a, b| a.reading == b.reading) {
         let reading = &group[0].reading;
-        push_varint(&mut blob, reading.len());
+        push_varint(&mut blob, reading.len())?;
         blob.extend_from_slice(reading.as_bytes());
-        push_varint(&mut blob, group.len());
+        push_varint(&mut blob, group.len())?;
         for word in group {
             blob.extend_from_slice(&word.cost.to_le_bytes());
-            push_varint(&mut blob, word.text.len());
+            push_varint(&mut blob, word.text.len())?;
             blob.extend_from_slice(word.text.as_bytes());
         }
         offsets.push(u32::try_from(blob.len()).map_err(too_long)?);
@@ -273,7 +282,7 @@ impl<'a> Reader<'a> {
 
     fn varint(&mut self) -> Option<usize> {
         let mut value = 0usize;
-        for shift in 0..4 {
+        for shift in 0..VARINT_BYTES {
             let byte = self.bytes(1)?[0];
             value |= usize::from(byte & 0x7f) << (7 * shift);
             if byte & 0x80 == 0 {
@@ -512,6 +521,20 @@ mod tests {
 
     const WORDS: &str = "zhong'guo\t中国\t6800\nzhong\t中\t6000\nzhong\t重\t7000\n\
                          zi'guan\t自管\t15000\nni'hao\t你好\t9000\nbad line\nx\t\t1\n";
+
+    #[test]
+    fn lengths_the_reader_does_not_take_are_not_written() {
+        for (value, taken) in [
+            (0, true),
+            (127, true),
+            ((1 << 28) - 1, true),
+            (1 << 28, false),
+        ] {
+            let mut out = Vec::new();
+            assert_eq!(push_varint(&mut out, value).is_ok(), taken, "{value}");
+            assert!(out.len() <= VARINT_BYTES);
+        }
+    }
 
     fn all(dictionary: &dyn Dictionary, initials: &str) -> Vec<(String, String, u16)> {
         let mut out = Vec::new();
