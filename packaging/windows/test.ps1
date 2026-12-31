@@ -342,13 +342,15 @@ foreach ($culture in $cultures.Keys) {
     Assert ((Invoke-Msi "uninstall-$culture" @("/x", "`"$Msi`"")) -eq 0) "the MSI installed in $culture uninstalls"
     Assert ((Entries).Count -eq 0 -and -not (Test-Path $dir)) "nothing of it is left"
 }
-# Without being told: Windows Installer takes the language of the user.
+# Without being told: Windows Installer takes the language of the user, or English.
 $before = (Get-Culture).Name
 try {
-    foreach ($culture in "ko-KR", "zh-CN", "fr-FR") {
+    foreach ($user in @("ko-KR", "ko-KR"), @("zh-CN", "zh-CN"), @("fr-FR", "en-US")) {
+        $culture, $expected = $user
         Set-Culture $culture
         Assert ((Invoke-Msi "install-user-$culture" @("/i", "`"$Msi`"", "ADDLOCAL=Main")) -eq 0) "the MSI installs for a user of $culture"
-        Write-Host "OBSERVE for a user of ${culture}: $(Installed-Texts)"
+        $texts = Installed-Texts
+        Assert ($texts -eq (Expected-Texts $expected)) "in $expected ($texts)"
         Assert ((Invoke-Msi "uninstall-user-$culture" @("/x", "`"$Msi`"")) -eq 0) "and uninstalls"
     }
 } finally { Set-Culture $before }

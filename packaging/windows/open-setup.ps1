@@ -26,6 +26,7 @@ public static class SetupWindow {
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
 }
 "@
 [SetupWindow]::SetProcessDPIAware() | Out-Null
@@ -101,6 +102,20 @@ foreach ($culture in $cultures.Keys) {
     Picture $window "setup-$culture"
     $closeWindow = 0x10
     [SetupWindow]::PostMessage([IntPtr]$window.Current.NativeWindowHandle, $closeWindow, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+    # It asks whether to cancel, in a message box.
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        Start-Sleep -Milliseconds 300
+        $box = [SetupWindow]::FindWindow("#32770", $caption)
+    } until ($box -ne [IntPtr]::Zero -or (Get-Date) -gt $deadline)
+    Assert ($box -ne [IntPtr]::Zero) "setup.exe asks before it closes"
+    $question = $automation::FromHandle($box)
+    $names = @(Names $question)
+    Assert ($names -contains (Loc $culture "setup" "ConfirmCancelMessage")) "in $culture`: $($names -join ' | ')"
+    Picture $question "setup-$culture-cancel"
+    $command = 0x111
+    $yes = 6
+    [SetupWindow]::PostMessage($box, $command, [IntPtr]$yes, [IntPtr]::Zero) | Out-Null
     Assert ($process.WaitForExit(30000)) "setup.exe closes with its window"
 
     # The MSI: welcome, license, features, ready to install; then cancel.
