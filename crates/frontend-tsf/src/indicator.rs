@@ -194,11 +194,11 @@ impl Indicator {
                 if palette.high_contrast { 0xFF } else { ALPHA },
                 LWA_ALPHA,
             );
-            let _ = SetWindowRgn(
-                window,
-                Some(CreateRoundRectRgn(0, 0, size + 1, size + 1, corner, corner)),
-                true,
-            );
+            // The region belongs to Windows once the window has it.
+            let region = CreateRoundRectRgn(0, 0, size + 1, size + 1, corner, corner);
+            if SetWindowRgn(window, Some(region), true) == 0 {
+                let _ = DeleteObject(HGDIOBJ(region.0));
+            }
             let _ = SetWindowPos(
                 window,
                 Some(HWND_TOPMOST),

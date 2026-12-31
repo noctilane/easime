@@ -54,6 +54,17 @@ impl Class {
         style: WINDOW_STYLE,
         parent: Option<HWND>,
     ) -> Option<HWND> {
+        // Another thread that has just closed its last window may take the class
+        // away between the two calls: once more, then.
+        (0..3).find_map(|_| self.try_window(extended, style, parent))
+    }
+
+    fn try_window(
+        &self,
+        extended: WINDOW_EX_STYLE,
+        style: WINDOW_STYLE,
+        parent: Option<HWND>,
+    ) -> Option<HWND> {
         let instance = own_module()?;
         let description = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
@@ -167,8 +178,9 @@ impl Font {
 
     /// Draw `text` in `area` the way `format` says.
     pub fn draw(&self, dc: HDC, text: &str, area: RECT, color: Rgb, format: DRAW_TEXT_FORMAT) {
-        // As in `width`: never hand Windows an empty slice.
-        if text.is_empty() {
+        // As in `width`: never hand Windows an empty slice. Nor is there
+        // anything to draw where something longer left no room.
+        if text.is_empty() || area.left >= area.right {
             return;
         }
         let mut text: Vec<u16> = text.encode_utf16().collect();
@@ -206,14 +218,21 @@ pub(crate) fn fill(dc: HDC, area: RECT, color: Rgb) {
 /// `dc` in one go: a window that is drawn again with every key must not be
 /// seen half drawn. Without the memory for that it draws on `dc` itself.
 pub(crate) fn buffered(dc: HDC, width: i32, height: i32, paint: impl FnOnce(HDC)) {
+    if width <= 0 || height <= 0 {
+        return;
+    }
     // SAFETY: a live device context; what is made here is put back and freed.
     unsafe {
         let memory = CreateCompatibleDC(Some(dc));
         let bitmap = CreateCompatibleBitmap(dc, width, height);
-        if memory.is_invalid() || bitmap.is_invalid() {
+        let previous = if memory.is_invalid() || bitmap.is_invalid() {
+            HGDIOBJ::default()
+        } else {
+            SelectObject(memory, HGDIOBJ(bitmap.0))
+        };
+        if previous.is_invalid() {
             paint(dc);
         } else {
-            let previous = SelectObject(memory, HGDIOBJ(bitmap.0));
             paint(memory);
             let _ = BitBlt(dc, 0, 0, width, height, Some(memory), 0, 0, SRCCOPY);
             SelectObject(memory, previous);

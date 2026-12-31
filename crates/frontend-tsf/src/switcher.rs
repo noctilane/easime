@@ -54,7 +54,10 @@ impl Switcher {
                 handler,
                 asked: false,
             };
-            WINDOWS.with(|windows| windows.borrow_mut().insert(window.0 as usize, state));
+            let before =
+                WINDOWS.with(|windows| windows.borrow_mut().insert(window.0 as usize, state));
+            // Outside the borrow, as in `destroy`.
+            drop(before);
         }
     }
 
@@ -77,7 +80,9 @@ impl Switcher {
     /// Take the window away, on the thread that made it.
     pub fn destroy(&mut self) {
         if let Some(window) = self.window.take() {
-            let state = WINDOWS.with(|windows| windows.borrow_mut().remove(&(window.0 as usize)));
+            // The list is gone when the thread is ending.
+            let state =
+                WINDOWS.try_with(|windows| windows.borrow_mut().remove(&(window.0 as usize)));
             // Outside the borrow: the handler holds the service.
             drop(state);
             // SAFETY: our own window, on the thread that made it.

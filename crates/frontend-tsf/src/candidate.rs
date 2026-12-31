@@ -279,13 +279,18 @@ fn paint(dc: HDC, width: i32, height: i32, shown: &Shown) {
 }
 
 /// Change what is kept of `window`, if it is still there.
+/// (Nothing is, for a window that goes when its thread ends.) What `change`
+/// takes out and returns is dropped outside the borrow.
 fn with_state<R>(window: HWND, change: impl FnOnce(&mut WindowState) -> R) -> Option<R> {
-    WINDOWS.with(|windows| {
-        windows
-            .borrow_mut()
-            .get_mut(&(window.0 as usize))
-            .map(change)
-    })
+    WINDOWS
+        .try_with(|windows| {
+            windows
+                .borrow_mut()
+                .get_mut(&(window.0 as usize))
+                .map(change)
+        })
+        .ok()
+        .flatten()
 }
 
 /// The candidate at the client position (`x`, `y`) of `window`, and who is to
@@ -433,8 +438,9 @@ impl CandidateWindow {
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
             )
             .ok()?;
-            // Repaint with the new page even if the window was showing.
-            let _ = InvalidateRect(Some(window), None, true);
+            // Repaint with the new page even if the window was showing. All of
+            // it is drawn, so nothing is to be erased first.
+            let _ = InvalidateRect(Some(window), None, false);
         }
         Some(Rect {
             left: x,
@@ -460,7 +466,10 @@ impl CandidateWindow {
     pub fn set_click_handler(&mut self, handler: Option<ClickHandler>) {
         self.on_click = handler.clone();
         if let Some(window) = self.window {
-            with_state(window, |state| state.on_click = handler);
+            // The old handler holds the service.
+            drop(with_state(window, |state| {
+                std::mem::replace(&mut state.on_click, handler)
+            }));
         }
     }
 
@@ -469,7 +478,9 @@ impl CandidateWindow {
     pub fn set_wheel_handler(&mut self, handler: Option<WheelHandler>) {
         self.on_wheel = handler.clone();
         if let Some(window) = self.window {
-            with_state(window, |state| state.on_wheel = handler);
+            drop(with_state(window, |state| {
+                std::mem::replace(&mut state.on_wheel, handler)
+            }));
         }
     }
 
@@ -479,7 +490,9 @@ impl CandidateWindow {
         self.on_wheel = None;
         self.fonts = None;
         if let Some(window) = self.window.take() {
-            WINDOWS.with(|windows| windows.borrow_mut().remove(&(window.0 as usize)));
+            let state =
+                WINDOWS.try_with(|windows| windows.borrow_mut().remove(&(window.0 as usize)));
+            drop(state);
             // SAFETY: our own window, on the thread that made it.
             unsafe {
                 let _ = DestroyWindow(window);
