@@ -244,8 +244,13 @@ impl OpenCc {
     }
 
     /// Characters that are only the traditional form of another one, also as
-    /// Taiwan writes it (裡 for 裏).
+    /// Taiwan writes it (裡 for 裏, and 汙 for 污, which others leave as it is).
     fn traditional_forms(&self) -> HashSet<String> {
+        let in_taiwan = self
+            .taiwan
+            .iter()
+            .filter(|(key, value)| key != value)
+            .map(|(_, value)| value.to_string());
         self.to_traditional
             .iter()
             .filter(|(key, _)| key.chars().count() == 1)
@@ -255,6 +260,7 @@ impl OpenCc {
                     .flat_map(|value| [value.clone(), self.as_in_taiwan(value)])
                     .filter(move |value| value != key)
             })
+            .chain(in_taiwan)
             .collect()
     }
 }
@@ -329,15 +335,15 @@ mod tests {
     use super::*;
 
     const WORDS: &str = "头发 1000 0 tou fa\n发 5000 0 fa\n中国 9000 0 zhong guo\n國 10 1 guo\n\
-                         镕 1 1 rong\n嗯 50 0 ng\n嗯 50 0 n\n台湾 90 0 tai wan\n里 800 0 li\n裡 1 1 li\n\
-                         台 700 0 tai\n抬 100 0 tai\n朴 40 0 pu\n朴 30 0 piao\n朴正 3 0 piao zheng\n\
+                         镕 1 1 rong\n嗯 50 0 ng\n嗯 50 0 n\n台湾 90 0 tai wan\n里 800 0 li\n裡 1 1 li\n污 9 0 wu\n汙 1 1 wu\n\
+                         台 700 0 tai\n抬 15 0 tai\n朴 40 0 pu\n朴 30 0 piao\n朴正 3 0 piao zheng\n\
                          战略 60 0 zhan lve\n怪 inf 0 guai\nbad line\n";
 
     fn opencc() -> OpenCc {
         OpenCc::new(
-            "# comment\n发\t發 髮\n国\t國\n台\t臺 檯 台\n朴\t樸 朴\n战\t戰\n湾\t灣\n头\t頭\n里\t裏 里\n",
+            "# comment\n发\t發 髮\n国\t國\n台\t臺 台 檯\n朴\t樸 朴\n战\t戰\n湾\t灣\n头\t頭\n里\t裏 里\n",
             "头发\t頭髮\n",
-            "裏\t裡\n",
+            "裏\t裡\n污\t汙\n",
         )
     }
 
@@ -356,6 +362,7 @@ mod tests {
         assert_eq!(texts(&simplified, "rong"), ["镕"]);
         assert_eq!(texts(&simplified, "en"), ["嗯"], "typed en");
         assert_eq!(texts(&simplified, "li"), ["里"], "not 裡, a form of Taiwan");
+        assert_eq!(texts(&simplified, "wu"), ["污"], "not 汙, one more of them");
         assert_eq!(texts(&simplified, "zhan'lue"), ["战略"], "one spelling");
         assert_eq!(unusable, 3);
     }
@@ -371,7 +378,7 @@ mod tests {
         assert_eq!(texts(&traditional, "li"), ["裡", "里"], "as in Taiwan");
         assert_eq!(
             texts(&traditional, "tai"),
-            ["台", "臺", "抬", "檯"],
+            ["台", "臺", "檯", "抬"],
             "a form that comes up twice counts once"
         );
     }

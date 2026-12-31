@@ -157,8 +157,12 @@ fn build(args: &[String]) -> Result<(), String> {
 /// dictionary under the final name.
 fn write_whole(out: &Path, bytes: &[u8]) -> Result<(), String> {
     let temp = out.with_extension("tmp");
-    std::fs::write(&temp, bytes).map_err(|e| format!("{}: {e}", temp.display()))?;
-    std::fs::rename(&temp, out).map_err(|e| format!("{}: {e}", out.display()))
+    std::fs::write(&temp, bytes)
+        .map_err(|e| format!("{}: {e}", temp.display()))
+        .and_then(|()| std::fs::rename(&temp, out).map_err(|e| format!("{}: {e}", out.display())))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&temp);
+        })
 }
 
 fn build_chinese(args: &[String]) -> Result<(), String> {
