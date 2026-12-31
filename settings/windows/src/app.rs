@@ -15,7 +15,7 @@ use easime_config::{
     BackspaceUnit, ChinesePunctuationStyle, Config, InitialLanguage, JapaneseKanaMode,
     JapanesePunctuationStyle, ThemeMode, ToggleKey, UiLanguage, UiScale,
 };
-use easime_settings_model::dictionary::{self, DictionaryState, Script};
+use easime_settings_model::dictionary::{self, DictionaryState};
 use easime_settings_model::model::{Failure, FailureKind, Model, SELECTABLE};
 use frontend_tsf::{keyboard, registration};
 use ime_core::Language;
@@ -199,11 +199,11 @@ fn dictionary_dirs() -> Vec<PathBuf> {
 }
 
 /// The states of the Japanese and the Chinese dictionaries.
-fn dictionaries() -> [DictionaryState; 2] {
+fn dictionaries(model: &Model) -> [DictionaryState; 2] {
     let dirs = dictionary_dirs();
     [
         dictionary::inspect(&dirs),
-        dictionary::inspect_chinese(&[Script::Simplified, Script::Traditional], &dirs),
+        dictionary::inspect_chinese(&dictionary::scripts_of(&model.languages()), &dirs),
     ]
 }
 
@@ -234,6 +234,7 @@ pub enum Message {
     InitialLanguage(Option<usize>),
     WindowsShareMode(bool),
     ExtraKeyboard(u16, bool),
+    AddKeyboard(ContentDialogResult),
     ToggleKey(Option<usize>),
     RightCtrlHanja(bool),
     ShiftSpaceToggle(bool),
@@ -289,9 +290,31 @@ pub struct Settings {
     confirming_reset: bool,
     confirming_import: bool,
     confirming_clear_learning: bool,
+    /// The Windows language that is about to get easime.
+    confirming_keyboard: Option<u16>,
 }
 
 impl Settings {
+    /// Put easime under a Windows language, or take it out, and say how it went.
+    fn set_extra_keyboard(&mut self, lang_id: u16, on: bool) {
+        let done = registration::set_extra_keyboard(lang_id, on);
+        self.extra_keyboards = registration::extra_keyboards();
+        self.notice = Some(match done {
+            Ok(()) if on => self
+                .done("Windows 언어 목록에 추가했습니다. 열려 있는 프로그램은 다시 열어 주세요."),
+            Ok(()) => self.done("Windows 언어 목록에서 easime를 뺐습니다."),
+            Err(why) => Notice {
+                text: format!(
+                    "{}\n{why}",
+                    self.words.t(
+                        "Windows 언어 목록을 바꾸지 못했습니다. easime를 다시 설치한 뒤 해 보세요."
+                    )
+                ),
+                severity: InfoBarSeverity::Error,
+            },
+        });
+    }
+
     fn refresh_words(&mut self) {
         let lang = resolve_language(
             self.cli_ui_language.as_deref(),
@@ -372,6 +395,7 @@ impl Component for Settings {
             .default_backup_path()
             .map(|p| p.display().to_string())
             .unwrap_or_default();
+        let dictionaries = dictionaries(&model);
         Settings {
             model,
             cli_ui_language,
@@ -379,13 +403,14 @@ impl Component for Settings {
             page: Page::General,
             advanced_open: [false; Page::ALL.len()],
             notice,
-            dictionaries: dictionaries(),
+            dictionaries,
             extra_keyboards: registration::extra_keyboards(),
             backup_path,
             shortcut_test_text: String::new(),
             confirming_reset: false,
             confirming_import: false,
             confirming_clear_learning: false,
+            confirming_keyboard: None,
         }
     }
 
@@ -468,7 +493,14 @@ impl Component for Settings {
                 });
                 return;
             }
-            Message::Language(language, on) => Some(self.model.set_language_enabled(language, on)),
+            Message::Language(language, on) => {
+                if on == self.model.languages().contains(&language) {
+                    return;
+                }
+                let done = self.model.set_language_enabled(language, on);
+                self.dictionaries = dictionaries(&self.model);
+                Some(done)
+            }
             Message::Move(language, up) => Some(self.model.move_language(language, up)),
             Message::InitialLanguage(index) => self.change(
                 picked(&INITIAL_LANGUAGES, index),
@@ -482,19 +514,21 @@ impl Component for Settings {
                 if on == self.extra_keyboards.contains(&lang_id) {
                     return;
                 }
-                let done = registration::set_extra_keyboard(lang_id, on);
-                self.extra_keyboards = registration::extra_keyboards();
-                self.notice = Some(match done {
-                    Ok(()) if on => self.done("Windows 언어 목록에 추가했습니다. 열려 있는 프로그램은 다시 열어 주세요."),
-                    Ok(()) => self.done("Windows 언어 목록에서 easime를 뺐습니다."),
-                    Err(why) => Notice {
-                        text: format!(
-                            "{}\n{why}",
-                            self.words.t("Windows 언어 목록을 바꾸지 못했습니다. easime를 다시 설치한 뒤 해 보세요.")
-                        ),
-                        severity: InfoBarSeverity::Error,
-                    },
-                });
+                // Adding to the user's Windows settings is asked first; taking
+                // out what easime added is the undo.
+                if on {
+                    self.confirming_keyboard = Some(lang_id);
+                } else {
+                    self.set_extra_keyboard(lang_id, false);
+                }
+                return;
+            }
+            Message::AddKeyboard(answer) => {
+                if let Some(lang_id) = self.confirming_keyboard.take()
+                    && answer == ContentDialogResult::Primary
+                {
+                    self.set_extra_keyboard(lang_id, true);
+                }
                 return;
             }
             Message::ToggleKey(index) => self.change(
@@ -657,7 +691,8 @@ impl Component for Settings {
             Message::Reload => {
                 self.model.reload();
                 self.refresh_words();
-                self.dictionaries = dictionaries();
+                self.dictionaries = dictionaries(&self.model);
+                self.extra_keyboards = registration::extra_keyboards();
                 self.notice = Some(match self.model.problem() {
                     Some(failure) => Settings::problem(&self.words, failure),
                     None => self.done("설정 파일을 다시 읽었습니다."),
@@ -917,13 +952,14 @@ impl Settings {
             views.push(row(vec![label(w.t(name)), paragraph(w.t(state))]));
         }
         let [japanese, chinese] = &self.dictionaries;
-        for (name, state, found, missing, broken) in [
+        for (name, state, found, missing, broken, partly) in [
             (
                 "일본어 사전:",
                 japanese,
                 "있음 (파일 %1개). 단어 단위로 한자를 고를 수 있습니다.",
                 "찾지 못했습니다. 일본어를 켜도 가나만 후보로 나옵니다. easime 패키지를 다시 설치하거나 사전 파일을 아래 폴더 중 한 곳에 두세요:\n%1",
                 "사전 파일 %1개를 모두 읽지 못해 일본어를 켜도 가나만 후보로 나옵니다. 로그 파일에서 이유를 확인하고 easime 패키지를 다시 설치해 주세요.",
+                "읽지 못한 사전 파일이 %1개 있습니다. 나머지로 변환하며, 자세한 이유는 로그 파일에 있습니다.",
             ),
             (
                 "중국어 사전:",
@@ -931,14 +967,13 @@ impl Settings {
                 "있음 (파일 %1개). 병음을 한자로 바꿉니다.",
                 "찾지 못했습니다. 중국어를 켜도 병음이 글자 그대로 입력됩니다. easime 패키지를 다시 설치하거나 사전 파일을 아래 폴더 중 한 곳에 두세요:\n%1",
                 "사전 파일 %1개를 모두 읽지 못해 중국어를 켜도 병음이 글자 그대로 입력됩니다. 로그 파일에서 이유를 확인하고 easime 패키지를 다시 설치해 주세요.",
+                "사전 파일 %1개를 읽지 못해 그 문자(간체 또는 번체)로는 병음이 글자 그대로 입력됩니다. 로그 파일에서 이유를 확인하고 easime 패키지를 다시 설치해 주세요.",
             ),
         ] {
             let text = match state {
                 DictionaryState::Found(_) => found,
                 DictionaryState::Missing(_) => missing,
-                DictionaryState::Unreadable { .. } => {
-                    "읽지 못한 사전 파일이 %1개 있습니다. 나머지로 변환하며, 자세한 이유는 로그 파일에 있습니다."
-                }
+                DictionaryState::Unreadable { .. } => partly,
                 DictionaryState::Broken(_) => broken,
             };
             views.push(label(w.t(name)));
@@ -1104,6 +1139,22 @@ impl Settings {
             )));
         }
         views.push(self.advanced_section(Page::Languages, context, advanced));
+        let adding = self
+            .confirming_keyboard
+            .and_then(|id| EXTRA_KEYBOARDS.into_iter().find(|&(other, _)| other == id))
+            .map_or(String::new(), |(_, language)| language_name(w, language));
+        views.push(
+            ContentDialog::new()
+                .is_open(self.confirming_keyboard.is_some())
+                .title(w.t("Windows 언어 목록에 추가할까요?"))
+                .primary_button_text(w.t("확인"))
+                .close_button_text(w.t("취소"))
+                .on_closed(context.callback(Message::AddKeyboard))
+                .content(paragraph(w.t1(
+                    "Windows 설정의 언어 목록에 %1와(과) 그 아래의 easime를 추가합니다. 이 스위치를 끄면 추가한 easime를 다시 뺍니다.",
+                    &adding,
+                ))),
+        );
         views
     }
 

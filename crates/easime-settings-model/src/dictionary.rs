@@ -2,11 +2,12 @@
 //! page of the settings apps.
 //!
 //! Without a dictionary Japanese conversion offers only kana and Chinese pinyin
-//! stays letters, and until now the only place that said so was the log. The page needs the state (found,
-//! missing, unreadable) and where to look, not the file layout, so that is all
-//! this returns.
+//! stays letters, and otherwise only the log says so. The page needs the state
+//! (found, missing, unreadable) and where to look, not the file layout, so that
+//! is all this returns.
 
 pub use engine_chinese::Script;
+use ime_core::Language;
 use std::path::PathBuf;
 
 /// What was found in the dictionary folders.
@@ -52,6 +53,25 @@ impl DictionaryState {
 pub fn inspect(dirs: &[PathBuf]) -> DictionaryState {
     let report = engine_japanese::load_dictionaries(dirs);
     state(report.loaded.len(), report.failed.len(), dirs)
+}
+
+/// The Chinese scripts whose dictionaries matter to someone with these
+/// languages switched on; both while there is none.
+pub fn scripts_of(languages: &[Language]) -> Vec<Script> {
+    let all = [
+        (Language::ChineseSimplified, Script::Simplified),
+        (Language::ChineseTraditional, Script::Traditional),
+    ];
+    let on: Vec<Script> = all
+        .iter()
+        .filter(|(language, _)| languages.contains(language))
+        .map(|&(_, script)| script)
+        .collect();
+    if on.is_empty() {
+        all.map(|(_, script)| script).to_vec()
+    } else {
+        on
+    }
 }
 
 /// Look for the Chinese dictionaries (one for each script in `scripts`) in
@@ -146,6 +166,17 @@ mod tests {
         assert_eq!(inspect_chinese(&both, dirs), DictionaryState::Found(2));
         assert_eq!(inspect(dirs).code(), "missing", "no Japanese one");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_the_scripts_in_use_are_looked_for() {
+        use Language::{ChineseSimplified, ChineseTraditional, Korean};
+        let (simplified, traditional) = (Script::Simplified, Script::Traditional);
+        assert_eq!(scripts_of(&[Korean, ChineseTraditional]), [traditional]);
+        assert_eq!(scripts_of(&[ChineseSimplified]), [simplified]);
+        let both = [simplified, traditional];
+        assert_eq!(scripts_of(&[ChineseTraditional, ChineseSimplified]), both);
+        assert_eq!(scripts_of(&[Korean]), both);
     }
 
     #[test]

@@ -1085,11 +1085,35 @@ var table = {
     "zh-Hant": "%1 個辭典檔全部無法讀取，即使開啟中文，拼音也只會以字母輸入。請在記錄檔中查看原因，並重新安裝 easime 套件。",
     "zh-Hans": "%1 个词典文件全部无法读取，即使开启中文，拼音也只会以字母输入。请在日志文件中查看原因，并重新安装 easime 软件包。"
   },
-  "中文 글꼴이 없어 상태 박스를 SC나 TC로 표시합니다. 중국어 글꼴(예: Noto Sans CJK SC)을 설치하면 '中'으로 표시됩니다.": {
-    "en": "No Chinese font is installed, so the status box shows SC or TC. Install a Chinese font (for example Noto Sans CJK SC) to show '中'.",
-    "ja": "中国語フォントがないため、状態ボックスに SC または TC と表示します。中国語フォント（例: Noto Sans CJK SC）をインストールすると「中」と表示されます。",
-    "zh-Hant": "沒有中文字型，因此狀態方塊顯示 SC 或 TC。安裝中文字型（例如 Noto Sans CJK TC）後會顯示「中」。",
-    "zh-Hans": "没有中文字体，因此状态框显示 SC 或 TC。安装中文字体（例如 Noto Sans CJK SC）后会显示“中”。"
+  "간체 글꼴이 없어 후보의 일부 글자가 보이지 않을 수 있습니다. 간체 글꼴(예: Noto Sans CJK SC)을 설치해 주세요.": {
+    "en": "No font for simplified Chinese is installed, so some characters in the candidates may not be visible. Install one, for example Noto Sans CJK SC.",
+    "ja": "簡体字のフォントがないため、候補の一部の文字が表示されないことがあります。簡体字のフォント（例: Noto Sans CJK SC）をインストールしてください。",
+    "zh-Hant": "沒有簡體中文字型，候選字中的部分文字可能無法顯示。請安裝簡體中文字型（例如 Noto Sans CJK SC）。",
+    "zh-Hans": "没有简体中文字体，候选字中的部分文字可能无法显示。请安装简体中文字体（例如 Noto Sans CJK SC）。"
+  },
+  "번체 글꼴이 없어 후보의 일부 글자가 보이지 않을 수 있습니다. 번체 글꼴(예: Noto Sans CJK TC)을 설치해 주세요.": {
+    "en": "No font for traditional Chinese is installed, so some characters in the candidates may not be visible. Install one, for example Noto Sans CJK TC.",
+    "ja": "繁体字のフォントがないため、候補の一部の文字が表示されないことがあります。繁体字のフォント（例: Noto Sans CJK TC）をインストールしてください。",
+    "zh-Hant": "沒有繁體中文字型，候選字中的部分文字可能無法顯示。請安裝繁體中文字型（例如 Noto Sans CJK TC）。",
+    "zh-Hans": "没有繁体中文字体，候选字中的部分文字可能无法显示。请安装繁体中文字体（例如 Noto Sans CJK TC）。"
+  },
+  "사전 파일 %1개를 읽지 못해 그 문자(간체 또는 번체)로는 병음이 글자 그대로 입력됩니다. 로그 파일에서 이유를 확인하고 easime 패키지를 다시 설치해 주세요.": {
+    "en": "%1 dictionary file(s) could not be read, so in that script (simplified or traditional) pinyin stays letters. See the log file for the reason and reinstall the easime package.",
+    "ja": "辞書ファイル %1 個を読み込めなかったため、その字体（簡体字または繁体字）ではピンインが文字のまま入力されます。ログファイルで理由を確認し、easime パッケージを再インストールしてください。",
+    "zh-Hant": "有 %1 個辭典檔無法讀取，因此該字體（簡體或繁體）的拼音只會以字母輸入。請在記錄檔中查看原因，並重新安裝 easime 套件。",
+    "zh-Hans": "有 %1 个词典文件无法读取，因此该字体（简体或繁体）的拼音只会以字母输入。请在日志文件中查看原因，并重新安装 easime 软件包。"
+  },
+  "Windows 언어 목록에 추가할까요?": {
+    "en": "Add it to your Windows languages?",
+    "ja": "Windows の言語一覧に追加しますか？",
+    "zh-Hant": "要加入 Windows 語言清單嗎？",
+    "zh-Hans": "要添加到 Windows 语言列表吗？"
+  },
+  "Windows 설정의 언어 목록에 %1와(과) 그 아래의 easime를 추가합니다. 이 스위치를 끄면 추가한 easime를 다시 뺍니다.": {
+    "en": "%1, with easime under it, is added to the languages in Windows Settings. Turning this switch off removes that easime again.",
+    "ja": "Windows の設定の言語一覧に、%1 とその下の easime を追加します。このスイッチをオフにすると、追加した easime を外します。",
+    "zh-Hant": "會在 Windows 設定的語言清單中加入 %1 及其下的 easime。關閉此開關會移除所加入的 easime。",
+    "zh-Hans": "会在 Windows 设置的语言列表中添加 %1 及其下的 easime。关闭此开关会移除所添加的 easime。"
   },
   "병음을 치면 후보가 바로 나옵니다. Space는 강조된 후보를, 숫자 키는 그 번호의 후보를 고르고, Enter는 친 글자를 그대로 넣습니다. 성조는 치지 않으며 ü는 v로 칩니다.": {
     "en": "Candidates appear as you type pinyin. Space takes the highlighted candidate, a number key takes the one with that number, and Enter keeps the letters you typed. Type no tones, and v for ü.",

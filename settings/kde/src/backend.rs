@@ -317,6 +317,8 @@ pub struct EasimeSettingsRust {
     log_path: QString,
     default_backup_path: QString,
     model: Model,
+    /// The scripts the Chinese dictionary state is about.
+    chinese_scripts: Vec<crate::dictionary::Script>,
     activation: Activation,
 }
 
@@ -381,6 +383,7 @@ impl Default for EasimeSettingsRust {
             log_path: path_text(easime_config::log_path().as_deref()),
             default_backup_path: path_text(default_backup.as_deref()),
             model,
+            chinese_scripts: Vec::new(),
             activation,
         }
     }
@@ -755,9 +758,20 @@ impl qobject::EasimeSettings {
     }
 
     fn refresh_dictionary(mut self: Pin<&mut Self>) {
+        use crate::dictionary::{inspect_installed_chinese, scripts_of};
         // The page asks each time it opens; reading the files again each time
         // would make switching pages stall.
-        if self.dictionary_state().to_string() != "unknown" {
+        let scripts = scripts_of(&self.model.languages());
+        let known = self.dictionary_state().to_string() != "unknown";
+        if !known || self.chinese_scripts != scripts {
+            let state = inspect_installed_chinese(&scripts);
+            self.as_mut()
+                .set_chinese_dictionary_detail(QString::from(state.detail().as_str()));
+            self.as_mut()
+                .set_chinese_dictionary_state(QString::from(state.code()));
+            self.as_mut().rust_mut().chinese_scripts = scripts;
+        }
+        if known {
             return;
         }
         let state = crate::dictionary::inspect_installed();
@@ -765,12 +779,6 @@ impl qobject::EasimeSettings {
             .set_dictionary_detail(QString::from(state.detail().as_str()));
         self.as_mut()
             .set_dictionary_state(QString::from(state.code()));
-        use crate::dictionary::{Script, inspect_installed_chinese};
-        let state = inspect_installed_chinese(&[Script::Simplified, Script::Traditional]);
-        self.as_mut()
-            .set_chinese_dictionary_detail(QString::from(state.detail().as_str()));
-        self.as_mut()
-            .set_chinese_dictionary_state(QString::from(state.code()));
         let missing = crate::fonts::missing_languages();
         self.as_mut()
             .set_missing_fonts(QString::from(missing.as_str()));
