@@ -63,7 +63,7 @@ CI가 대신할 수 없는 시험의 절차서이자 결과 기록 양식이다.
 
 ## 데이터와 라이선스
 
-- [외부 데이터 라이선스](../THIRD_PARTY_LICENSES.md).
+- [외부 데이터·WiX 라이선스](../THIRD_PARTY_LICENSES.md), [배포 파일에 든 Rust 라이브러리와 라이선스](../THIRD_PARTY_CRATES.md)(`scripts/crate-licenses.py`가 만든다).
 - [한자 데이터 설명](../data/hanja/README.md), [한자 데이터 라이선스](../data/hanja/LICENSE).
 - [Mozc 데이터 라이선스](../data/mozc/LICENSE).
 - [중국어 병음 단어 목록 고지](../data/aosp-pinyin/NOTICE), [OpenCC 라이선스](../data/opencc/LICENSE).
