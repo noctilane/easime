@@ -1,6 +1,6 @@
 # Windows 구현 현황
 
-기준: 2026-12-22. 한눈에 보는 현황은 [status.md](../status.md), 코어와 OS 어댑터의 경계는 [platforms.md](../platforms.md), 시험 절차는 [Windows 시험 절차서](../testing/windows.md)다.
+기준: 2026-12-31. 한눈에 보는 현황은 [status.md](../status.md), 코어와 OS 어댑터의 경계는 [platforms.md](../platforms.md), 시험 절차는 [Windows 시험 절차서](../testing/windows.md)다.
 
 **실제 Windows PC에서는 형님이 W1–W14를 실제 PC에서 시험해 문제가 없다고 보고했다(2026-11-09; 앱·Windows 버전·배율·사용한 설치 파일은 기록하지 않았다).** 확인한 것은 [Windows 시험 절차서](../testing/windows.md)의 입력 시험(타자, Space·Enter·숫자, 삭제, 한/영 전환과 모드 상자, 창 이동, 복사·붙여넣기, 오른쪽 Alt, 비밀번호 칸, 스토어 앱, 한자 후보창, 일본어 변환)이다. 설정 앱(W16)도 문제 없다고 보고되었다. 후보를 직접 그리는 게임(W15)과 런타임 없는 PC의 `setup.exe`(W17)는 시험하지 않았고(W17은 그런 PC를 만들기가 어렵다), 사용 중 업그레이드(W18)는 설치 중 "Files in Use" 창이 뜨고 [Ignore]를 누르면 메모장을 비롯한 타자 앱이 닫히지 않았다고 보고되었다(재시작 뒤의 상태와 제거 경로는 기록이 없다). 아래의 "CI 확인"은 GitHub Actions의 실제 Windows(빌드 26100)에서 실제 TSF와 Windows Installer를 쓰되, 응용 프로그램은 TSF 규칙을 지키는 가짜(창과 문서)로 흉내 낸 것이다. 메모장·브라우저·메신저·게임의 결과가 아니다.
 
@@ -72,7 +72,7 @@
 
 `packaging/windows`: `build.ps1`이 만들고, `test.ps1`·`test-setup.ps1`이 CI의 Windows 러너에서 시험한다. 만드는 법은 [development.md](../development.md).
 
-- **MSI**(`easime.wxs`): 텍스트 서비스 DLL, 일본어 사전(`dictionary\mozc.bin`과 Mozc 원본 라이선스, 빼고 설치할 수 있는 기능, 약 36MB), 설정 앱과 시작 메뉴 "easime", 터미널 데모(`easime-cli.exe`), 앱 아이콘, 라이선스를 담는다. 기본 설치 폴더는 `C:\Program Files\easime`이다.
+- **MSI**(`easime.wxs`): 텍스트 서비스 DLL, 일본어 사전(`dictionary\mozc.bin`과 Mozc 원본 라이선스, 빼고 설치할 수 있는 기능, 약 36MB), 중국어 사전(간체·번체 `.pinyin`과 원본 라이선스, 약 2.4MB), 설정 앱과 시작 메뉴 "easime", 터미널 데모(`easime-cli.exe`), 앱 아이콘, 라이선스를 담는다. 기본 설치 폴더는 `C:\Program Files\easime`이다.
 - **설치 때** DLL을 등록하고(`regsvr32`, 실패하면 설치가 멈추고 뒤에서 실패하면 되돌린다) 설치한 사용자의 입력 방법에 easime를 켠다. 설치 창(WiX UI의 기능 트리)의 "easime keyboard" 기능이 확인이고, 무인 설치(`/qn`)는 기본값(켜짐)을 따른다. 시스템 PATH에 폴더를 더하는 기능은 시스템 설정을 바꾸므로 기본이 꺼져 있다(`ADDLOCAL=ALL`로 켠다).
 - **제거 때** 그 사용자의 켠 프로필을 끄고 Windows 등록을 푼 다음 파일을 지운다. 되돌리기는 제거다. 업그레이드는 옛 버전을 먼저 제거하고 새 버전을 설치하되 사용자 언어 목록에서 빼거나 등록을 푸는 단계를 건너뛴다(`UPGRADINGPRODUCTCODE`): 뺐다가 다시 넣으면 한국어가 목록 끝으로 밀릴 수 있기 때문이다. 같은 버전의 다른 빌드(시험 빌드는 모두 0.1.0이고 빌드마다 제품 코드가 다르다)도 이전 것을 대신한다(`AllowSameVersionUpgrades`, 2026-12-03). 그 전에는 설치할 때마다 프로그램 목록에 easime가 하나씩 늘었다. 고친 빌드를 한 번 설치하면 쌓인 이전 항목도 같이 지워진다(같은 업그레이드 코드의 같거나 낮은 버전을 모두 찾는다). CI가 같은 버전의 두 번째 빌드를 덮어 설치해 항목이 하나인지 본다.
 - **사용 중인 프로그램을 닫지 않는다**(사용자 결정, 2026-11-08): `MSIRESTARTMANAGERCONTROL=Disable`로 Restart Manager를 끈다. 쓰는 중인 DLL은 `C:\Config.Msi`로 옮겨져 다음 재시작 때 지워지고, 새 DLL은 바로 설치된다. 프로그램은 불러 둔 옛 DLL로 계속 돈다. 제거도 같고, 설치 폴더와 Windows 등록은 바로 사라진다. 종료 코드는 0이며 재시작을 요구하지 않는다(CI 확인).

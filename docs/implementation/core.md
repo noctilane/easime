@@ -50,7 +50,7 @@
 | 대문자 | 그때부터 라틴 글자로 조합한다 |
 
 - **후보**: 첫 후보는 친 글자 전체의 문장(단어 빈도로 고름), 그다음은 앞부분에 맞는 단어들이다. 끝까지 치지 않은 음절(`nih`)도 받고, `sh`·`zh`·`ch`는 한 음절의 앞부분으로도 두 음절로도 읽는다(`sh` → 是, 上海). 치는 동안 후보창이 보인다(`CandidateList::while_typing`): Space가 다음 후보가 아니라 확정이라는 것을 안내 줄이 알린다.
-- **글자를 잃지 않는다**: 언어 전환·포커스 이탈·Ctrl 단축키는 고른 단어와 친 글자를 확정한다. 프런트엔드가 후보창을 띄우지 못하면(`InputEngine::withdraw_candidates`) 보이지 않는 후보를 고르지 않고 글자를 둔다. 클립보드 검색창은 후보창이 없으므로 병음 글자만 받는다(`Session::process_key_without_window`). 단어를 확정한 키를 누르고 있어도 반복이 문서에 들어가지 않는다(`candidate::ends_choice`).
+- **글자를 잃지 않는다**: 언어 전환·포커스 이탈·Ctrl 단축키는 고른 단어와 친 글자를 확정한다. 프런트엔드가 후보창을 띄우지 못하면(`InputEngine::withdraw_candidates`) 보이지 않는 후보를 고르지 않고 글자를 둔다. 한 번에 조합하는 글자는 128자까지이고, 더 치면 그때까지의 문장을 확정하고 이어 간다. 클립보드 검색창은 후보창이 없으므로 병음 글자만 받는다(`Session::process_key_without_window`). 단어를 확정한 키를 누르고 있어도 반복이 문서에 들어가지 않는다(`candidate::ends_choice`).
 - **간체와 번체**: 엔진은 하나이고 사전과 일부 부호가 다르다. 번체 사전은 같은 단어 목록을 OpenCC로 바꾼 것이다.
 - **학습 기록**: 기본 켬(`[chinese] learning`). 고른 후보를 다음에 앞으로 올린다. 글자가 문서에 들어갈 때 기록하므로 되돌린 선택은 남지 않는다. 파일은 문자마다 따로다(`chinese-simplified-learning.tsv`, `chinese-traditional-learning.tsv`, 일본어 기록과 같은 폴더). 설정 창의 중국어 화면에서 끄고 지운다. 문장부호는 `[chinese] punctuation_style = "chinese" | "ascii"`.
 - **사전**: `chinese-simplified.pinyin`(약 6만 2천 단어), `chinese-traditional.pinyin`(약 6만 3천 단어), 각각 1.2MB. 일본어 사전과 같은 폴더에 설치하고 첫 입력 때 연다. `scripts/fetch-chinese-dictionary.sh`(고정 커밋, SHA-256 검증)로 받아 `scripts/build-dictionary.sh chinese`로 만든다. 출처와 라이선스는 [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md). 사전이 없으면 병음 글자만 들어가고 한 번 알린다.
