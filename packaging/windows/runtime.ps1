@@ -1,5 +1,5 @@
 # The Windows App Runtime the settings app needs (WinUI 3), from Microsoft.
-# easime does not redistribute it (docs/decisions.md, "설정 GUI"): the
+# easime does not redistribute it (docs/decisions.md, "Windows 설치 파일 형태"): the
 # installer downloads Microsoft's own runtime installer when the runtime is
 # missing. This script finds that installer, says what it is (where it really
 # comes from, its size, hash and signature, which the installer bundle pins),

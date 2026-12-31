@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window of setup.exe in English; how a language is chosen: ../../build.ps1. -->
+<WixLocalization Culture="en-us" Language="1033" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Caption" Value="[WixBundleName] Setup" />
+  <String Id="Title" Value="[WixBundleName]" />
+  <String Id="CheckingForUpdatesLabel" Value="Checking for updates" />
+  <String Id="UpdateButton" Value="&amp;Update to version [WixStdBAUpdateAvailable]" />
+  <String Id="InstallVersion" Value="Version [WixBundleVersion]" />
+  <String Id="ConfirmCancelMessage" Value="Cancel the setup?" />
+  <String Id="ExecuteUpgradeRelatedBundleMessage" Value="Previous version" />
+  <String Id="HelpHeader" Value="Setup Help" />
+  <String Id="HelpText" Value="/install | /repair | /uninstall - install (the default), repair or remove easime.&#xA;/layout folder - make a complete copy of this setup in the folder.&#xA;/passive | /quiet - show only the progress, or nothing, and ask nothing.&#xA;/norestart - never restart the PC.&#xA;/log log.txt - write the log to this file (default: a file in %TEMP%).&#xA;/lang 1033 | 1042 | 1041 | 1028 | 2052 - show this window in English, Korean, Japanese, Traditional or Simplified Chinese." />
+  <String Id="HelpCloseButton" Value="&amp;Close" />
+  <String Id="InstallAcceptCheckbox" Value="I &amp;agree to the license terms" />
+  <String Id="InstallOptionsButton" Value="&amp;Options" />
+  <String Id="InstallInstallButton" Value="&amp;Install" />
+  <String Id="InstallCancelButton" Value="&amp;Cancel" />
+  <String Id="OptionsHeader" Value="Setup Options" />
+  <String Id="OptionsLocationLabel" Value="Install location:" />
+  <String Id="OptionsBrowseButton" Value="&amp;Browse" />
+  <String Id="OptionsOkButton" Value="&amp;OK" />
+  <String Id="OptionsCancelButton" Value="&amp;Cancel" />
+  <String Id="ProgressHeader" Value="Setup Progress" />
+  <String Id="ProgressLabel" Value="Processing:" />
+  <String Id="OverallProgressPackageText" Value="Initializing..." />
+  <String Id="ProgressCancelButton" Value="&amp;Cancel" />
+  <String Id="ModifyHeader" Value="Change easime" />
+  <String Id="ModifyRepairButton" Value="&amp;Repair" />
+  <String Id="ModifyUninstallButton" Value="&amp;Uninstall" />
+  <String Id="ModifyCancelButton" Value="&amp;Cancel" />
+  <String Id="SuccessHeader" Value="Setup Finished" />
+  <String Id="SuccessCacheHeader" Value="Files Prepared" />
+  <String Id="SuccessInstallHeader" Value="easime Is Installed" />
+  <String Id="SuccessLayoutHeader" Value="The Copy Is Ready" />
+  <String Id="SuccessModifyHeader" Value="easime Is Changed" />
+  <String Id="SuccessRepairHeader" Value="easime Is Repaired" />
+  <String Id="SuccessUninstallHeader" Value="easime Is Removed" />
+  <String Id="SuccessUnsafeUninstallHeader" Value="easime Is Removed" />
+  <String Id="SuccessLaunchButton" Value="&amp;Launch" />
+  <String Id="SuccessRestartText" Value="Restart the PC to finish setting up easime." />
+  <String Id="SuccessUninstallRestartText" Value="Restart the PC to finish removing easime." />
+  <String Id="SuccessRestartButton" Value="&amp;Restart" />
+  <String Id="SuccessCloseButton" Value="&amp;Close" />
+  <String Id="FailureHeader" Value="Setup Failed" />
+  <String Id="FailureCacheHeader" Value="Files Could Not Be Prepared" />
+  <String Id="FailureInstallHeader" Value="easime Was Not Installed" />
+  <String Id="FailureLayoutHeader" Value="The Copy Was Not Made" />
+  <String Id="FailureModifyHeader" Value="easime Was Not Changed" />
+  <String Id="FailureRepairHeader" Value="easime Was Not Repaired" />
+  <String Id="FailureUninstallHeader" Value="easime Was Not Removed" />
+  <String Id="FailureUnsafeUninstallHeader" Value="easime Was Not Removed" />
+  <String Id="FailureHyperlinkLogText" Value="Setup did not finish. The &lt;a href=&quot;#&quot;&gt;log file&lt;/a&gt; says why. You can fix the cause and run setup again." />
+  <String Id="FailureRestartText" Value="Restart the PC to finish undoing the changes." />
+  <String Id="FailureRestartButton" Value="&amp;Restart" />
+  <String Id="FailureCloseButton" Value="&amp;Close" />
+  <String Id="FilesInUseTitle" Value="Files In Use" />
+  <String Id="FilesInUseLabel" Value="These programs are using files that setup replaces. You do not have to close them:" />
+  <String Id="FilesInUseNetfxCloseRadioButton" Value="Close the &amp;programs." />
+  <String Id="FilesInUseCloseRadioButton" Value="Close the &amp;programs and try to open them again." />
+  <String Id="FilesInUseDontCloseRadioButton" Value="&amp;Do not close them. The new files are used after a restart." />
+  <String Id="FilesInUseRetryButton" Value="&amp;Retry" />
+  <String Id="FilesInUseIgnoreButton" Value="&amp;Ignore" />
+  <String Id="FilesInUseExitButton" Value="E&amp;xit" />
+</WixLocalization>

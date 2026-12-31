@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The setup window of the MSI in Korean; how a language is chosen: ../../build.ps1. -->
+<WixLocalization Culture="ko-KR" Codepage="949" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="LicenseIntro" Value="easime는 자유 소프트웨어입니다. MIT 라이선스와 Apache 라이선스 2.0 가운데 원하는 쪽을 골라 쓸 수 있습니다. 두 전문은 프로그램과 함께 설치되며(LICENSE-MIT, LICENSE-APACHE), 들어 있는 자료와 라이브러리의 라이선스는 THIRD_PARTY_LICENSES.md에 있습니다. 아래는 MIT 라이선스의 원문(영어)입니다." />
+  <String Id="AppComments" Value="한국어·일본어·중국어 입력기. 설치한 사용자의 한국어 키보드로 켜집니다." />
+  <String Id="NewerInstalled" Value="더 새로운 버전의 easime가 이미 설치되어 있습니다." />
+  <String Id="SettingsShortcut" Value="easime 설정" />
+  <String Id="MainDescription" Value="Windows 입력기, 설정 앱, 터미널 데모, 라이선스 문서입니다." />
+  <String Id="KeyboardTitle" Value="easime 키보드" />
+  <String Id="KeyboardDescription" Value="Windows 입력 방법의 한국어 아래에 easime 키보드를 추가합니다(한국어가 없으면 언어 목록에 추가합니다). 키 하나로 영어와 easime 설정에서 켠 언어를 오갑니다." />
+  <String Id="JapaneseTitle" Value="일본어 사전" />
+  <String Id="JapaneseDescription" Value="일본어 한자 변환에 쓰는 자료입니다(Mozc 사전, 약 36MB). 없으면 일본어가 가나로만 입력됩니다." />
+  <String Id="ChineseTitle" Value="중국어 사전" />
+  <String Id="ChineseDescription" Value="병음으로 중국어를 입력할 때 쓰는 간체·번체 단어입니다(약 2MB). 없으면 병음이 글자 그대로 남습니다." />
+  <String Id="PathTitle" Value="PATH에 easime 추가" />
+  <String Id="PathDescription" Value="어느 터미널에서나 터미널 데모(easime-cli)를 실행할 수 있습니다." />
+  <String Id="FilesInUseDescription" Value="easime를 쓰고 있는 프로그램이 있습니다. 닫지 않아도 됩니다." />
+  <String Id="FilesInUseText" Value="아래 프로그램이 바꿀 파일을 쓰고 있습니다. '무시'를 누르면 프로그램을 닫지 않고 계속합니다(새 파일은 PC를 다시 시작한 뒤 쓰입니다). 프로그램을 닫고 '다시 시도'를 눌러도 됩니다." />
+</WixLocalization>

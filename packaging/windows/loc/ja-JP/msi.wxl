@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The setup window of the MSI in Japanese; how a language is chosen: ../../build.ps1. -->
+<WixLocalization Culture="ja-JP" Codepage="932" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="LicenseIntro" Value="easime はフリーソフトウェアです。MIT ライセンスと Apache ライセンス 2.0 のどちらかを選んで利用できます。両方の全文はプログラムと一緒にインストールされ（LICENSE-MIT、LICENSE-APACHE）、含まれるデータとライブラリのライセンスは THIRD_PARTY_LICENSES.md にあります。以下は MIT ライセンスの原文（英語）です。" />
+  <String Id="AppComments" Value="韓国語・日本語・中国語の入力メソッド。インストールしたユーザーの韓国語キーボードとして有効になります。" />
+  <String Id="NewerInstalled" Value="より新しいバージョンの easime がすでにインストールされています。" />
+  <String Id="SettingsShortcut" Value="easime 設定" />
+  <String Id="MainDescription" Value="Windows の入力メソッド、設定アプリ、ターミナル用デモ、ライセンス文書です。" />
+  <String Id="KeyboardTitle" Value="easime キーボード" />
+  <String Id="KeyboardDescription" Value="Windows の入力方式の韓国語の下に easime キーボードを追加します（韓国語がなければ言語の一覧に追加します）。1 つのキーで、英語と easime の設定で有効にした言語を切り替えます。" />
+  <String Id="JapaneseTitle" Value="日本語辞書" />
+  <String Id="JapaneseDescription" Value="日本語のかな漢字変換に使うデータです（Mozc 辞書、約 36 MB）。ない場合、日本語はかなだけで入力されます。" />
+  <String Id="ChineseTitle" Value="中国語辞書" />
+  <String Id="ChineseDescription" Value="ピンインで中国語（簡体字・繁体字）を入力するための単語です（約 2 MB）。ない場合、ピンインは英字のままになります。" />
+  <String Id="PathTitle" Value="PATH に easime を追加" />
+  <String Id="PathDescription" Value="どのターミナルからでもターミナル用デモ（easime-cli）を実行できます。" />
+  <String Id="FilesInUseDescription" Value="easime を使用中のプログラムがあります。閉じる必要はありません。" />
+  <String Id="FilesInUseText" Value="次のプログラムが、置き換えるファイルを使用しています。「無視」を押すと、閉じずに続行します（新しいファイルは PC の再起動後に使われます）。閉じてから「再試行」を押すこともできます。" />
+</WixLocalization>

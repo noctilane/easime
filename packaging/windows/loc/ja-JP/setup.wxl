@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window of setup.exe in Japanese; how a language is chosen: ../../build.ps1. -->
+<WixLocalization Culture="ja-jp" Language="1041" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Caption" Value="[WixBundleName] セットアップ" />
+  <String Id="Title" Value="[WixBundleName]" />
+  <String Id="CheckingForUpdatesLabel" Value="更新を確認しています" />
+  <String Id="UpdateButton" Value="バージョン [WixStdBAUpdateAvailable] に更新(&amp;U)" />
+  <String Id="InstallVersion" Value="バージョン [WixBundleVersion]" />
+  <String Id="ConfirmCancelMessage" Value="セットアップをキャンセルしますか？" />
+  <String Id="ExecuteUpgradeRelatedBundleMessage" Value="以前のバージョン" />
+  <String Id="HelpHeader" Value="セットアップのヘルプ" />
+  <String Id="HelpText" Value="/install | /repair | /uninstall - easime をインストール（既定）、修復、削除します。&#xA;/layout フォルダー - このセットアップの完全なコピーをフォルダーに作ります。&#xA;/passive | /quiet - 進行状況だけを表示、または何も表示せず、確認もしません。&#xA;/norestart - PC を再起動しません。&#xA;/log log.txt - このファイルにログを書きます（既定: %TEMP% のファイル）。&#xA;/lang 1041 | 1033 | 1042 | 1028 | 2052 - この画面を日本語、英語、韓国語、繁体字中国語、簡体字中国語で表示します。" />
+  <String Id="HelpCloseButton" Value="閉じる(&amp;C)" />
+  <String Id="InstallAcceptCheckbox" Value="ライセンス条項に同意します(&amp;A)" />
+  <String Id="InstallOptionsButton" Value="オプション(&amp;O)" />
+  <String Id="InstallInstallButton" Value="インストール(&amp;I)" />
+  <String Id="InstallCancelButton" Value="キャンセル(&amp;C)" />
+  <String Id="OptionsHeader" Value="セットアップのオプション" />
+  <String Id="OptionsLocationLabel" Value="インストール先:" />
+  <String Id="OptionsBrowseButton" Value="参照(&amp;B)" />
+  <String Id="OptionsOkButton" Value="OK(&amp;O)" />
+  <String Id="OptionsCancelButton" Value="キャンセル(&amp;C)" />
+  <String Id="ProgressHeader" Value="セットアップの進行状況" />
+  <String Id="ProgressLabel" Value="処理中:" />
+  <String Id="OverallProgressPackageText" Value="準備しています..." />
+  <String Id="ProgressCancelButton" Value="キャンセル(&amp;C)" />
+  <String Id="ModifyHeader" Value="easime の変更" />
+  <String Id="ModifyRepairButton" Value="修復(&amp;R)" />
+  <String Id="ModifyUninstallButton" Value="削除(&amp;U)" />
+  <String Id="ModifyCancelButton" Value="キャンセル(&amp;C)" />
+  <String Id="SuccessHeader" Value="セットアップが完了しました" />
+  <String Id="SuccessCacheHeader" Value="ファイルを準備しました" />
+  <String Id="SuccessInstallHeader" Value="easime をインストールしました" />
+  <String Id="SuccessLayoutHeader" Value="コピーを作成しました" />
+  <String Id="SuccessModifyHeader" Value="easime を変更しました" />
+  <String Id="SuccessRepairHeader" Value="easime を修復しました" />
+  <String Id="SuccessUninstallHeader" Value="easime を削除しました" />
+  <String Id="SuccessUnsafeUninstallHeader" Value="easime を削除しました" />
+  <String Id="SuccessLaunchButton" Value="起動(&amp;L)" />
+  <String Id="SuccessRestartText" Value="PC を再起動すると easime のセットアップが完了します。" />
+  <String Id="SuccessUninstallRestartText" Value="PC を再起動すると easime の削除が完了します。" />
+  <String Id="SuccessRestartButton" Value="再起動(&amp;R)" />
+  <String Id="SuccessCloseButton" Value="閉じる(&amp;C)" />
+  <String Id="FailureHeader" Value="セットアップに失敗しました" />
+  <String Id="FailureCacheHeader" Value="ファイルを準備できませんでした" />
+  <String Id="FailureInstallHeader" Value="easime をインストールできませんでした" />
+  <String Id="FailureLayoutHeader" Value="コピーを作成できませんでした" />
+  <String Id="FailureModifyHeader" Value="easime を変更できませんでした" />
+  <String Id="FailureRepairHeader" Value="easime を修復できませんでした" />
+  <String Id="FailureUninstallHeader" Value="easime を削除できませんでした" />
+  <String Id="FailureUnsafeUninstallHeader" Value="easime を削除できませんでした" />
+  <String Id="FailureHyperlinkLogText" Value="セットアップを完了できませんでした。理由は&lt;a href=&quot;#&quot;&gt;ログ ファイル&lt;/a&gt;にあります。原因を解決してから、もう一度実行してください。" />
+  <String Id="FailureRestartText" Value="PC を再起動すると、変更がすべて元に戻ります。" />
+  <String Id="FailureRestartButton" Value="再起動(&amp;R)" />
+  <String Id="FailureCloseButton" Value="閉じる(&amp;C)" />
+  <String Id="FilesInUseTitle" Value="使用中のファイル" />
+  <String Id="FilesInUseLabel" Value="次のプログラムが、置き換えるファイルを使用しています。閉じる必要はありません:" />
+  <String Id="FilesInUseNetfxCloseRadioButton" Value="プログラムを閉じる(&amp;P)" />
+  <String Id="FilesInUseCloseRadioButton" Value="プログラムを閉じて、開き直す(&amp;P)" />
+  <String Id="FilesInUseDontCloseRadioButton" Value="閉じない(&amp;D)。新しいファイルは PC の再起動後に使われます。" />
+  <String Id="FilesInUseRetryButton" Value="再試行(&amp;R)" />
+  <String Id="FilesInUseIgnoreButton" Value="無視(&amp;I)" />
+  <String Id="FilesInUseExitButton" Value="終了(&amp;X)" />
+</WixLocalization>

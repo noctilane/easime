@@ -12,6 +12,9 @@
 # switches easime on for the installing user, and has the settings app, the
 # Japanese and Chinese dictionaries, the terminal demo and the licenses; see
 # packaging\windows\easime.wxs.
+#
+# Both files are in Korean, English, Japanese, Traditional and Simplified Chinese
+# and pick the language Windows is shown in ($languages below; texts in loc\).
 param(
     # The MSI version. Defaults to the version of the easime-cli crate. It must
     # be numeric (major.minor.build), so a pre-release tag needs a number here.
@@ -101,16 +104,68 @@ New-Item -ItemType Directory -Force $OutDir | Out-Null
 $out = Join-Path $OutDir "easime-$Version-x64.msi"
 $binaries = Join-Path $root "target\release"
 $source = Join-Path $root "packaging\windows\easime.wxs"
-Write-Host "$(Get-Date -Format HH:mm:ss) building $out"
-$strings = Join-Path $root "packaging\windows\strings.wxl"
-& $wix build -arch x64 -ext $uiExtension -culture en-US -loc $strings -d "Version=$Version" -d "Binaries=$binaries" -d "TsfDll=$tsfDll" -d "TsfDll32=$tsfDll32" -d "Dictionaries=$Dictionaries" -d "SettingsExe=$settingsExe" -d "Root=$root" -o $out $source
-if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
+
+# The languages of both setup windows: the language id Windows uses, the culture
+# WiX calls it by (the folder in loc\), and the font of the license page with its
+# character set. English comes first: it is the language of the MSI itself, and
+# what a PC in any other language gets.
+$languages = @(
+    @{ Id = 1033; Culture = "en-US"; Font = "Segoe UI"; Charset = 0 }
+    @{ Id = 1042; Culture = "ko-KR"; Font = "Malgun Gothic"; Charset = 129 }
+    @{ Id = 1041; Culture = "ja-JP"; Font = "Yu Gothic UI"; Charset = 128 }
+    @{ Id = 1028; Culture = "zh-TW"; Font = "Microsoft JhengHei UI"; Charset = 136 }
+    @{ Id = 2052; Culture = "zh-CN"; Font = "Microsoft YaHei UI"; Charset = 134 }
+)
+$loc = Join-Path $root "packaging\windows\loc"
+
+# The license page: an introduction in the language of the window, then the text
+# of LICENSE-MIT, which is the license and stays as it is. RTF is ASCII; anything
+# else is written as its UTF-16 number.
+function ConvertTo-Rtf([string]$text) {
+    $rtf = [System.Text.StringBuilder]::new()
+    foreach ($char in $text.ToCharArray()) {
+        $code = [int]$char
+        if ("\{}".Contains($char)) { [void]$rtf.Append("\$char") }
+        elseif ($code -lt 128) { [void]$rtf.Append($char) }
+        else { [void]$rtf.Append("\u$(if ($code -gt 32767) { $code - 65536 } else { $code })?") }
+    }
+    return $rtf.ToString()
+}
+$work = Join-Path $OutDir "wix-$Version"
+$licenses = Join-Path $work "licenses"
+New-Item -ItemType Directory -Force $licenses | Out-Null
+$mit = ((Get-Content (Join-Path $root "LICENSE-MIT") -Raw) -replace "`r", "").Trim() -split "\n\s*\n" | ForEach-Object { $_ -replace "\s*\n\s*", " " }
+foreach ($language in $languages) {
+    [xml]$texts = Get-Content (Join-Path $loc "$($language.Culture)\msi.wxl") -Raw -Encoding utf8
+    $intro = ($texts.WixLocalization.String | Where-Object { $_.Id -eq "LicenseIntro" }).Value
+    if (-not $intro) { throw "loc\$($language.Culture)\msi.wxl has no LicenseIntro" }
+    $body = @("{\b easime}\par", "$(ConvertTo-Rtf $intro)\par", "\par", "{\b The MIT license}\par")
+    $body += $mit | ForEach-Object { "$(ConvertTo-Rtf $_)\par\par" }
+    $rtf = "{\rtf1\ansi\deff0{\fonttbl{\f0\fnil\fcharset$($language.Charset) $($language.Font);}}\fs20`r`n$($body -join "`r`n")`r`n}`r`n"
+    [System.IO.File]::WriteAllText((Join-Path $licenses "$($language.Id).rtf"), $rtf, [System.Text.Encoding]::ASCII)
+}
+Copy-Item (Join-Path $licenses "1033.rtf") (Join-Path $licenses "license.rtf") -Force
+
+# The MSI, once per language with the same product code (and the same cabinet: the
+# files are compressed once). The others then go into the English one.
+$productCode = "{$([guid]::NewGuid().ToString().ToUpper())}"
+$cabinets = Join-Path $work "cabinets-$productCode"
+foreach ($language in $languages) {
+    $target = if ($language.Id -eq 1033) { $out } else { Join-Path $work "$($language.Id).msi" }
+    Write-Host "$(Get-Date -Format HH:mm:ss) building $target ($($language.Culture))"
+    & $wix build -arch x64 -ext $uiExtension -culture $language.Culture -loc (Join-Path $loc "$($language.Culture)\msi.wxl") -cc $cabinets -pdbtype none -d "ProductCode=$productCode" -d "License=$(Join-Path $licenses "$($language.Id).rtf")" -d "Version=$Version" -d "Binaries=$binaries" -d "TsfDll=$tsfDll" -d "TsfDll32=$tsfDll32" -d "Dictionaries=$Dictionaries" -d "SettingsExe=$settingsExe" -d "Root=$root" -o $target $source
+    if ($LASTEXITCODE -ne 0) { throw "wix build failed ($($language.Culture))" }
+}
+# In a process of its own: Windows Installer's objects keep the files open until it ends.
+$others = ($languages | Where-Object { $_.Id -ne 1033 } | ForEach-Object { $_.Id }) -join ","
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $root "packaging\windows\embed-languages.ps1") -Msi $out -Folder $work -Languages $others
+if ($LASTEXITCODE -ne 0) { throw "the languages could not be put into the MSI" }
 Write-Host "built $out"
 
 $setup = Join-Path $OutDir "easime-setup-$Version-x64.exe"
 $bundle = Join-Path $root "packaging\windows\bundle.wxs"
 Write-Host "$(Get-Date -Format HH:mm:ss) building $setup"
-& $wix build -arch x64 -ext $balExtension -ext $utilExtension -d "Version=$Version" -d "Msi=$out" -d "Root=$root" -o $setup $bundle
+& $wix build -arch x64 -ext $balExtension -ext $utilExtension -d "Version=$Version" -d "Msi=$out" -d "Licenses=$licenses" -d "Root=$root" -o $setup $bundle
 if ($LASTEXITCODE -ne 0) { throw "wix build of setup.exe failed" }
 Write-Host "built $setup"
 Write-Output $out

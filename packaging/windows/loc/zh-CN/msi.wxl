@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The setup window of the MSI in Simplified Chinese; how a language is chosen: ../../build.ps1. -->
+<WixLocalization Culture="zh-CN" Codepage="936" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="LicenseIntro" Value="easime 是自由软件。您可以按自己的需要选择 MIT 许可证或 Apache 许可证 2.0。两份全文会与程序一起安装（LICENSE-MIT 和 LICENSE-APACHE），所含数据和库的许可证见 THIRD_PARTY_LICENSES.md。以下为 MIT 许可证的原文（英文）。" />
+  <String Id="AppComments" Value="韩语、日语、中文输入法。会为安装的用户启用，列于韩语之下。" />
+  <String Id="NewerInstalled" Value="已安装较新版本的 easime。" />
+  <String Id="SettingsShortcut" Value="easime 设置" />
+  <String Id="MainDescription" Value="Windows 输入法、设置应用、终端演示程序和许可证文件。" />
+  <String Id="KeyboardTitle" Value="easime 键盘" />
+  <String Id="KeyboardDescription" Value="将 easime 键盘添加到 Windows 输入法的韩语之下（如果没有韩语，会添加到您的语言列表）。用一个按键在英语和 easime 设置中开启的语言之间切换。" />
+  <String Id="JapaneseTitle" Value="日语词典" />
+  <String Id="JapaneseDescription" Value="输入日语时转换汉字用的数据（Mozc 词典，约 36 MB）。没有它时，日语只能输入假名。" />
+  <String Id="ChineseTitle" Value="中文词典" />
+  <String Id="ChineseDescription" Value="用拼音输入中文所用的简体和繁体词汇（约 2 MB）。没有它时，拼音会保持为字母。" />
+  <String Id="PathTitle" Value="将 easime 添加到 PATH" />
+  <String Id="PathDescription" Value="可在任何终端运行终端演示程序（easime-cli）。" />
+  <String Id="FilesInUseDescription" Value="有程序正在使用 easime。您不必关闭它们。" />
+  <String Id="FilesInUseText" Value="下列程序正在使用要更换的文件。按“忽略”可不关闭程序并继续（新文件在重新启动电脑后生效），也可以关闭程序后按“重试”。" />
+</WixLocalization>

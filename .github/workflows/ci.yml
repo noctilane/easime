@@ -6,6 +6,11 @@ on:
   pull_request:
   # Lets you run the CI by hand on any branch (Actions tab -> CI -> Run workflow).
   workflow_dispatch:
+    inputs:
+      pictures:
+        description: "Also write the pictures of the setup windows to the log (base64)"
+        type: boolean
+        default: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -24,6 +29,10 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # Texts that nothing else checks: the installer's languages, and the list of
+      # the libraries in the packages with their licenses.
+      - run: python3 packaging/windows/check-texts.py
+      - run: python3 scripts/crate-licenses.py --check
 
   portable:
     name: OS-independent crates (${{ matrix.os }})
@@ -172,6 +181,10 @@ jobs:
         run: .\packaging\windows\runtime.ps1 -Install
       - name: Install, use, upgrade and remove it
         run: .\packaging\windows\test.ps1 -Msi "target\easime-$env:MSI_VERSION-x64.msi" -OldMsi target\upgrade-test\easime-0.0.1-x64.msi -SameVersionMsi "target\same-version-test\easime-$env:MSI_VERSION-x64.msi"
+      # Opens the setup windows of both files in every language, goes through the
+      # pages without installing, and keeps a picture of each.
+      - name: Open the setup windows in every language
+        run: .\packaging\windows\open-setup.ps1 -Msi "target\easime-$env:MSI_VERSION-x64.msi" -Setup "target\easime-setup-$env:MSI_VERSION-x64.exe" -Print:$${{ inputs.pictures || false }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -180,6 +193,7 @@ jobs:
             target/easime-*-x64.msi
             target/easime-setup-*-x64.exe
             msi-logs/*.log
+            shots-setup/*.png
           if-no-files-found: warn
           retention-days: 30
 

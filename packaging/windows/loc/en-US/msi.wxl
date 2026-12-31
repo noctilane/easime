@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The setup window of the MSI in English; how a language is chosen: ../../build.ps1. -->
+<WixLocalization Culture="en-US" Codepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="LicenseIntro" Value="easime is free software. You may use it under the MIT license or the Apache License 2.0, as you prefer. Both texts are installed next to the program (LICENSE-MIT and LICENSE-APACHE); the licenses of the data and libraries it contains are in THIRD_PARTY_LICENSES.md." />
+  <String Id="AppComments" Value="Korean, Japanese and Chinese input method. Switched on for the user who installed it, under Korean." />
+  <String Id="NewerInstalled" Value="A newer version of easime is already installed." />
+  <String Id="SettingsShortcut" Value="easime settings" />
+  <String Id="MainDescription" Value="The Windows input method, its settings app, the terminal demo and the licenses." />
+  <String Id="KeyboardTitle" Value="easime keyboard" />
+  <String Id="KeyboardDescription" Value="Adds the easime keyboard to your Windows input methods, under Korean (Korean is added to your languages if needed). One key switches between English and the languages you turn on in the easime settings." />
+  <String Id="JapaneseTitle" Value="Japanese dictionary" />
+  <String Id="JapaneseDescription" Value="Kanji conversion data for typing Japanese (the Mozc dictionary, about 36 MB). Without it, Japanese converts to kana only." />
+  <String Id="ChineseTitle" Value="Chinese dictionaries" />
+  <String Id="ChineseDescription" Value="Words for typing Chinese in pinyin, simplified and traditional (about 2 MB). Without them, pinyin stays letters." />
+  <String Id="PathTitle" Value="Add easime to the PATH" />
+  <String Id="PathDescription" Value="Lets you run the terminal demo (easime-cli) from any terminal." />
+  <String Id="FilesInUseDescription" Value="Some programs are using easime. You do not have to close them." />
+  <String Id="FilesInUseText" Value="These programs use files that setup replaces. Click &amp;Ignore to keep them open (the new files take over after a restart), or close them and click &amp;Retry." />
+</WixLocalization>

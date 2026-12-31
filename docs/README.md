@@ -17,7 +17,7 @@
 - [프로젝트 소개](../README.md): 무엇인지, 어디까지 되는지, 어떻게 써 보는지(영어).
 - [제품 컨셉](concept.md): 사용자, 핵심 경험, 장기 목적.
 - [확정한 결정](decisions.md): 사용자 결정과 제품 정책, 결정별 구현 상태.
-- [디자인 지침](../DESIGN.md): 모든 역할이 적용하는 UX 원칙과 관찰.
+- [디자인 지침](../DESIGN.md): 모든 역할이 적용하는 UX 원칙, 화면 지침, 수용 기준.
 - [진행 상황](status.md): 영역별 구현·자동 검증·실제 환경 확인 현황판, 알려진 한계, 이어서 할 일.
 
 ## 구현 현황
@@ -36,10 +36,10 @@
 
 ## 실제 환경 시험
 
-CI가 대신할 수 없는 시험의 절차서이자 결과 기록 양식이다. 결과 표에는 지금까지의 보고만 있다: Windows는 2026-11-09 W1–W14 문제 없음(상세 미기록)과 크기 피드백, KDE는 크기 보고뿐이다.
+CI가 대신할 수 없는 시험의 절차서이자 결과 기록 양식이다. 시험 결과는 이 두 문서에만 적는다.
 
-- [KDE 시험 절차서](testing/kde.md): 한국어·일본어·트레이·설정·복구 시험과 하단 패널 문제의 확인 기록.
-- [Windows 시험 절차서](testing/windows.md): 설치·입력·설정 앱·제거·작업 표시줄 단추·언어 전환·시스템 설정 옵션 시험(W1–W21).
+- [KDE 시험 절차서](testing/kde.md): 한국어·일본어·중국어·트레이·설정·복구 시험(K·J·C·T)과 하단 패널 문제의 확인 기록.
+- [Windows 시험 절차서](testing/windows.md): 설치·입력·설정 앱·제거·Excel·중국어·설치 창 언어 시험(W1–W28).
 
 ## 릴리스 설명
 
@@ -59,11 +59,11 @@ CI가 대신할 수 없는 시험의 절차서이자 결과 기록 양식이다.
 - [공통 에이전트 지침](../AGENTS.md), [Claude 진입점](../CLAUDE.md).
 - [버그 보고 양식](../.github/ISSUE_TEMPLATE/bug_report.md).
 - [기능 제안 양식](../.github/ISSUE_TEMPLATE/feature_request.md).
-- [PR 양식](../.github/PULL_REQUEST_TEMPLATE.md): 양식의 존재는 v0.1.0 전 `main` 직접 푸시 정책을 바꾸지 않는다.
+- [PR 양식](../.github/PULL_REQUEST_TEMPLATE.md).
 
 ## 데이터와 라이선스
 
-- [외부 데이터 라이선스](../THIRD_PARTY_LICENSES.md).
+- [외부 데이터·WiX 라이선스](../THIRD_PARTY_LICENSES.md), [배포 파일에 든 Rust 라이브러리와 라이선스](../THIRD_PARTY_CRATES.md)(`scripts/crate-licenses.py`가 만든다).
 - [한자 데이터 설명](../data/hanja/README.md), [한자 데이터 라이선스](../data/hanja/LICENSE).
 - [Mozc 데이터 라이선스](../data/mozc/LICENSE).
 - [중국어 병음 단어 목록 고지](../data/aosp-pinyin/NOTICE), [OpenCC 라이선스](../data/opencc/LICENSE).

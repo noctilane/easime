@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window of setup.exe in Traditional Chinese; how a language is chosen: ../../build.ps1. -->
+<WixLocalization Culture="zh-tw" Language="1028" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Caption" Value="[WixBundleName] 安裝程式" />
+  <String Id="Title" Value="[WixBundleName]" />
+  <String Id="CheckingForUpdatesLabel" Value="正在檢查更新" />
+  <String Id="UpdateButton" Value="更新至版本 [WixStdBAUpdateAvailable](&amp;U)" />
+  <String Id="InstallVersion" Value="版本 [WixBundleVersion]" />
+  <String Id="ConfirmCancelMessage" Value="要取消安裝嗎？" />
+  <String Id="ExecuteUpgradeRelatedBundleMessage" Value="舊版本" />
+  <String Id="HelpHeader" Value="安裝說明" />
+  <String Id="HelpText" Value="/install | /repair | /uninstall - 安裝（預設）、修復或移除 easime。&#xA;/layout 資料夾 - 在資料夾中建立此安裝程式的完整副本。&#xA;/passive | /quiet - 只顯示進度或完全不顯示，且不詢問。&#xA;/norestart - 不重新啟動電腦。&#xA;/log log.txt - 將記錄寫入此檔案（預設：%TEMP% 中的檔案）。&#xA;/lang 1028 | 1033 | 1042 | 1041 | 2052 - 以繁體中文、英文、韓文、日文或簡體中文顯示此視窗。" />
+  <String Id="HelpCloseButton" Value="關閉(&amp;C)" />
+  <String Id="InstallAcceptCheckbox" Value="我同意授權條款(&amp;A)" />
+  <String Id="InstallOptionsButton" Value="選項(&amp;O)" />
+  <String Id="InstallInstallButton" Value="安裝(&amp;I)" />
+  <String Id="InstallCancelButton" Value="取消(&amp;C)" />
+  <String Id="OptionsHeader" Value="安裝選項" />
+  <String Id="OptionsLocationLabel" Value="安裝位置：" />
+  <String Id="OptionsBrowseButton" Value="瀏覽(&amp;B)" />
+  <String Id="OptionsOkButton" Value="確定(&amp;O)" />
+  <String Id="OptionsCancelButton" Value="取消(&amp;C)" />
+  <String Id="ProgressHeader" Value="安裝進度" />
+  <String Id="ProgressLabel" Value="處理中：" />
+  <String Id="OverallProgressPackageText" Value="正在準備..." />
+  <String Id="ProgressCancelButton" Value="取消(&amp;C)" />
+  <String Id="ModifyHeader" Value="變更 easime" />
+  <String Id="ModifyRepairButton" Value="修復(&amp;R)" />
+  <String Id="ModifyUninstallButton" Value="移除(&amp;U)" />
+  <String Id="ModifyCancelButton" Value="取消(&amp;C)" />
+  <String Id="SuccessHeader" Value="安裝程式已完成" />
+  <String Id="SuccessCacheHeader" Value="檔案已準備完成" />
+  <String Id="SuccessInstallHeader" Value="easime 已安裝" />
+  <String Id="SuccessLayoutHeader" Value="副本已建立" />
+  <String Id="SuccessModifyHeader" Value="easime 已變更" />
+  <String Id="SuccessRepairHeader" Value="easime 已修復" />
+  <String Id="SuccessUninstallHeader" Value="easime 已移除" />
+  <String Id="SuccessUnsafeUninstallHeader" Value="easime 已移除" />
+  <String Id="SuccessLaunchButton" Value="啟動(&amp;L)" />
+  <String Id="SuccessRestartText" Value="重新啟動電腦後，easime 的安裝即告完成。" />
+  <String Id="SuccessUninstallRestartText" Value="重新啟動電腦後，easime 的移除即告完成。" />
+  <String Id="SuccessRestartButton" Value="重新啟動(&amp;R)" />
+  <String Id="SuccessCloseButton" Value="關閉(&amp;C)" />
+  <String Id="FailureHeader" Value="安裝失敗" />
+  <String Id="FailureCacheHeader" Value="無法準備檔案" />
+  <String Id="FailureInstallHeader" Value="無法安裝 easime" />
+  <String Id="FailureLayoutHeader" Value="無法建立副本" />
+  <String Id="FailureModifyHeader" Value="無法變更 easime" />
+  <String Id="FailureRepairHeader" Value="無法修復 easime" />
+  <String Id="FailureUninstallHeader" Value="無法移除 easime" />
+  <String Id="FailureUnsafeUninstallHeader" Value="無法移除 easime" />
+  <String Id="FailureHyperlinkLogText" Value="安裝程式未能完成。原因請見&lt;a href=&quot;#&quot;&gt;記錄檔&lt;/a&gt;。排除原因後，請再次執行。" />
+  <String Id="FailureRestartText" Value="重新啟動電腦後，所有變更即會復原。" />
+  <String Id="FailureRestartButton" Value="重新啟動(&amp;R)" />
+  <String Id="FailureCloseButton" Value="關閉(&amp;C)" />
+  <String Id="FilesInUseTitle" Value="使用中的檔案" />
+  <String Id="FilesInUseLabel" Value="下列程式正在使用要更換的檔案。您不必關閉它們：" />
+  <String Id="FilesInUseNetfxCloseRadioButton" Value="關閉程式(&amp;P)" />
+  <String Id="FilesInUseCloseRadioButton" Value="關閉程式並嘗試重新開啟(&amp;P)" />
+  <String Id="FilesInUseDontCloseRadioButton" Value="不要關閉(&amp;D)。新檔案在重新啟動電腦後生效。" />
+  <String Id="FilesInUseRetryButton" Value="重試(&amp;R)" />
+  <String Id="FilesInUseIgnoreButton" Value="忽略(&amp;I)" />
+  <String Id="FilesInUseExitButton" Value="結束(&amp;X)" />
+</WixLocalization>
