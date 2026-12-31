@@ -27,7 +27,7 @@
 ## 일본어 엔진 (`engine-japanese`)
 
 - 로마자 → 히라가나/가타카나(`'`는 대기 중인 `n` 뒤에서만 읽기 구분으로 받아 `kan'i → かんい`를 만든다). 기본 가나 모드(`[japanese] kana_mode`), 문장부호 스타일(`[japanese] punctuation_style`: 일본어 `、。・` / 영문 `, . /`), 문장부호 입력 시 즉시 확정(`[japanese] commit_punctuation`), 조합·변환 중 빠른 변환 키 `F6`(히라가나)·`F7`(가타카나)·`F8`(반각)·`F9`(전각)·`F10`(영문)(`[japanese] quick_conversion_keys`)을 설정할 수 있다. Space로 변환을 시작하고, 후보는 Space/↑↓로 순환, Enter로 확정, Esc/Backspace로 가나로 복귀, 숫자로 선택한다. 변환은 **단어 단위**이며 문절 분할과 문맥 변환은 없다.
-- **학습 기록**(`ime-core`의 `learning`, 중국어와 같이 쓴다): 기본 켬(`[japanese] learning = true`). 같은 읽기에서 명시적으로 고른 마지막 후보를 로컬 TSV(`japanese-learning.tsv`, Linux `$XDG_DATA_HOME/easime/`, Windows `%APPDATA%\easime\`, macOS `~/Library/Application Support/easime/`)에 저장해 다음 변환 시작 시 첫 후보로 올린다(변환 도중 순서는 바꾸지 않는다). 설정 창에서 기록 파일을 삭제하면 다음 변환에 즉시 반영된다.
+- **학습 기록**(`ime-core`의 `learning`, 중국어와 같이 쓴다): 기본 켬(`[japanese] learning = true`). 같은 읽기에서 명시적으로 고른 마지막 후보를 로컬 TSV(오래된 것이 먼저, 1만 개까지; `japanese-learning.tsv`, Linux `$XDG_DATA_HOME/easime/`, Windows `%APPDATA%\easime\`, macOS `~/Library/Application Support/easime/`)에 저장해 다음 변환 시작 시 첫 후보로 올린다(변환 도중 순서는 바꾸지 않는다). 설정 창에서 기록 파일을 삭제하면 다음 변환에 즉시 반영된다. 읽지 못한 파일은 덮어쓰지 않는다.
 - **사전**: `Dictionary` trait(`is_available` 포함), `MemoryDictionary`(TSV), `FileDictionary`(이진, 로드 약 0.1초, Windows는 읽기 전용 메모리 매핑), `LayeredDictionary`, `load_default()`. 사전 폴더는 OS별이다(`loader.rs`, `ime-core::Os`): Linux는 `~/.local/share/easime/dictionary`와 `/usr/share/easime/dictionary`, Windows는 `%APPDATA%\easime\dictionary`와 DLL 옆 `dictionary`. 사전이 없으면 가나(히라가나·가타카나)만 후보로 나오고, 첫 변환 시 `CandidateNotice::DictionaryMissing`을 한 번만 낸다.
 - **데이터**: Mozc OSS 사전(BSD-3, IPAdic·오키나와 사전 포함)을 `scripts/fetch-mozc-dictionary.sh`(고정 커밋, SHA-256 검증)로 받아 `scripts/build-dictionary.sh sample|mozc`로 이진 사전을 만든다. 저장소에는 데이터가 없고 원본 라이선스만 `data/mozc/`와 [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)에 있다. 패키지와 CI는 실제 Mozc 사전을 쓰고 `おおさか → 大阪` 조회를 확인한다.
 - 후보창의 쪽 크기(`appearance.candidate_page_size`, 5–9, 기본 9)와 쪽 기준 숫자 선택을 한국어·일본어가 같이 따른다. 마지막 쪽에서 범위를 벗어난 숫자는 확정하지 않고 무시한다.
@@ -41,18 +41,18 @@
 |---|---|
 | 영문 글자, `'` | 병음을 조합한다. `'`는 음절을 나눈다(`xi'an`). `ü`는 `v`로 친다 |
 | Space | 고른 후보를 확정한다. 문장의 앞부분만 고르면 나머지가 이어서 조합된다 |
-| `1`–`9` | 보이는 쪽에서 그 번호의 후보 |
+| `1`–`9` | 보이는 쪽에서 그 번호의 후보. 후보가 없으면 친 글자와 그 숫자를 넣는다 |
 | ↑↓, Tab, PgUp/PgDn, `-` `=` | 후보와 쪽 이동 |
 | Enter | 친 글자를 그대로 넣는다 |
-| Backspace | 마지막으로 고른 단어를 되돌리고, 그다음 글자를 지운다 |
+| Backspace | 마지막으로 한 일을 되돌린다: 고른 뒤에 친 글자를 지우고, 없으면 고른 단어를 되돌린다 |
 | Esc | 조합을 버린다 |
 | 문장부호 | 가장 그럴듯한 문장을 확정하고 중국어 부호를 넣는다(`，。？！：；（）“”`). 숫자 뒤의 `.`와 `:`는 그대로다 |
 | 대문자 | 그때부터 라틴 글자로 조합한다 |
 
-- **후보**: 첫 후보는 친 글자 전체의 문장(단어 빈도로 고름), 그다음은 앞부분에 맞는 단어들이다. 끝까지 치지 않은 음절(`nih`)도 받는다. 치는 동안 후보창이 보인다(`CandidateList::while_typing`): Space가 다음 후보가 아니라 확정이라는 것을 안내 줄이 알린다.
+- **후보**: 첫 후보는 친 글자 전체의 문장(단어 빈도로 고름), 그다음은 앞부분에 맞는 단어들이다. 끝까지 치지 않은 음절(`nih`)도 받고, `sh`·`zh`·`ch`는 한 음절의 앞부분으로도 두 음절로도 읽는다(`sh` → 是, 上海). 치는 동안 후보창이 보인다(`CandidateList::while_typing`): Space가 다음 후보가 아니라 확정이라는 것을 안내 줄이 알린다.
 - **글자를 잃지 않는다**: 언어 전환·포커스 이탈·Ctrl 단축키는 고른 단어와 친 글자를 확정한다. 프런트엔드가 후보창을 띄우지 못하면(`InputEngine::withdraw_candidates`) 보이지 않는 후보를 고르지 않고 글자를 둔다. 클립보드 검색창은 후보창이 없으므로 병음 글자만 받는다(`Session::process_key_without_window`). 단어를 확정한 키를 누르고 있어도 반복이 문서에 들어가지 않는다(`candidate::ends_choice`).
 - **간체와 번체**: 엔진은 하나이고 사전과 일부 부호가 다르다. 번체 사전은 같은 단어 목록을 OpenCC로 바꾼 것이다.
-- **학습 기록**: 기본 켬(`[chinese] learning`). 고른 후보를 다음에 앞으로 올린다. 파일은 문자마다 따로다(`chinese-simplified-learning.tsv`, `chinese-traditional-learning.tsv`, 일본어 기록과 같은 폴더). 설정 창의 중국어 화면에서 끄고 지운다. 문장부호는 `[chinese] punctuation_style = "chinese" | "ascii"`.
+- **학습 기록**: 기본 켬(`[chinese] learning`). 고른 후보를 다음에 앞으로 올린다. 글자가 문서에 들어갈 때 기록하므로 되돌린 선택은 남지 않는다. 파일은 문자마다 따로다(`chinese-simplified-learning.tsv`, `chinese-traditional-learning.tsv`, 일본어 기록과 같은 폴더). 설정 창의 중국어 화면에서 끄고 지운다. 문장부호는 `[chinese] punctuation_style = "chinese" | "ascii"`.
 - **사전**: `chinese-simplified.pinyin`(약 6만 2천 단어), `chinese-traditional.pinyin`(약 6만 3천 단어), 각각 1.2MB. 일본어 사전과 같은 폴더에 설치하고 첫 입력 때 연다. `scripts/fetch-chinese-dictionary.sh`(고정 커밋, SHA-256 검증)로 받아 `scripts/build-dictionary.sh chinese`로 만든다. 출처와 라이선스는 [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md). 사전이 없으면 병음 글자만 들어가고 한 번 알린다.
 - **속도**(2026-12-31, 개발용 Linux 컨테이너, 릴리스 빌드): 사전 열기 약 6ms, 키마다 변환 0.5ms 이하.
 
