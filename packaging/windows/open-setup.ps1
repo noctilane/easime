@@ -58,7 +58,7 @@ function Wait-Window([scriptblock]$is, [string]$what) {
     } until ((Get-Date) -gt $deadline)
     if ($process) {
         foreach ($window in $automation::RootElement.FindAll($scope::Children, $everything)) {
-            try { if ($window.Current.ProcessId -eq $process.Id) { Write-Host "its window '$($window.Current.ClassName)' has: $((Controls $window | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName):$($_.Current.Name)" }) -join ' | ')"; Picture $window "not-found" } } catch { }
+            try { if ($window.Current.ProcessId -eq $process.Id) { Write-Host "its window '$($window.Current.ClassName)' has: $((Controls $window | ForEach-Object { "$($_.Current.ClassName):$($_.Current.Name)" }) -join ' | ')"; Picture $window "not-found" } } catch { }
         }
     }
     $titles = @($automation::RootElement.FindAll($scope::Children, $everything) | ForEach-Object { try { "'$($_.Current.Name)'" } catch { } })
@@ -66,10 +66,13 @@ function Wait-Window([scriptblock]$is, [string]$what) {
 }
 function Controls($window) { @($window.FindAll($scope::Descendants, $everything)) }
 function Names($window) { @(Controls $window | ForEach-Object { try { $_.Current.Name } catch { } } | Where-Object { $_ }) }
+# The buttons of an MSI's window are windows of their own that UI Automation has no
+# type for: they are known by their name and pressed with a message.
 function Press($window, [string]$pattern) {
-    $button = Controls $window | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.IsEnabled -and (Plain $_.Current.Name) -match $pattern } | Select-Object -First 1
+    $button = Controls $window | Where-Object { $_.Current.IsEnabled -and $_.Current.NativeWindowHandle -and $_.Current.Name -match $pattern } | Select-Object -First 1
     if (-not $button) { throw "FAILED: no button $pattern in: $((Names $window) -join ' | ')" }
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $click = 0xF5
+    [SetupWindow]::PostMessage([IntPtr]$button.Current.NativeWindowHandle, $click, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 }
 function Picture($window, [string]$name) {
     [SetupWindow]::SetForegroundWindow([IntPtr]$window.Current.NativeWindowHandle) | Out-Null
@@ -128,20 +131,20 @@ foreach ($culture in $cultures.Keys) {
     if ($id -ne 1033) { $arguments += "TRANSFORMS=:$id" }
     $process = Start-Process msiexec.exe -ArgumentList $arguments -PassThru
     $next = '^(Next|.*\(N\))$'
+    $install = '^(Install|.*\(I\))$'
     # Each page is a window of its own, and one that prepares the setup comes first:
     # wait for what only the page in question has.
-    $keyboard = Loc $culture "msi" "KeyboardTitle"
+    $accept = '^(I accept .*|.*\(A\).*)$'
     $find = {
         param($w)
         if ($w.ProcessId -ne $process.Id -or $w.ClassName -ne "MsiDialogCloseClass") { return $false }
         $controls = @(Controls $automation::FromHandle([IntPtr]$w.NativeWindowHandle) | ForEach-Object { $_.Current })
-        $buttons = @($controls | Where-Object { $_.ControlType -eq [System.Windows.Automation.ControlType]::Button })
-        $nextButton = @($buttons | Where-Object { (Plain $_.Name) -match $next })
+        $nextButton = @($controls | Where-Object { $_.Name -match $next })
         switch ($name) {
             "welcome" { return $nextButton.Count -gt 0 -and $nextButton[0].IsEnabled }
-            "license" { return @($controls | Where-Object { $_.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox }).Count -gt 0 }
-            "features" { return @($controls | Where-Object { $_.Name -eq $keyboard }).Count -gt 0 }
-            "ready" { return $nextButton.Count -eq 0 -and @($buttons | Where-Object { $_.IsEnabled }).Count -ge 3 }
+            "license" { return @($controls | Where-Object { $_.Name -match $accept }).Count -gt 0 }
+            "features" { return @($controls | Where-Object { $_.ClassName -match "Tree" }).Count -gt 0 }
+            "ready" { return $nextButton.Count -eq 0 -and @($controls | Where-Object { $_.Name -match $install }).Count -gt 0 }
         }
     }
     $page = 0
@@ -152,13 +155,12 @@ foreach ($culture in $cultures.Keys) {
         $names = @(Names $window)
         Write-Host "the MSI in $culture, $name`: $(($names -join ' | ') -replace '\s+', ' ')"
         if ($name -eq "features") {
-            foreach ($text in "KeyboardTitle", "JapaneseTitle", "ChineseTitle", "PathTitle") {
-                Assert ($names -contains (Loc $culture "msi" $text)) "the features in $culture have $text"
-            }
+            # (The titles in the tree are only in the picture; the text next to it is
+            # the description of the feature that is selected.)
+            Assert ($names -contains (Loc $culture "msi" "MainDescription")) "the features are described in $culture"
         }
         if ($name -eq "license") {
-            $accept = Controls $window | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox } | Select-Object -First 1
-            $accept.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+            Press $window $accept
             Start-Sleep -Milliseconds 500
         }
         Picture $window "msi-$culture-$page-$name"
