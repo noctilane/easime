@@ -1379,6 +1379,80 @@ mod tests {
             },
         ];
         check_all(japanese, &japanese_states);
+
+        // Chinese states: idle, typing with candidates, one chosen and letters
+        // left, a digit just typed.
+        let chinese_states: [fn(&mut Typist); 4] = [
+            |_| {},
+            |t| {
+                for c in "nihao".chars() {
+                    t.key_down(letter(c), &NO_KEYS);
+                }
+            },
+            |t| {
+                for c in "nihao".chars() {
+                    t.key_down(letter(c), &NO_KEYS);
+                }
+                t.key_down(named(0x28, 0x50), &NO_KEYS);
+                t.key_down(named(VK_SPACE, 0x39), &NO_KEYS);
+            },
+            |t| {
+                t.key_down(named(0x33, 0x04), &NO_KEYS);
+            },
+        ];
+        check_all(chinese, &chinese_states);
+    }
+
+    fn chinese() -> Typist {
+        use engine_chinese::{MemoryDictionary, Script};
+        let words = MemoryDictionary::parse("ni'hao\t你好\t100\nni\t你\t200\nhao\t好\t200\n");
+        let session = Session::with_system_languages(
+            &config(Language::ChineseSimplified),
+            Dictionaries::fixed(std::sync::Arc::new(
+                engine_japanese::dictionary::EmptyDictionary,
+            ))
+            .with_chinese(Script::Simplified, std::sync::Arc::new(words)),
+            Box::new(|_| {}),
+            &[],
+        );
+        let mut typist = Typist::new(session, ToggleKey::Both);
+        typist.set_candidate_window(true);
+        typist
+    }
+
+    #[test]
+    fn chinese_offers_candidates_while_typing_and_loses_nothing() {
+        let mut field = Field::new(chinese());
+        field.type_letters("nihao");
+        assert_eq!(field.text, "ni'hao");
+        let list = field.typist.candidates().expect("offered while typing");
+        assert!(list.while_typing);
+        assert_eq!(list.items[..2], ["你好", "你"]);
+        // The second one leaves letters to choose for.
+        assert!(field.press(named(0x32, 0x03), &NO_KEYS, Some('2')));
+        assert_eq!(field.text, "你hao");
+        assert!(field.press(named(VK_SPACE, 0x39), &NO_KEYS, Some(' ')));
+        assert_eq!((field.text.as_str(), field.composing), ("你好", 0));
+        assert!(field.typist.candidates().is_none());
+        // Enter keeps the letters, and switching the language does too.
+        field.type_letters("ni");
+        assert!(field.press(named(VK_RETURN, 0x1C), &NO_KEYS, Some('\n')));
+        assert_eq!(field.text, "你好ni");
+        field.type_letters("hao");
+        field.press(named(VK_HANGUL, 0x72), &NO_KEYS, None);
+        assert_eq!((field.text.as_str(), field.composing), ("你好nihao", 0));
+    }
+
+    #[test]
+    fn chinese_candidates_that_cannot_be_shown_cannot_be_chosen() {
+        let mut typist = chinese();
+        typist.set_candidate_window(false);
+        let mut field = Field::new(typist);
+        field.type_letters("nihao");
+        assert_eq!(field.text, "ni'hao");
+        assert!(field.typist.candidates().is_none());
+        field.press(named(VK_SPACE, 0x39), &NO_KEYS, Some(' '));
+        assert_eq!(field.text, "nihao", "the letters, not a word unseen");
     }
 
     #[test]

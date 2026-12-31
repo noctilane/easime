@@ -2,7 +2,7 @@
 //! character-by-character wrapping for truncated candidates and localized text
 //! for one-time conversion notices.
 
-use ime_core::{CandidateNotice, Language};
+use ime_core::{CandidateList, CandidateNotice, Language};
 
 /// Wrap `text` into lines that fit within `max_width` using `measure` for text
 /// widths. Breaks by character so CJK strings without spaces wrap cleanly, and
@@ -35,6 +35,19 @@ pub fn wrap_text(text: &str, max_width: u32, mut measure: impl FnMut(&str) -> u3
         lines.push(current);
     }
     lines
+}
+
+/// The last line of a candidate window: the page, and the keys. Enter takes a
+/// candidate of a conversion the user asked for; where candidates are offered
+/// while typing it keeps the letters, and Space takes one.
+pub fn footer(list: &CandidateList) -> String {
+    format!(
+        "{}/{}  PgUp/PgDn  1-{}/{}  Esc",
+        list.page_number(),
+        list.page_count(),
+        list.page_size(),
+        if list.while_typing { "Space" } else { "Enter" }
+    )
 }
 
 /// Short, polite notice text for the first display language among `tags`
@@ -94,6 +107,19 @@ fn display_language(tags: &[String]) -> Language {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_footer_names_the_key_that_takes_a_candidate() {
+        let mut list = CandidateList {
+            items: vec!["你好".into(); 12],
+            page_size: 5,
+            selected: 5,
+            ..CandidateList::default()
+        };
+        assert_eq!(footer(&list), "2/3  PgUp/PgDn  1-5/Enter  Esc");
+        list.while_typing = true;
+        assert_eq!(footer(&list), "2/3  PgUp/PgDn  1-5/Space  Esc");
+    }
 
     fn tags(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_owned()).collect()

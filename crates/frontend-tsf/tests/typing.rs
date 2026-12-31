@@ -1694,6 +1694,60 @@ fn scenario(app: &Application, context: &ITfContext, client: u32) {
     transitory_tsf_app_and_cuas_distinction(app, context, client);
     candidate_mouse_and_behavior(app, context);
     shared_mode_and_right_ctrl_tap(app);
+    chinese_in_the_document(app, context, client);
+}
+
+/// Chinese: the letters stand in the document, dotted, with candidates from
+/// the first one on; a number takes one and the rest is typed on, Space takes
+/// the marked one, Enter keeps the letters.
+fn chinese_in_the_document(app: &Application, context: &ITfContext, client: u32) {
+    use engine_chinese::Script;
+    use engine_chinese::dictionary::{Word, encode};
+    let easime = PathBuf::from(std::env::var_os("APPDATA").unwrap()).join("easime");
+    let words = [("ni'hao", "你好"), ("ni", "你"), ("hao", "好")].map(|(reading, text)| Word {
+        reading: reading.into(),
+        text: text.into(),
+        cost: 1000,
+    });
+    std::fs::write(
+        easime
+            .join("dictionary")
+            .join(Script::Simplified.dictionary_file()),
+        encode("", words.to_vec()).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        easime.join("config.toml"),
+        "[languages]\nenabled = [\"chinese_simplified\"]\n",
+    )
+    .unwrap();
+    pump(2200);
+    let before = app.text();
+    assert!(app.press(VK_HANGUL, 0x72, None), "English to Chinese");
+    app.letters("nihao");
+    assert_eq!(app.text(), format!("{before}ni'hao"));
+    assert_eq!(underlines(context, client), [("ni'hao".into(), READING)]);
+    assert!(candidate_box().is_some(), "candidates while typing");
+    let listed = app.candidate_list().expect("the candidate list is up");
+    assert_eq!(listed.items[..2], ["你好", "你"]);
+    assert_eq!(listed.selection, 0);
+
+    assert!(app.press(0x32, 0x03, Some("2")), "2 takes the second one");
+    assert_eq!(app.text(), format!("{before}你hao"), "the rest stays");
+    assert_eq!(app.candidate_list().unwrap().items[0], "好");
+    assert!(
+        app.press(VK_SPACE, 0x39, Some(" ")),
+        "Space takes the first"
+    );
+    assert_eq!(app.text(), format!("{before}你好"));
+    assert_eq!(compositions(context), 0);
+    assert!(candidate_box().is_none(), "the window goes away");
+
+    app.letters("ni");
+    assert!(app.press(VK_RETURN, 0x1C, Some("\n")), "Enter, not typed");
+    assert_eq!(app.text(), format!("{before}你好ni"), "keeps the letters");
+    assert_eq!(compositions(context), 0);
+    assert!(candidate_box().is_none());
 }
 
 fn shared_mode_and_right_ctrl_tap(app: &Application) {

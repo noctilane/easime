@@ -136,12 +136,7 @@ impl Painter {
         let labels: Vec<String> = (start..end)
             .map(|index| Self::label(&fonts, &list.items[index]))
             .collect();
-        let footer = format!(
-            "{}/{}  PgUp/PgDn  1-{}/Enter  Esc",
-            list.page_number(),
-            list.page_count(),
-            list.page_size()
-        );
+        let footer = ime_session::candidate::footer(list);
         let width = Self::width_for(&fonts, list, reading, &labels, &footer, su, ui);
         let inner_w = (width as f32 - 2.0 * margin).max(1.0) as u32;
         let selected_row = list.selected - start;

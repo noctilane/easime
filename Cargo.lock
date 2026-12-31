@@ -450,6 +450,7 @@ name = "frontend-tsf"
 version = "0.1.0"
 dependencies = [
  "easime-config",
+ "engine-chinese",
  "engine-japanese",
  "ime-core",
  "ime-session",

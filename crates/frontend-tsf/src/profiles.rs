@@ -124,8 +124,14 @@ pub const HOME: Language = Language::Korean;
 /// The languages the text service can type today. A language is added here when
 /// its typing works end to end in a Windows application (composition shown,
 /// text committed, candidates chosen in the candidate window), not when its
-/// engine exists: Korean, then Japanese once the candidate window was there.
-pub const TYPEABLE: [Language; 2] = [Language::Korean, Language::Japanese];
+/// engine exists: Korean, then Japanese once the candidate window was there,
+/// then both Chinese scripts.
+pub const TYPEABLE: [Language; 4] = [
+    Language::Korean,
+    Language::Japanese,
+    Language::ChineseSimplified,
+    Language::ChineseTraditional,
+];
 
 /// The settings the cycle runs with: the languages the user chose (or the
 /// system's, until they choose), only those in `typeable`, in their order.
@@ -216,15 +222,16 @@ mod tests {
     }
 
     #[test]
-    fn korean_and_japanese_can_be_typed() {
-        assert_eq!(TYPEABLE, [Language::Korean, Language::Japanese]);
+    fn every_language_with_an_engine_can_be_typed() {
+        assert_eq!(TYPEABLE, easime_config::AVAILABLE_LANGUAGES);
+        let order = [
+            Language::ChineseTraditional,
+            Language::Japanese,
+            Language::Korean,
+        ];
         assert_eq!(
-            cycle(
-                &chosen(Some(vec![Language::Japanese, Language::Korean])),
-                &[],
-                &TYPEABLE
-            ),
-            [Language::Japanese, Language::Korean],
+            cycle(&chosen(Some(order.to_vec())), &[], &TYPEABLE),
+            order,
             "in the order the user chose"
         );
     }
@@ -234,12 +241,6 @@ mod tests {
         assert_eq!(REGISTERED.lang_id, 0x0412);
         assert_eq!(REGISTERED.name(), "easime");
         assert!(!EARLIER.contains(&REGISTERED));
-        for language in TYPEABLE {
-            assert!(
-                easime_config::AVAILABLE_LANGUAGES.contains(&language),
-                "{language:?} is typeable but has no engine"
-            );
-        }
     }
 
     #[test]
@@ -332,7 +333,7 @@ mod tests {
             cycle(
                 &chosen(Some(vec![Language::ChineseSimplified])),
                 &[],
-                &TYPEABLE
+                &[Language::Korean, Language::Japanese]
             ),
             [Language::Korean],
             "but a choice that cannot be typed yet does not leave the profile dead"

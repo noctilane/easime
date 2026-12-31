@@ -181,7 +181,7 @@
         <ComponentRef Id="KeyboardMarker" />
       </Feature>
       <!-- On by default; about 36 MB. Japanese is typed once it is turned on
-           in the settings (config.toml until the settings app exists). -->
+           in the settings. -->
       <Feature Id="JapaneseDictionary" Title="Japanese dictionary" Level="1" AllowAdvertise="no"
                Description="Kanji conversion data for typing Japanese (the Mozc dictionary, about 36 MB). Without it, Japanese converts to kana only.">
         <ComponentRef Id="Dictionary" />

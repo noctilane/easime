@@ -28,7 +28,7 @@
 //!
 //! The active language (and last non-English language) is shared across
 //! applications in the same Windows session ([`shared_mode`]).
-//! Korean and Japanese can be typed ([`profiles::TYPEABLE`]). See
+//! Korean, Japanese and Chinese can be typed ([`profiles::TYPEABLE`]). See
 //! `docs/implementation/windows.md` and `docs/platforms.md`.
 
 pub mod install;

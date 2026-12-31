@@ -17,6 +17,8 @@ ime-session = { path = "../ime-session" }
 easime-config = { path = "../easime-config" }
 engine-japanese = { path = "../engine-japanese" }
 
+[dev-dependencies]
+engine-chinese = { path = "../engine-chinese" }
 
 # The COM parts talk to Windows through Microsoft's own bindings.
 [target.'cfg(windows)'.dependencies]
