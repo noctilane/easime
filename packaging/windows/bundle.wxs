@@ -5,6 +5,7 @@
 
     wix build -arch x64 -ext WixToolset.BootstrapperApplications.wixext -ext WixToolset.Util.wixext \
       -d Version=0.1.0 -d Msi=<easime-0.1.0-x64.msi> -d Root=<repository root> \
+      -d Licenses=<folder with 1033.rtf, 1042.rtf, ..., written by build.ps1> \
       -o easime-setup-0.1.0-x64.exe packaging/windows/bundle.wxs
 
   WHY A BUNDLE. The settings app (WinUI 3) needs Microsoft's Windows App
@@ -27,8 +28,15 @@
   Windows lists it separately.
 
   The MSI runs with its defaults inside the bundle (easime switched on under
-  Korean, the Japanese dictionary, no PATH entry); for the feature choices, run
-  the MSI itself (packaging/windows/easime.wxs).
+  Korean, the dictionaries, no PATH entry); for the feature choices or another
+  folder, run the MSI itself (packaging/windows/easime.wxs). The window therefore
+  has no Options button: the folder it asks for would not be used.
+
+  LANGUAGES. WiX's window looks for its texts (thm.wxl) and the license in a folder
+  named after the language id: of /lang, then of the languages Windows is shown in.
+  The files without a folder are what everyone else gets: English. English also has
+  a folder of its own, or a PC in English that lists Korean second would get Korean.
+  Hong Kong and Macao read the Traditional texts, Singapore the Simplified ones.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
@@ -38,8 +46,26 @@
           IconSourceFile="$(Root)/data/icons/easime.ico"
           AboutUrl="https://github.com/noctilane/easime">
     <BootstrapperApplication>
-      <bal:WixStandardBootstrapperApplication LicenseFile="$(Root)/packaging/windows/license.rtf"
-                                              Theme="rtfLicense" />
+      <bal:WixStandardBootstrapperApplication LicenseFile="$(Licenses)/license.rtf"
+                                              LocalizationFile="$(Root)/packaging/windows/loc/en-US/setup.wxl"
+                                              LogoFile="$(Root)/data/icons/easime-64.png"
+                                              SuppressOptionsUI="yes" Theme="rtfLicense" />
+      <Payload Name="1033\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/en-US/setup.wxl" />
+      <Payload Name="1033\license.rtf" SourceFile="$(Licenses)/1033.rtf" />
+      <Payload Name="1042\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/ko-KR/setup.wxl" />
+      <Payload Name="1042\license.rtf" SourceFile="$(Licenses)/1042.rtf" />
+      <Payload Name="1041\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/ja-JP/setup.wxl" />
+      <Payload Name="1041\license.rtf" SourceFile="$(Licenses)/1041.rtf" />
+      <Payload Name="1028\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-TW/setup.wxl" />
+      <Payload Name="1028\license.rtf" SourceFile="$(Licenses)/1028.rtf" />
+      <Payload Name="3076\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-TW/setup.wxl" />
+      <Payload Name="3076\license.rtf" SourceFile="$(Licenses)/1028.rtf" />
+      <Payload Name="5124\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-TW/setup.wxl" />
+      <Payload Name="5124\license.rtf" SourceFile="$(Licenses)/1028.rtf" />
+      <Payload Name="2052\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-CN/setup.wxl" />
+      <Payload Name="2052\license.rtf" SourceFile="$(Licenses)/2052.rtf" />
+      <Payload Name="4100\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-CN/setup.wxl" />
+      <Payload Name="4100\license.rtf" SourceFile="$(Licenses)/2052.rtf" />
     </BootstrapperApplication>
 
     <!-- Microsoft's 2.4 runtime installer provisions this package for all users. -->

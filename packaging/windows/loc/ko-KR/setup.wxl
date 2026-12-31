@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window of setup.exe in Korean; how a language is chosen: ../../build.ps1. -->
+<WixLocalization Culture="ko-kr" Language="1042" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Caption" Value="[WixBundleName] 설치" />
+  <String Id="Title" Value="[WixBundleName]" />
+  <String Id="CheckingForUpdatesLabel" Value="업데이트 확인 중" />
+  <String Id="UpdateButton" Value="버전 [WixStdBAUpdateAvailable](으)로 업데이트(&amp;U)" />
+  <String Id="InstallVersion" Value="버전 [WixBundleVersion]" />
+  <String Id="ConfirmCancelMessage" Value="설치를 취소할까요?" />
+  <String Id="ExecuteUpgradeRelatedBundleMessage" Value="이전 버전" />
+  <String Id="HelpHeader" Value="설치 도움말" />
+  <String Id="HelpText" Value="/install | /repair | /uninstall - easime를 설치(기본값), 복구, 제거합니다.&#xA;/layout 폴더 - 이 설치 프로그램의 전체 사본을 폴더에 만듭니다.&#xA;/passive | /quiet - 진행 상황만 보이거나 아무것도 보이지 않으며, 묻지 않습니다.&#xA;/norestart - PC를 다시 시작하지 않습니다.&#xA;/log log.txt - 이 파일에 로그를 남깁니다(기본값: %TEMP%의 파일).&#xA;/lang 1042 | 1033 | 1041 | 1028 | 2052 - 이 창을 한국어, 영어, 일본어, 번체 중국어, 간체 중국어로 봅니다." />
+  <String Id="HelpCloseButton" Value="닫기(&amp;C)" />
+  <String Id="InstallAcceptCheckbox" Value="라이선스 조건에 동의합니다(&amp;A)" />
+  <String Id="InstallOptionsButton" Value="옵션(&amp;O)" />
+  <String Id="InstallInstallButton" Value="설치(&amp;I)" />
+  <String Id="InstallCancelButton" Value="취소(&amp;C)" />
+  <String Id="OptionsHeader" Value="설치 옵션" />
+  <String Id="OptionsLocationLabel" Value="설치 위치:" />
+  <String Id="OptionsBrowseButton" Value="찾기(&amp;B)" />
+  <String Id="OptionsOkButton" Value="확인(&amp;O)" />
+  <String Id="OptionsCancelButton" Value="취소(&amp;C)" />
+  <String Id="ProgressHeader" Value="설치 진행 상황" />
+  <String Id="ProgressLabel" Value="처리 중:" />
+  <String Id="OverallProgressPackageText" Value="준비하는 중..." />
+  <String Id="ProgressCancelButton" Value="취소(&amp;C)" />
+  <String Id="ModifyHeader" Value="easime 변경" />
+  <String Id="ModifyRepairButton" Value="복구(&amp;R)" />
+  <String Id="ModifyUninstallButton" Value="제거(&amp;U)" />
+  <String Id="ModifyCancelButton" Value="취소(&amp;C)" />
+  <String Id="SuccessHeader" Value="설치 작업을 마쳤습니다" />
+  <String Id="SuccessCacheHeader" Value="파일을 준비했습니다" />
+  <String Id="SuccessInstallHeader" Value="easime를 설치했습니다" />
+  <String Id="SuccessLayoutHeader" Value="사본을 만들었습니다" />
+  <String Id="SuccessModifyHeader" Value="easime를 변경했습니다" />
+  <String Id="SuccessRepairHeader" Value="easime를 복구했습니다" />
+  <String Id="SuccessUninstallHeader" Value="easime를 제거했습니다" />
+  <String Id="SuccessUnsafeUninstallHeader" Value="easime를 제거했습니다" />
+  <String Id="SuccessLaunchButton" Value="실행(&amp;L)" />
+  <String Id="SuccessRestartText" Value="PC를 다시 시작하면 easime 설치가 끝납니다." />
+  <String Id="SuccessUninstallRestartText" Value="PC를 다시 시작하면 easime 제거가 끝납니다." />
+  <String Id="SuccessRestartButton" Value="다시 시작(&amp;R)" />
+  <String Id="SuccessCloseButton" Value="닫기(&amp;C)" />
+  <String Id="FailureHeader" Value="설치하지 못했습니다" />
+  <String Id="FailureCacheHeader" Value="파일을 준비하지 못했습니다" />
+  <String Id="FailureInstallHeader" Value="easime를 설치하지 못했습니다" />
+  <String Id="FailureLayoutHeader" Value="사본을 만들지 못했습니다" />
+  <String Id="FailureModifyHeader" Value="easime를 변경하지 못했습니다" />
+  <String Id="FailureRepairHeader" Value="easime를 복구하지 못했습니다" />
+  <String Id="FailureUninstallHeader" Value="easime를 제거하지 못했습니다" />
+  <String Id="FailureUnsafeUninstallHeader" Value="easime를 제거하지 못했습니다" />
+  <String Id="FailureHyperlinkLogText" Value="설치 작업을 마치지 못했습니다. 이유는 &lt;a href=&quot;#&quot;&gt;로그 파일&lt;/a&gt;에 있습니다. 원인을 해결한 뒤 다시 실행하세요." />
+  <String Id="FailureRestartText" Value="PC를 다시 시작하면 변경한 것이 모두 되돌려집니다." />
+  <String Id="FailureRestartButton" Value="다시 시작(&amp;R)" />
+  <String Id="FailureCloseButton" Value="닫기(&amp;C)" />
+  <String Id="FilesInUseTitle" Value="사용 중인 파일" />
+  <String Id="FilesInUseLabel" Value="아래 프로그램이 바꿀 파일을 쓰고 있습니다. 닫지 않아도 됩니다:" />
+  <String Id="FilesInUseNetfxCloseRadioButton" Value="프로그램 닫기(&amp;P)" />
+  <String Id="FilesInUseCloseRadioButton" Value="프로그램을 닫고 다시 열어 보기(&amp;P)" />
+  <String Id="FilesInUseDontCloseRadioButton" Value="닫지 않기(&amp;D). 새 파일은 PC를 다시 시작한 뒤 쓰입니다." />
+  <String Id="FilesInUseRetryButton" Value="다시 시도(&amp;R)" />
+  <String Id="FilesInUseIgnoreButton" Value="무시(&amp;I)" />
+  <String Id="FilesInUseExitButton" Value="끝내기(&amp;X)" />
+</WixLocalization>

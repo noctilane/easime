@@ -8,7 +8,18 @@
       -d TsfDll32=<frontend_tsf.dll built for i686-pc-windows-msvc with the dll profile> \
       -d Dictionaries=<target\dictionary, from scripts/build-dictionary.sh all> -d Root=<repository root> \
       -d SettingsExe=<easime-settings.exe from settings/windows, release build> \
+      -d ProductCode={<a new GUID>} -d License=<license.rtf, written by build.ps1> \
+      -culture en-US -loc packaging/windows/loc/en-US/msi.wxl \
       -o easime.msi packaging/windows/easime.wxs
+
+  LANGUAGES. The texts are in loc/<culture>/msi.wxl (Korean, English, Japanese,
+  Traditional and Simplified Chinese; the buttons and standard texts of the setup
+  window come translated with WiX). build.ps1 builds this file once per language and
+  puts the other languages into the English MSI as transforms, of which Windows
+  Installer applies the one of the user's language by itself (embed-languages.ps1).
+  Only texts may differ between them: the product code is the same in every
+  language, and so is the product language (1033), which the upgrade rule below
+  compares: with one per language, a Korean 0.1.1 would not replace an English 0.1.0.
 
   WHAT IT INSTALLS
     - the text service (easime_tsf.dll, and easime_tsf32.dll for 32-bit programs),
@@ -55,27 +66,29 @@
   setup.rs, the exports in lib.rs).
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
-  <Package Name="easime" Manufacturer="Noctilane" Version="$(Version)"
+  <Package Name="easime" Manufacturer="Noctilane" Version="$(Version)" Language="1033" ProductCode="$(ProductCode)"
            UpgradeCode="FEE90A7B-20AC-4B9B-8D9E-DDDAFE8C7866" Scope="perMachine">
-    <SummaryInformation Description="easime: Easy Eastern Asian IME (early test build of the Windows input method)" />
+    <SummaryInformation Description="easime: Easy Eastern Asian IME (Korean, Japanese and Chinese input method)" />
     <Icon Id="EasimeIcon" SourceFile="$(Root)/data/icons/easime.ico" />
     <Property Id="ARPPRODUCTICON" Value="EasimeIcon" />
-    <Property Id="ARPCOMMENTS" Value="Early test build of the Windows input method (Korean, Japanese, Chinese). Switched on for the user who installed it, under Korean." />
+    <Property Id="ARPCOMMENTS" Value="!(loc.AppComments)" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/noctilane/easime" />
 
     <!-- A newer version replaces an older one (the old one is removed first,
          with its custom actions); installing an older one over a newer one is
-         refused. Another build of the same version replaces it too: every test
-         build is 0.1.0 with its own product code, and without this each one was
+         refused. Another build of the same version replaces it too: test builds
+         share a version and have their own product code, and without this each one was
          added to the program list next to the last (seen 2026-12-03). -->
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of easime is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="!(loc.NewerInstalled)" />
     <!-- No Restart Manager: programs using easime are not closed (see the top). -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
     <MediaTemplate EmbedCab="yes" />
 
     <!-- Setup window: welcome, license, the features below, then install. -->
-    <WixVariable Id="WixUILicenseRtf" Value="$(Root)/packaging/windows/license.rtf" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(License)" />
     <ui:WixUI Id="WixUI_FeatureTree" />
+    <!-- What is being done, and errors, in the language of the window too. -->
+    <UIRef Id="WixUI_ErrorProgressText" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="easime">
@@ -100,7 +113,7 @@
           <Component Id="SettingsApp">
             <File Id="SettingsExe" Name="easime-settings.exe" Source="$(SettingsExe)" KeyPath="yes">
               <Shortcut Id="SettingsStartMenu" Directory="ProgramMenuFolder" Name="easime"
-                        Description="easime settings" WorkingDirectory="SettingsFolder" Icon="EasimeIcon" />
+                        Description="!(loc.SettingsShortcut)" WorkingDirectory="SettingsFolder" Icon="EasimeIcon" />
             </File>
           </Component>
         </Directory>
@@ -115,6 +128,9 @@
         </Component>
         <Component Id="ThirdParty">
           <File Id="ThirdParty" Source="$(Root)/THIRD_PARTY_LICENSES.md" />
+        </Component>
+        <Component Id="ThirdPartyCrates">
+          <File Id="ThirdPartyCrates" Source="$(Root)/THIRD_PARTY_CRATES.md" />
         </Component>
         <!-- The Japanese dictionary (Mozc, converted by easime-dict-tool) and its
              original license files. The text service reads the "dictionary"
@@ -164,7 +180,7 @@
 
     <Feature Id="Main" Title="easime" Level="1" AllowAdvertise="no" ConfigurableDirectory="INSTALLFOLDER"
              Display="expand"
-             Description="The Windows input method, its settings app, the terminal demo and the licenses.">
+             Description="!(loc.MainDescription)">
       <ComponentRef Id="TextService" />
       <ComponentRef Id="TextService32" />
       <ComponentRef Id="Demo" />
@@ -172,31 +188,32 @@
       <ComponentRef Id="LicenseMit" />
       <ComponentRef Id="LicenseApache" />
       <ComponentRef Id="ThirdParty" />
+      <ComponentRef Id="ThirdPartyCrates" />
       <ComponentRef Id="SettingsApp" />
       <!-- Switching easime on in the installing user's input methods, under
            Korean (frontend-tsf, setup.rs). Only languages it can type are in
            its cycle (profiles::TYPEABLE). -->
-      <Feature Id="Keyboard" Title="easime keyboard" Level="1" AllowAdvertise="no"
-               Description="Adds the easime keyboard to your Windows input methods, under Korean (Korean is added to your languages if needed). One key switches between English and the languages you turn on in the easime settings.">
+      <Feature Id="Keyboard" Title="!(loc.KeyboardTitle)" Level="1" AllowAdvertise="no"
+               Description="!(loc.KeyboardDescription)">
         <ComponentRef Id="KeyboardMarker" />
       </Feature>
       <!-- On by default; about 36 MB. Japanese is typed once it is turned on
            in the settings. -->
-      <Feature Id="JapaneseDictionary" Title="Japanese dictionary" Level="1" AllowAdvertise="no"
-               Description="Kanji conversion data for typing Japanese (the Mozc dictionary, about 36 MB). Without it, Japanese converts to kana only.">
+      <Feature Id="JapaneseDictionary" Title="!(loc.JapaneseTitle)" Level="1" AllowAdvertise="no"
+               Description="!(loc.JapaneseDescription)">
         <ComponentRef Id="Dictionary" />
         <ComponentRef Id="DictionaryLicense" />
         <ComponentRef Id="DictionaryNotice" />
       </Feature>
-      <Feature Id="ChineseDictionaries" Title="Chinese dictionaries" Level="1" AllowAdvertise="no"
-               Description="Words for typing Chinese in pinyin, simplified and traditional (about 2 MB). Without them, pinyin stays letters.">
+      <Feature Id="ChineseDictionaries" Title="!(loc.ChineseTitle)" Level="1" AllowAdvertise="no"
+               Description="!(loc.ChineseDescription)">
         <ComponentRef Id="ChineseSimplified" />
         <ComponentRef Id="ChineseTraditional" />
         <ComponentRef Id="PinyinNotice" />
         <ComponentRef Id="OpenCcLicense" />
       </Feature>
-      <Feature Id="AddToPath" Title="Add easime to the PATH" Level="2" AllowAdvertise="no"
-               Description="Lets you run the terminal demo (easime-cli) from any terminal.">
+      <Feature Id="AddToPath" Title="!(loc.PathTitle)" Level="2" AllowAdvertise="no"
+               Description="!(loc.PathDescription)">
         <ComponentRef Id="PathEntry" />
       </Feature>
     </Feature>

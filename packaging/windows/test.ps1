@@ -226,7 +226,7 @@ Assert ($null -eq (Class-Dll32)) "nor for 32-bit programs"
 Assert ((User-Tips).Count -eq 0) "no easime input method is switched on for this user before the test"
 Write-Host "the user's languages: $((User-Languages) -join ","); easime goes under Korean ($tip)"
 
-# The setup window's texts are the ones of packaging/windows/strings.wxl: the "Files in
+# The setup window's texts are the ones of packaging/windows/loc: the "Files in
 # Use" window says that Ignore keeps the programs open (the WiX default says to close them).
 function Msi-Text([string]$msi, [string]$query) {
     $installer = New-Object -ComObject WindowsInstaller.Installer
@@ -243,7 +243,7 @@ Assert ($filesInUse -notlike "*Close these applications*") "and no longer tells 
 
 # 1. A plain install: the program, the text service, and easime switched on for this user.
 Assert ((Invoke-Msi "install" @("/i", "`"$Msi`"")) -eq 0) "the MSI installs"
-foreach ($file in "easime-cli.exe", "easime_tsf.dll", "easime_tsf32.dll", "LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_LICENSES.md") {
+foreach ($file in "easime-cli.exe", "easime_tsf.dll", "easime_tsf32.dll", "LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_LICENSES.md", "THIRD_PARTY_CRATES.md") {
     Assert (Test-Path (Join-Path $dir $file)) "$file is installed"
 }
 # The dictionaries are next to the DLL (where the text service looks for
@@ -319,7 +319,47 @@ Assert (-not (Test-Path $dir)) "the install folder is gone"
 Assert-Unregistered "after the uninstall with the PATH entry"
 Assert ((User-Tips).Count -eq 0) "easime is switched off again"
 
-# 5. A newer version replaces an older one, and an older one does not replace a newer
+# 5. Every language of the MSI: the texts Windows keeps after the setup (the
+# comment in the program list, the Start menu entry) are in it, and everything goes away again.
+function Loc-Text([string]$culture, [string]$id) {
+    [xml]$texts = Get-Content (Join-Path $PSScriptRoot "loc\$culture\msi.wxl") -Raw -Encoding utf8
+    ($texts.WixLocalization.String | Where-Object { $_.Id -eq $id }).Value
+}
+function Installed-Texts {
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($startMenu)
+    "$((Entries)[0].Comments) / $($shortcut.Description)"
+}
+function Expected-Texts([string]$culture) { "$(Loc-Text $culture 'AppComments') / $(Loc-Text $culture 'SettingsShortcut')" }
+$cultures = [ordered]@{ "en-US" = 1033; "ko-KR" = 1042; "ja-JP" = 1041; "zh-TW" = 1028; "zh-CN" = 2052 }
+foreach ($culture in $cultures.Keys) {
+    $id = $cultures[$culture]
+    $transform = if ($id -eq 1033) { @() } else { @("TRANSFORMS=:$id") }
+    Assert ((Invoke-Msi "install-$culture" (@("/i", "`"$Msi`"", "ADDLOCAL=Main") + $transform)) -eq 0) "the MSI installs in $culture"
+    $texts = Installed-Texts
+    Assert ($texts -eq (Expected-Texts $culture)) "what it leaves in Windows is in $culture ($texts)"
+    Assert ((Invoke-Msi "uninstall-$culture" @("/x", "`"$Msi`"")) -eq 0) "the MSI installed in $culture uninstalls"
+    Assert ((Entries).Count -eq 0 -and -not (Test-Path $dir)) "nothing of it is left"
+}
+# Without being told: Windows Installer takes the language of the user.
+$before = (Get-Culture).Name
+try {
+    foreach ($culture in "ko-KR", "zh-CN", "fr-FR") {
+        Set-Culture $culture
+        Assert ((Invoke-Msi "install-user-$culture" @("/i", "`"$Msi`"", "ADDLOCAL=Main")) -eq 0) "the MSI installs for a user of $culture"
+        Write-Host "OBSERVE for a user of ${culture}: $(Installed-Texts)"
+        Assert ((Invoke-Msi "uninstall-user-$culture" @("/x", "`"$Msi`"")) -eq 0) "and uninstalls"
+    }
+} finally { Set-Culture $before }
+# An easime installed in one language is replaced by a newer one in another.
+Assert ((Invoke-Msi "install-old-ko-KR" @("/i", "`"$OldMsi`"", "TRANSFORMS=:1042", "ADDLOCAL=Main")) -eq 0) "the older MSI installs in Korean"
+Assert ((Invoke-Msi "upgrade-from-ko-KR" @("/i", "`"$Msi`"", "TRANSFORMS=:1041")) -eq 0) "the newer MSI installs over it in Japanese"
+Assert ((Entries).Count -eq 1 -and (Installed-Texts) -eq (Expected-Texts "ja-JP")) "one easime is left, in Japanese"
+Assert ((Invoke-Msi "downgrade-ko-KR" @("/i", "`"$OldMsi`"", "TRANSFORMS=:1042")) -ne 0) "the older MSI in Korean is refused"
+Assert ((Invoke-Msi "uninstall-languages" @("/x", "`"$Msi`"")) -eq 0) "the MSI uninstalls"
+Assert-Unregistered "after the languages"
+Assert ((User-Tips).Count -eq 0) "easime is switched off again"
+
+# 6. A newer version replaces an older one, and an older one does not replace a newer
 # one, while a program is using easime: it is never closed (silent installs too);
 # the file it uses is replaced, and finally removed, at the next restart.
 Assert ((Invoke-Msi "install-old" @("/i", "`"$OldMsi`"")) -eq 0) "the older MSI installs"
