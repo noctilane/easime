@@ -79,7 +79,7 @@
 - **"Files in Use" 창의 문구**(2026-11-09): 쓰는 중인 프로그램이 있으면 설치 창이 이 창으로 목록을 보인다(Restart Manager를 끈 결과). Windows Installer 기본 문구는 "프로그램을 닫고 Retry를 누르라"고 해서 닫지 않는다는 결정과 맞지 않았다. `packaging/windows/strings.wxl`이 설명과 본문을 "[Ignore]를 누르면 프로그램을 닫지 않고 계속한다(새 파일은 재시작 뒤에 바뀐다), 닫고 [Retry]도 된다"로 바꾸고, `build.ps1`이 `-culture en-US -loc`로 넘긴다. **CI가 빌드된 MSI의 Control 표에서 이 문구를 읽어 확인한다**(`test.ps1`). 실제 설치 창에서 문구가 잘리지 않고 읽히는지는 확인하지 않았다(W18). [Ignore]를 누르면 타자 앱이 닫히지 않는다는 것은 W18에서 확인되었다.
 - **같은 PC의 다른 사용자**는 등록된 프로필을 Windows 설정의 "키보드 추가"에서 직접 켠다(등록은 기계 전체, 켜기는 설치한 사용자만).
 - **`setup.exe`**(번들, `bundle.wxs`): easime MSI를 담고, Windows App Runtime(설정 앱이 필요로 하는 Microsoft 프레임워크 패키지) 2.4 이상이 없을 때만 Microsoft의 공식 설치 파일(`aka.ms/windowsappsdk/2.4/latest/...`, 크기·SHA-512 고정, 116MB)을 받아 실행한 뒤 MSI를 설치한다. 감지는 `HKLM\...\AppxAllUserStore\Applications\MicrosoftCorporationII.WinAppRuntime.Main.2_2.4.0.0_x64__8wekyb3d8bbwe` 키다: 러너처럼 런타임이 staged로만 있으면 앱이 열리지 않으므로 이 키가 있어야 "있음"으로 센다. 받은 파일은 설치 뒤 캐시에서 지우고, 제거는 easime만 지우며 런타임은 남긴다. easime는 Microsoft 바이너리를 재배포하지 않는다(사용자 결정, 2026-11-09, [decisions.md](../decisions.md)).
-- **릴리스에는 올리지 않는다**: 실제 PC 시험 전이라 CI 아티팩트(`easime-windows-installer-<commit>`)로만 둔다. 코드 서명이 없어 SmartScreen 경고가 뜰 수 있다(예상).
+- **릴리스**: 0.1.0부터 `setup.exe`와 MSI를 올린다(2026-12-31 사용자 결정, [decisions.md](../decisions.md)). 코드 서명이 없어 SmartScreen 경고가 뜰 수 있다(예상).
 
 ## 설정 앱
 

@@ -60,7 +60,7 @@ Rust + cxx-qt + QML + Kirigami. 메인 워크스페이스와 별개의 cargo 프
 
 - **배포판당 패키지 하나**(`easime`: 데몬, 설정 창, `easime.desktop`, `easime-settings.desktop`, 아이콘, 일본어·중국어 사전)를 `.deb`/`.rpm`으로 만든다(2026-11-07 사용자 요청: 키보드와 설정을 따로 설치하게 하지 않는다). Qt 6·Kirigami가 있는 컨테이너에서 만든다: `.rpm`은 Fedora, `.deb`는 Debian 13. 그러므로 `.deb`는 Debian 13 이상, Ubuntu는 Plasma 6와 Qt가 충분히 새로운 25.04 이상을 대상으로 하며, 시험한 것은 clean `debian:trixie`와 `fedora:latest`뿐이다.
 - 빌드와 검증은 `.github/workflows/packages.yml` 하나다. CI와 릴리스(`release.yml`)가 같은 흐름과 같은 실제 Mozc 사전을 쓴다. 각 패키지를 clean 컨테이너에 설치해 데몬이 시작되어 이유를 말하며 멈추는지(컴포지터가 없으므로)와 설정 창이 모든 페이지를 여는지 확인한 뒤 두 파일이 한 아티팩트(`easime-linux-packages-<commit>`)로 묶인다.
-- 태그 `v*`를 푸시하면 릴리스 워크플로가 GitHub Releases에 올리지만, 태그와 두 크레이트(`easime`, `easime-settings`)의 버전이 같아야 진행된다. **태그는 사용자 결정이며 v0.1.0 전에는 푸시하지 않는다.**
+- 태그 `v*`를 푸시하면 릴리스 워크플로가 GitHub Releases에 올리지만, 태그와 두 크레이트(`easime`, `easime-settings`)의 버전이 같아야 진행된다. 태그는 사용자 결정이다. 순서는 [development.md](../development.md)의 "릴리스".
 - 설치해도 easime는 입력기로 자동 선택되지 않는다(설치 스크립트가 데스크톱 설정을 몰래 바꾸지 않는다): 설정 창의 활성화 카드나 시스템 설정 → 키보드 → 가상 키보드에서 고르고 다시 로그인한다.
 - 데몬이 Qt에 의존하므로 KDE가 아닌 데스크톱(GNOME 등)에 설치하면 Qt가 함께 설치된다. GNOME 지원이 생기면 다시 나눌지 따진다.
 

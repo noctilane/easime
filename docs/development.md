@@ -96,7 +96,10 @@ pwsh settings\windows\tests\open-window.ps1 -Exe settings\windows\target\debug\e
 | Settings window (KDE, Fedora) | Fedora 컨테이너에서 실제 Kirigami로 모든 페이지를 열고 조작. 아티팩트 `settings-window-pages` |
 | Linux packages (재사용 워크플로 `packages.yml`) | Mozc 사전 → `.rpm`(Fedora)·`.deb`(Debian 13) 빌드 → clean 컨테이너에 설치해 데몬·설정 창 시작 → 한 아티팩트(`easime-linux-packages-<commit>`)로 묶기 |
 
-- 태그 `v*`를 푸시하면 `release.yml`이 같은 패키지 흐름으로 릴리스를 만든다(Windows 설치 파일은 올리지 않는다). 태그는 사용자가 정한다.
+- **릴리스**(`release.yml`): 태그 `v*`를 푸시하면 Linux 패키지를 같은 흐름으로 만들고, Windows 설치 파일은 **그 커밋의 통과한 CI**에서 가져와 함께 올린다. 태그는 사용자가 정한다. 순서:
+  1. 세 버전(`Cargo.toml`, `settings/kde/Cargo.toml`, `settings/windows/Cargo.toml`)을 맞추고 릴리스 설명 `docs/releases/<태그>.md`를 쓴다.
+  2. `main`의 CI가 통과한 뒤 `release.yml`을 손으로 실행해 본다(workflow_dispatch: 공개만 빼고 다 한다).
+  3. 그 커밋에 태그를 붙여 푸시한다. CI가 통과하지 않은 커밋이면 공개 전에 멈춘다.
 - 잡에는 시간 제한이 있다(`windows-installer` 40분, `windows-setup` 30분). WiX 확장을 잘못 받으면 무한정 걸린 적이 있어서 넣었다.
 - 아티팩트는 보존 기한이 있다. 화면 캡처 같은 관찰은 중요한 것을 문서에 글로 남긴다.
 - Windows 잡의 러너에는 Windows App Runtime이 staged로만 있다. 설정 앱을 열려면 Microsoft 설치 파일로 등록해야 한다(`packaging/windows/runtime.ps1 -Install`).

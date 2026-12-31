@@ -110,8 +110,8 @@ data/                .desktop 파일, 아이콘, 제3자 사전 데이터와 LIC
   - MSI가 담는 것: 텍스트 서비스 DLL(64비트), 일본어 사전(`dictionary\mozc.bin`과 Mozc 원본 라이선스, 빼고 설치할 수 있는 기능, 약 36MB), 중국어 사전 두 개(라이선스 포함), 설정 앱과 시작 메뉴 "easime", 터미널 데모, 앱 아이콘, 라이선스. 사전은 CI가 Linux 패키지와 같은 스크립트(`scripts/build-dictionary.sh all`)로 만들고, 텍스트 서비스는 DLL 옆 `dictionary` 폴더에서 찾는다(설치 위치를 바꿔도 따라감).
   - 설치 때 DLL을 등록하고 설치한 사용자의 입력 방법에 easime를 켜며(설치 창의 기능 선택이 확인), 제거가 되돌리기다. easime를 쓰는 프로그램은 닫지 않고 사용 중인 파일은 다음 재시작 때 바꾼다.
   - `setup.exe`는 MSI를 담고, 설정 앱이 필요로 하는 Windows App Runtime이 없을 때만 Microsoft의 공식 설치 파일을 받아 먼저 설치한다. easime는 런타임을 재배포하지 않는다.
-  - 릴리스에는 올리지 않고 CI 아티팩트(`easime-windows-installer-<commit>`)로만 둔다. 실제 PC 시험은 입력(W1–W14)까지만 했고 설정 앱·`setup.exe`·제거는 아직이다.
+  - 0.1.0부터 릴리스에 올린다. 같은 커밋의 CI가 만들고 시험한 파일(`easime-windows-installer-<commit>`)을 그대로 쓴다. 실제 PC 시험 범위는 [시험 기록](testing/windows.md)에 있다.
   - 동작 상세, CI가 확인하는 것, 한계: [implementation/windows.md](implementation/windows.md)의 "설치 프로그램".
 - **macOS**: `.pkg` (서명/공증)
-- 버전은 workspace 전체가 하나의 버전을 공유한다. 태그 `vX.Y.Z`를 푸시하면 릴리스 워크플로가 동작한다.
+- 버전은 workspace 전체가 하나의 버전을 공유한다. 태그 `vX.Y.Z`를 푸시하면 릴리스 워크플로가 동작한다([development.md](development.md)의 "릴리스").
 

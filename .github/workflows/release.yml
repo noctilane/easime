@@ -1,16 +1,21 @@
 name: Release
 
-# Push a tag like v0.1.0 to build the Linux packages and publish a release.
+# Push a tag like v0.1.0 to publish a release: the Linux packages and the
+# Windows installers, with docs/releases/<tag>.md as its text.
 #
-# The Windows installer is NOT published: its text service (TSF) has not been
-# tried on a real PC yet (see packaging/windows and docs/implementation/windows.md). The CI
-# builds and tests it on every push.
+# The Linux packages are built here, by the workflow the CI uses. The Windows
+# installers are the ones the CI built from this very commit, installed, used,
+# upgraded and removed: a commit whose CI has not passed cannot be released.
+#
+# Run by hand (workflow_dispatch) it does everything except publish.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -19,19 +24,29 @@ jobs:
   tag:
     name: Tag matches the versions
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
-      - name: Tag must match the daemon and the settings window versions
+      - name: Tag must match the daemon and both settings app versions
+        id: version
         run: |
-          daemon="$(cargo metadata --no-deps --format-version 1 \
-            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="easime"))')"
-          settings="$(cargo metadata --no-deps --format-version 1 --manifest-path settings/kde/Cargo.toml \
-            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="easime-settings"))')"
-          echo "tag $GITHUB_REF_NAME, easime $daemon, easime-settings $settings"
-          if [ "v$daemon" != "$GITHUB_REF_NAME" ] || [ "v$settings" != "$GITHUB_REF_NAME" ]; then
-            echo "the tag and both crate versions must be the same" >&2
+          version() {
+            cargo metadata --no-deps --format-version 1 --manifest-path "$1" \
+              | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]==sys.argv[1]))' "$2"
+          }
+          daemon="$(version Cargo.toml easime)"
+          kde="$(version settings/kde/Cargo.toml easime-settings)"
+          windows="$(version settings/windows/Cargo.toml easime-settings-windows)"
+          tag="v$daemon"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; fi
+          echo "tag $tag, easime $daemon, settings for KDE $kde, for Windows $windows"
+          if [ "v$daemon" != "$tag" ] || [ "v$kde" != "$tag" ] || [ "v$windows" != "$tag" ]; then
+            echo "the tag and the crate versions must be the same" >&2
             exit 1
           fi
+          test -s "docs/releases/$tag.md"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   packages:
     name: Linux packages
@@ -40,17 +55,35 @@ jobs:
 
   publish:
     name: Publish release
-    needs: packages
+    needs: [tag, packages]
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.tag.outputs.tag }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: easime-linux-packages-${{ github.sha }}
           path: dist
-      - run: ls -l dist
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Windows installers from the passed CI run of this commit
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          run="$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -z "$run" ]; then
+            echo "no passed CI run for $GITHUB_SHA: wait for the CI, then run this again" >&2
+            exit 1
+          fi
+          gh run download "$run" --name "easime-windows-installer-$GITHUB_SHA" --dir windows
+          version="${TAG#v}"
+          mv "windows/target/easime-setup-$version-x64.exe" "windows/target/easime-$version-x64.msi" dist/
+      - name: Expect one .rpm, one .deb, setup.exe and the .msi
+        run: |
+          ls -l dist
+          test "$(ls dist | wc -l)" = 4
+          ls dist/*.rpm dist/*.deb
+          (cd dist && sha256sum *)
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        run: |
+          gh release create "$TAG" dist/* --verify-tag \
+            --title "easime ${TAG#v}" --notes-file "docs/releases/$TAG.md"
