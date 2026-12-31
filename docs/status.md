@@ -62,7 +62,3 @@
 3. 후보창과 상태 박스: 시스템 글꼴 크기, KDE 소수 배율, 유리 질감의 값.
 4. 이모지 선택기(`Super+.`)와 Klipper·이모지 단축키의 대체·되돌리기.
 5. 일본어 문절 변환, GNOME, macOS. 순서는 사용자의 우선순위와 1번의 결과로 정한다.
-
-## 정리할 것
-
-- **옛 브랜치 삭제**(2027-01-01 결정, 사용자가 지운다): 로컬 `settings-gui-kde`와 `candidate-window`(2026-11-07에 멈춘 중간본, 같은 기능이 `main`에 있다), 원격 `ccr-99b0eef7-zpumv4`와 `claude/busy-meitner-uufujn`(둘 다 전부 `main`에 들어 있다).
