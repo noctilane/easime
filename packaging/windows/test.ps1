@@ -326,7 +326,9 @@ function Loc-Text([string]$culture, [string]$id) {
     ($texts.WixLocalization.String | Where-Object { $_.Id -eq $id }).Value
 }
 function Installed-Texts {
-    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($startMenu)
+    # (WScript.Shell would read the description in the code page of this PC.)
+    $folder = (New-Object -ComObject Shell.Application).NameSpace((Split-Path $startMenu))
+    $shortcut = $folder.ParseName((Split-Path $startMenu -Leaf)).GetLink
     "$((Entries)[0].Comments) / $($shortcut.Description)"
 }
 function Expected-Texts([string]$culture) { "$(Loc-Text $culture 'AppComments') / $(Loc-Text $culture 'SettingsShortcut')" }
