@@ -55,7 +55,8 @@ impl Painter {
     }
 
     pub fn available(&self) -> bool {
-        self.ruler(Language::Korean, 1, 1.0).is_some()
+        // Any font will do, and this one is the smallest to load.
+        self.ruler(Language::English, 1, 1.0).is_some()
     }
 
     fn font(&self, language: Language) -> Option<&SystemFont> {

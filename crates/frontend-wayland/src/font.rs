@@ -23,6 +23,7 @@ use ab_glyph::{Font, FontRef, VariableFont};
 use fontdb::{Database, Family, Query, Source, Weight};
 use ime_core::Language;
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -110,7 +111,7 @@ fn keep(path: &Path) -> Option<&'static [u8]> {
     if let Some(data) = files.get(path) {
         return Some(data);
     }
-    let file = std::fs::File::open(path).ok()?;
+    let mut file = std::fs::File::open(path).ok()?;
     let data: &'static [u8] = if belongs_to_the_system(&file.metadata().ok()?) {
         // SAFETY: a mapping is only sound while nobody shortens or rewrites
         // the file in place. This one is root's and only root may write to
@@ -119,7 +120,9 @@ fn keep(path: &Path) -> Option<&'static [u8]> {
         let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
         Box::leak(Box::new(map))
     } else {
-        Box::leak(std::fs::read(path).ok()?.into_boxed_slice())
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).ok()?;
+        Box::leak(bytes.into_boxed_slice())
     };
     files.insert(path.to_owned(), data);
     Some(data)
@@ -361,8 +364,9 @@ mod tests {
             })
             .filter(|path| maps.contains(path.as_str()))
             .collect::<std::collections::HashSet<_>>();
-        // Other tests of this process draw with a few.
-        assert!(open.len() <= 8, "{} files mapped: {open:?}", open.len());
+        // Other tests of this process draw with a few: at most a normal and a
+        // bold font of each language.
+        assert!(open.len() <= 10, "{} files mapped: {open:?}", open.len());
     }
 
     #[test]
