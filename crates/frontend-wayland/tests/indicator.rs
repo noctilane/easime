@@ -543,7 +543,12 @@ fn dump_the_boxes_as_png_when_asked() {
     let mut sheet = vec![0u8; (width * height * 4) as usize];
     for (n, &glyph) in glyphs.iter().enumerate() {
         let font = fonts.font_for(glyph);
-        let bitmap = frontend_wayland::indicator::render(glyph, font.as_ref(), 48);
+        let bitmap = frontend_wayland::indicator::render_with_palette(
+            glyph,
+            font.as_ref(),
+            48,
+            &ime_session::Palette::dark(),
+        );
         let rgba = bitmap.to_rgba();
         for y in 0..height {
             for x in 0..cell {
