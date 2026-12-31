@@ -12,13 +12,20 @@ fail() {
 }
 
 if command -v sha256sum >/dev/null 2>&1; then
-    sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
+    # From standard input: named, a path with a backslash (Windows) is escaped
+    # in the output, and the checksum with it.
+    sha256_of() { sha256sum < "$1" | cut -d' ' -f1; }
 elif command -v shasum >/dev/null 2>&1; then
-    sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
+    sha256_of() { shasum -a 256 < "$1" | cut -d' ' -f1; }
 else
     fail "need sha256sum or shasum"
 fi
 command -v curl >/dev/null 2>&1 || fail "need curl"
+
+# A server that stops answering is given up on, not waited for.
+download() {
+    curl -fsSL --retry 3 --connect-timeout 30 --speed-limit 1000 --speed-time 60 "$@"
+}
 
 fetch_verified() {
     dest=$1
@@ -26,11 +33,15 @@ fetch_verified() {
     files=$3
     mkdir -p "$dest"
     tmp=$(mktemp -d "$dest/.fetch.XXXXXX") || fail "cannot create a temp dir in $dest"
-    trap 'rm -rf "$tmp"' EXIT INT TERM
+    trap 'rm -rf "$tmp"' EXIT
+    # Interrupted, end (which cleans up), instead of going on without $tmp.
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
 
     # Phase 1: download and verify everything into the temp dir.
     while read -r path sum; do
         [ -n "$path" ] || continue
+        [ -n "$sum" ] || fail "no checksum recorded for $path"
         name=$(basename "$path")
         if [ -f "$dest/$name" ] && [ "$(sha256_of "$dest/$name")" = "$sum" ]; then
             echo "ok (already present) $name"
@@ -38,8 +49,8 @@ fetch_verified() {
         fi
         echo "downloading $name"
         case "$base" in
-            https://*) curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$tmp/$name" "$base/$path" ;;
-            *) curl -fsSL --retry 3 -o "$tmp/$name" "$base/$path" ;;
+            https://*) download --proto '=https' --tlsv1.2 -o "$tmp/$name" "$base/$path" ;;
+            *) download -o "$tmp/$name" "$base/$path" ;;
         esac || fail "download failed: $base/$path"
         actual=$(sha256_of "$tmp/$name")
         if [ "$actual" != "$sum" ]; then
