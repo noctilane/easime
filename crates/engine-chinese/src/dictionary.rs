@@ -401,6 +401,9 @@ impl FileDictionary {
             }
             previous = Some(reading);
             let words = block.varint().ok_or(corrupt("no word count"))?;
+            if words == 0 {
+                return Err(corrupt("reading without a word"));
+            }
             for _ in 0..words {
                 let (text, _) = block.word().ok_or(corrupt("unreadable word"))?;
                 if text.is_empty() {
@@ -438,8 +441,10 @@ impl FileDictionary {
 
     fn block(&self, index: usize) -> Option<Reader<'_>> {
         let blob = HEADER_LEN + self.meta_len + 4 * (self.count + 1);
-        let from = blob + self.offset(index)? as usize;
-        let to = blob + self.offset(index + 1)? as usize;
+        // On 32-bit Windows an offset of a broken file can reach past the end
+        // of the address space.
+        let from = blob.checked_add(self.offset(index)? as usize)?;
+        let to = blob.checked_add(self.offset(index + 1)? as usize)?;
         Some(Reader {
             data: self.data.get(from..to)?,
         })

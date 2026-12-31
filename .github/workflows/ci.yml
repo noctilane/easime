@@ -103,7 +103,7 @@ jobs:
           $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($dumpbin) { & $dumpbin.FullName /exports target\i686-pc-windows-msvc\debug\frontend_tsf.dll } else { "no dumpbin found" }
       - name: Test it as a 32-bit program
-        run: cargo test -p frontend-tsf --target i686-pc-windows-msvc
+        run: cargo test -p frontend-tsf -p engine-chinese -p engine-japanese --target i686-pc-windows-msvc
         env:
           EASIME_REQUIRE_DLL: "1"
 
