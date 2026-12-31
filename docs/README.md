@@ -62,4 +62,5 @@ CI가 대신할 수 없는 시험의 절차서이자 결과 기록 양식이다.
 - [외부 데이터 라이선스](../THIRD_PARTY_LICENSES.md).
 - [한자 데이터 설명](../data/hanja/README.md), [한자 데이터 라이선스](../data/hanja/LICENSE).
 - [Mozc 데이터 라이선스](../data/mozc/LICENSE).
+- [중국어 병음 단어 목록 고지](../data/aosp-pinyin/NOTICE), [OpenCC 라이선스](../data/opencc/LICENSE).
 - [프로젝트 MIT 라이선스](../LICENSE-MIT), [프로젝트 Apache 2.0 라이선스](../LICENSE-APACHE).

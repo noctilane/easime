@@ -28,6 +28,10 @@ ColumnLayout {
             return Tr.t("일본어 학습 기록을 지웠습니다.")
         case "learning_empty":
             return Tr.t("지울 일본어 학습 기록이 없습니다.")
+        case "chinese_learning_cleared":
+            return Tr.t("중국어 학습 기록을 지웠습니다.")
+        case "chinese_learning_empty":
+            return Tr.t("지울 중국어 학습 기록이 없습니다.")
         case "exported":
             return Tr.t("설정을 %1에 내보냈습니다.").arg(detail)
         case "imported":

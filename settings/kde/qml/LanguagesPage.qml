@@ -13,10 +13,16 @@ Kirigami.ScrollablePage {
     readonly property var enabledCodes: EasimeSettings.languages === ""
         ? []
         : EasimeSettings.languages.split(",")
-    readonly property var names: ({ korean: "한국어", japanese: "日本語" })
+    readonly property var names: ({
+        korean: "한국어",
+        japanese: "日本語",
+        // Separate languages, as on Windows and macOS.
+        chinese_simplified: "简体中文",
+        chinese_traditional: "繁體中文"
+    })
     readonly property var orderedCodes: {
         var codes = enabledCodes.slice()
-        for (var code of ["korean", "japanese"]) {
+        for (var code of Object.keys(names)) {
             if (codes.indexOf(code) < 0) {
                 codes.push(code)
             }
@@ -124,27 +130,6 @@ Kirigami.ScrollablePage {
                     }
                     QQC2.ToolTip.visible: hovered || activeFocus
                     QQC2.ToolTip.text: text
-                }
-            }
-        }
-
-        // Simplified and Traditional Chinese are separate entries, as on
-        // Windows and macOS. Neither has an engine yet.
-        Repeater {
-            model: ["简体中文", "繁體中文"]
-
-            delegate: RowLayout {
-                required property string modelData
-
-                Layout.fillWidth: true
-                enabled: false
-
-                QQC2.Switch {
-                    text: modelData
-                    checked: false
-                }
-                QQC2.Label {
-                    text: Tr.t("준비 중")
                 }
             }
         }

@@ -29,8 +29,15 @@ use std::sync::mpsc::{self, Sender};
 /// default system tray cell is 22 px, or 44/64 px on HiDPI).
 const ICON_SIZES: [u32; 6] = [16, 22, 24, 32, 48, 64];
 
-/// Every glyph the tray can show, drawn at every size.
-const GLYPHS: [Language; 3] = [Language::English, Language::Korean, Language::Japanese];
+/// Every language the tray can show, drawn at every size. The two Chinese
+/// scripts show the same letter in their own shape, or `SC` and `TC`.
+const LANGUAGES: [Language; 5] = [
+    Language::English,
+    Language::Korean,
+    Language::Japanese,
+    Language::ChineseSimplified,
+    Language::ChineseTraditional,
+];
 
 /// A drawn box as the StatusNotifierItem specification wants it: ARGB32 in
 /// network byte order (the bytes are A, R, G, B) and **not** premultiplied.
@@ -59,7 +66,7 @@ pub fn icon_from_bitmap(bitmap: &Bitmap) -> Icon {
 
 /// The icons of every language the tray can show.
 pub struct Icons {
-    by_glyph: HashMap<char, Vec<Icon>>,
+    by_language: HashMap<Language, Vec<Icon>>,
 }
 
 impl Icons {
@@ -72,11 +79,11 @@ impl Icons {
     /// Draw the boxes with a font that has each glyph and colors from `palette`;
     /// when a CJK glyph font is missing, draw its Latin fallback label instead.
     pub fn draw_with_palette(fonts: &Fonts, palette: &Palette) -> Self {
-        let mut by_glyph = HashMap::new();
-        let latin = fonts.font_for_tray('A');
-        for language in GLYPHS {
+        let mut by_language = HashMap::new();
+        let latin = fonts.font_for_tray(Language::English, 'A');
+        for language in LANGUAGES {
             let glyph = language_glyph(language);
-            let font = fonts.font_for_tray(glyph);
+            let font = fonts.font_for_tray(language, glyph);
             let fallback = language_fallback_label(language);
             let icons = ICON_SIZES
                 .iter()
@@ -91,16 +98,13 @@ impl Icons {
                     icon_from_bitmap(&bitmap)
                 })
                 .collect();
-            by_glyph.insert(glyph, icons);
+            by_language.insert(language, icons);
         }
-        Self { by_glyph }
+        Self { by_language }
     }
 
     fn of(&self, language: Language) -> Vec<Icon> {
-        self.by_glyph
-            .get(&language_glyph(language))
-            .cloned()
-            .unwrap_or_default()
+        self.by_language.get(&language).cloned().unwrap_or_default()
     }
 }
 
@@ -384,10 +388,10 @@ pub fn start_with(actions: Actions) -> Sender<LanguageNews> {
         .name("easime-tray".into())
         .spawn(move || {
             use ksni::blocking::TrayMethods;
-            let fonts = Fonts::load_system();
+            let fonts = Fonts::system();
             let mut theme = SystemTheme::new();
             let mut palette = theme.current();
-            let icons = Icons::draw_with_palette(&fonts, &palette);
+            let icons = Icons::draw_with_palette(fonts, &palette);
             let labels = labels_for(&easime_config::system_language_tags());
             let mut tray = LanguageTray::new(
                 Language::English,
@@ -418,7 +422,7 @@ pub fn start_with(actions: Actions) -> Sender<LanguageNews> {
                 let next_palette = theme.current();
                 let new_icons = (next_palette != palette).then(|| {
                     palette = next_palette;
-                    Icons::draw_with_palette(&fonts, &palette)
+                    Icons::draw_with_palette(fonts, &palette)
                 });
                 let next_clipboard = easime_config::Config::load()
                     .map(|config| config.clipboard.enabled)
@@ -535,7 +539,7 @@ mod tests {
     #[test]
     fn every_language_has_an_icon_in_every_size() {
         let (mut tray, _) = tray(Language::Korean);
-        for language in GLYPHS {
+        for language in LANGUAGES {
             tray.language = language;
             let icons = tray.icon_pixmap();
             let sizes: Vec<i32> = icons.iter().map(|icon| icon.width).collect();
@@ -548,14 +552,11 @@ mod tests {
     }
 
     #[test]
-    fn languages_without_an_engine_have_no_tray_icon_yet() {
-        let (mut tray, _) = tray(Language::ChineseSimplified);
-        assert!(
-            tray.icon_pixmap().is_empty(),
-            "no Chinese engine, so no tray letter yet"
-        );
-        tray.language = Language::Korean;
-        assert!(!tray.icon_pixmap().is_empty());
+    fn both_chinese_scripts_have_a_tray_icon() {
+        for language in [Language::ChineseSimplified, Language::ChineseTraditional] {
+            let (tray, _) = tray(language);
+            assert!(!tray.icon_pixmap().is_empty(), "{language:?}");
+        }
     }
 
     #[test]

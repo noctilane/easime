@@ -8,8 +8,8 @@
 //! overwritten by a change.
 
 use easime_config::{
-    AVAILABLE_LANGUAGES, BackspaceUnit, Config, InitialLanguage, JapaneseKanaMode,
-    JapanesePunctuationStyle, MAX_CANDIDATE_PAGE_SIZE, MAX_CLIPBOARD_ITEMS,
+    AVAILABLE_LANGUAGES, BackspaceUnit, ChinesePunctuationStyle, Config, InitialLanguage,
+    JapaneseKanaMode, JapanesePunctuationStyle, MAX_CANDIDATE_PAGE_SIZE, MAX_CLIPBOARD_ITEMS,
     MIN_CANDIDATE_PAGE_SIZE, MIN_CLIPBOARD_ITEMS, ThemeMode, ToggleKey, UiLanguage, UiScale,
 };
 use ime_core::{Language, SwitchMode};
@@ -18,9 +18,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use toml_edit::{DocumentMut, Item, Value};
 
-/// The languages that can be switched on today. Chinese has no engine yet, so
-/// offering it would show a choice that does nothing.
-pub const SELECTABLE: [Language; 2] = AVAILABLE_LANGUAGES;
+/// The languages that can be switched on: every one with an engine.
+pub const SELECTABLE: [Language; 4] = AVAILABLE_LANGUAGES;
 
 /// The name used in the settings file.
 pub fn language_code(language: Language) -> &'static str {
@@ -141,6 +140,22 @@ pub fn japanese_punctuation_code(style: JapanesePunctuationStyle) -> &'static st
         JapanesePunctuationStyle::Japanese => "japanese",
         JapanesePunctuationStyle::Ascii => "ascii",
     }
+}
+
+pub fn chinese_punctuation_code(style: ChinesePunctuationStyle) -> &'static str {
+    match style {
+        ChinesePunctuationStyle::Chinese => "chinese",
+        ChinesePunctuationStyle::Ascii => "ascii",
+    }
+}
+
+pub fn chinese_punctuation_from_code(code: &str) -> Option<ChinesePunctuationStyle> {
+    [
+        ChinesePunctuationStyle::Chinese,
+        ChinesePunctuationStyle::Ascii,
+    ]
+    .into_iter()
+    .find(|&style| chinese_punctuation_code(style) == code)
 }
 
 pub fn japanese_punctuation_from_code(code: &str) -> Option<JapanesePunctuationStyle> {
@@ -424,12 +439,28 @@ impl Model {
     /// Delete the local Japanese learning history file if present. Returns
     /// `Ok(true)` if a file was removed or `Ok(false)` if none existed.
     pub fn clear_japanese_learning(path: Option<&Path>) -> Result<bool, Failure> {
-        let path = path.ok_or_else(|| Failure::new(FailureKind::NoHome, "no home directory"))?;
-        match fs::remove_file(path) {
-            Ok(()) => Ok(true),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(Failure::new(FailureKind::WriteFailed, e.to_string())),
-        }
+        remove(path.ok_or_else(no_home)?)
+    }
+
+    pub fn set_chinese_learning(&mut self, enabled: bool) -> Result<(), Failure> {
+        self.change(|config| config.chinese.learning = enabled)
+    }
+
+    pub fn set_chinese_punctuation_style(
+        &mut self,
+        style: ChinesePunctuationStyle,
+    ) -> Result<(), Failure> {
+        self.change(|config| config.chinese.punctuation_style = style)
+    }
+
+    /// The same as [`Model::clear_japanese_learning`] for both Chinese
+    /// scripts; `path` is the Japanese history they are next to.
+    pub fn clear_chinese_learning(path: Option<&Path>) -> Result<bool, Failure> {
+        let path = path.ok_or_else(no_home)?;
+        let removed = [Language::ChineseSimplified, Language::ChineseTraditional]
+            .map(|script| remove(&easime_config::chinese_learning_path(path, script)));
+        let [simplified, traditional] = removed;
+        Ok(simplified? | traditional?)
     }
 
     pub fn set_indicator_box(&mut self, shown: bool) -> Result<(), Failure> {
@@ -716,6 +747,15 @@ fn save_changes(path: &Path, next: &Config) -> Result<(), Failure> {
         );
     }
 
+    if on_disk.chinese.learning != next.chinese.learning {
+        let on = next.chinese.learning;
+        set(&mut doc, "chinese", "learning", Value::from(on));
+    }
+    if on_disk.chinese.punctuation_style != next.chinese.punctuation_style {
+        let code = chinese_punctuation_code(next.chinese.punctuation_style);
+        set(&mut doc, "chinese", "punctuation_style", Value::from(code));
+    }
+
     if on_disk.appearance.indicator_box != next.appearance.indicator_box {
         let shown = next.appearance.indicator_box;
         set(&mut doc, "appearance", "indicator_box", Value::from(shown));
@@ -823,6 +863,19 @@ fn write_atomic(path: &Path, text: &str) -> Result<(), Failure> {
         fs::rename(&tmp, &target)
     };
     write().map_err(|e| Failure::new(FailureKind::WriteFailed, e.to_string()))
+}
+
+fn no_home() -> Failure {
+    Failure::new(FailureKind::NoHome, "no home directory")
+}
+
+/// Delete a file; whether there was one.
+fn remove(path: &Path) -> Result<bool, Failure> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(Failure::new(FailureKind::WriteFailed, e.to_string())),
+    }
 }
 
 #[cfg(test)]
@@ -1092,18 +1145,21 @@ extra = \"keep me\"
     }
 
     #[test]
-    fn languages_without_an_engine_are_not_listed_or_offered() {
+    fn english_is_not_listed_or_offered() {
         let dir = TempDir::new();
         dir.write("[languages]\nenabled = [\"chinese_simplified\", \"japanese\", \"english\"]\n");
         let mut model = open(&dir);
-        assert_eq!(model.languages(), [Language::Japanese]);
-        for language in [Language::ChineseSimplified, Language::ChineseTraditional] {
-            let err = model.set_language_enabled(language, true).unwrap_err();
-            assert_eq!(err.kind, FailureKind::Invalid);
-        }
+        assert_eq!(
+            model.languages(),
+            [Language::ChineseSimplified, Language::Japanese]
+        );
+        let err = model
+            .set_language_enabled(Language::English, true)
+            .unwrap_err();
+        assert_eq!(err.kind, FailureKind::Invalid);
         // Hand-written entries stay in the file when something else changes.
         model.set_language_enabled(Language::Korean, true).unwrap();
-        assert!(dir.read().contains("\"chinese_simplified\""));
+        assert!(dir.read().contains("\"english\""));
     }
 
     #[test]
@@ -1188,6 +1244,45 @@ extra = \"keep me\"
         assert_eq!(language_from_code("klingon"), None);
         assert_eq!(toggle_key_from_code("capslock"), None);
         assert_eq!(backspace_from_code("word"), None);
+    }
+
+    #[test]
+    fn chinese_settings_save_and_both_histories_are_cleared() {
+        let dir = TempDir::new();
+        let mut model = open(&dir);
+        model.set_chinese_learning(false).unwrap();
+        model
+            .set_chinese_punctuation_style(ChinesePunctuationStyle::Ascii)
+            .unwrap();
+        assert_eq!(
+            dir.read(),
+            "[chinese]\nlearning = false\npunctuation_style = \"ascii\"\n"
+        );
+        let reread = open(&dir).config().chinese.clone();
+        assert!(!reread.learning);
+        assert_eq!(reread.punctuation_style, ChinesePunctuationStyle::Ascii);
+        for style in [
+            ChinesePunctuationStyle::Chinese,
+            ChinesePunctuationStyle::Ascii,
+        ] {
+            assert_eq!(
+                chinese_punctuation_from_code(chinese_punctuation_code(style)),
+                Some(style)
+            );
+        }
+
+        let japanese = dir.file().with_file_name("japanese-learning.tsv");
+        fs::write(&japanese, "kept").unwrap();
+        assert!(!Model::clear_chinese_learning(Some(&japanese)).unwrap());
+        let histories = [Language::ChineseSimplified, Language::ChineseTraditional]
+            .map(|script| easime_config::chinese_learning_path(&japanese, script));
+        for history in &histories {
+            fs::write(history, "x").unwrap();
+        }
+        assert!(Model::clear_chinese_learning(Some(&japanese)).unwrap());
+        assert!(histories.iter().all(|history| !history.exists()));
+        assert!(japanese.exists(), "the Japanese one is not touched");
+        assert!(Model::clear_chinese_learning(None).is_err());
     }
 
     #[test]

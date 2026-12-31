@@ -6,7 +6,7 @@
     wix build -arch x64 -ext WixToolset.UI.wixext \
       -d Version=0.1.0 -d Binaries=<dir with easime-cli.exe> -d TsfDll=<frontend_tsf.dll, built with the dll profile> \
       -d TsfDll32=<frontend_tsf.dll built for i686-pc-windows-msvc with the dll profile> \
-      -d Dictionary=<mozc.bin from scripts/build-dictionary.sh mozc> -d Root=<repository root> \
+      -d Dictionaries=<target\dictionary, from scripts/build-dictionary.sh all> -d Root=<repository root> \
       -d SettingsExe=<easime-settings.exe from settings/windows, release build> \
       -o easime.msi packaging/windows/easime.wxs
 
@@ -20,8 +20,8 @@
       hand in Windows' settings. The features are the confirmation (the setup
       window shows them; a silent install takes the defaults) and uninstalling
       is the undo: it takes easime away again;
-    - the Japanese dictionary (Mozc) with its license files, in "dictionary"
-      next to the DLL (a feature that can be left out);
+    - the Japanese dictionary (Mozc) and the Chinese ones with their license
+      files, in "dictionary" next to the DLL (features that can be left out);
     - the settings app (WinUI 3, settings\easime-settings.exe) with a Start menu
       entry "easime". It needs Microsoft's Windows App Runtime, which easime does
       not redistribute (docs/decisions.md, "설정 GUI"): without it the app asks
@@ -60,7 +60,7 @@
     <SummaryInformation Description="easime: Easy Eastern Asian IME (early test build of the Windows input method)" />
     <Icon Id="EasimeIcon" SourceFile="$(Root)/data/icons/easime.ico" />
     <Property Id="ARPPRODUCTICON" Value="EasimeIcon" />
-    <Property Id="ARPCOMMENTS" Value="Early test build of the Windows input method (Korean). Switched on for the user who installed it, under Korean." />
+    <Property Id="ARPCOMMENTS" Value="Early test build of the Windows input method (Korean, Japanese, Chinese). Switched on for the user who installed it, under Korean." />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/noctilane/easime" />
 
     <!-- A newer version replaces an older one (the old one is removed first,
@@ -122,13 +122,25 @@
              (crates/frontend-tsf/src/install.rs). -->
         <Directory Id="DictionaryFolder" Name="dictionary">
           <Component Id="Dictionary">
-            <File Id="MozcDictionary" Name="mozc.bin" Source="$(Dictionary)" />
+            <File Id="MozcDictionary" Name="mozc.bin" Source="$(Dictionaries)/mozc.bin" />
           </Component>
           <Component Id="DictionaryLicense">
             <File Id="MozcLicense" Name="mozc-LICENSE.txt" Source="$(Root)/data/mozc/LICENSE" />
           </Component>
           <Component Id="DictionaryNotice">
             <File Id="MozcNotice" Name="mozc-dictionary_oss-README.txt" Source="$(Root)/data/mozc/dictionary_oss-README.txt" />
+          </Component>
+          <Component Id="ChineseSimplified">
+            <File Id="ChineseSimplifiedDictionary" Name="chinese-simplified.pinyin" Source="$(Dictionaries)/chinese-simplified.pinyin" />
+          </Component>
+          <Component Id="ChineseTraditional">
+            <File Id="ChineseTraditionalDictionary" Name="chinese-traditional.pinyin" Source="$(Dictionaries)/chinese-traditional.pinyin" />
+          </Component>
+          <Component Id="PinyinNotice">
+            <File Id="AospPinyinNotice" Name="aosp-pinyin-NOTICE.txt" Source="$(Root)/data/aosp-pinyin/NOTICE" />
+          </Component>
+          <Component Id="OpenCcLicense">
+            <File Id="OpenCcLicenseFile" Name="opencc-LICENSE.txt" Source="$(Root)/data/opencc/LICENSE" />
           </Component>
         </Directory>
         <!-- Only with ADDLOCAL=ALL (or ADDLOCAL=Main,AddToPath): the folder is
@@ -169,12 +181,19 @@
         <ComponentRef Id="KeyboardMarker" />
       </Feature>
       <!-- On by default; about 36 MB. Japanese is typed once it is turned on
-           in the settings (config.toml until the settings app exists). -->
+           in the settings. -->
       <Feature Id="JapaneseDictionary" Title="Japanese dictionary" Level="1" AllowAdvertise="no"
                Description="Kanji conversion data for typing Japanese (the Mozc dictionary, about 36 MB). Without it, Japanese converts to kana only.">
         <ComponentRef Id="Dictionary" />
         <ComponentRef Id="DictionaryLicense" />
         <ComponentRef Id="DictionaryNotice" />
+      </Feature>
+      <Feature Id="ChineseDictionaries" Title="Chinese dictionaries" Level="1" AllowAdvertise="no"
+               Description="Words for typing Chinese in pinyin, simplified and traditional (about 2 MB). Without them, pinyin stays letters.">
+        <ComponentRef Id="ChineseSimplified" />
+        <ComponentRef Id="ChineseTraditional" />
+        <ComponentRef Id="PinyinNotice" />
+        <ComponentRef Id="OpenCcLicense" />
       </Feature>
       <Feature Id="AddToPath" Title="Add easime to the PATH" Level="2" AllowAdvertise="no"
                Description="Lets you run the terminal demo (easime-cli) from any terminal.">
@@ -238,7 +257,9 @@
            registers and switches on easime again (taking away what an earlier
            build switched on), and taking the user's entry away in between could
            reorder their input methods. -->
-      <Custom Action="DisableKeyboard" Before="UnregisterTextService32" Condition="&amp;Keyboard=2 AND !Keyboard=3 AND NOT UPGRADINGPRODUCTCODE" />
+      <!-- With all of easime also when the keyboard feature was not chosen: the
+           user may have switched easime on in its settings app or in Windows. -->
+      <Custom Action="DisableKeyboard" Before="UnregisterTextService32" Condition="((&amp;Keyboard=2 AND !Keyboard=3) OR (&amp;Main=2 AND !Main=3)) AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="UnregisterTextService32" Before="UnregisterTextService" Condition="&amp;Main=2 AND !Main=3 AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="UnregisterTextService" Before="RemoveFiles" Condition="&amp;Main=2 AND !Main=3 AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>

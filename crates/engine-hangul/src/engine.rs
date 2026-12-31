@@ -234,6 +234,11 @@ impl InputEngine for HangulEngine {
         }
     }
 
+    fn withdraw_candidates(&mut self) -> EngineOutput {
+        self.conversion = None;
+        self.output(String::new(), true)
+    }
+
     fn reset(&mut self) {
         self.conversion = None;
         self.composer.reset();

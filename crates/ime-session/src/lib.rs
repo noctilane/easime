@@ -12,7 +12,7 @@
 //!   focus without losing text.
 //! * [`toggle`]: which presses of the switch key (Hangul key, tapped right Alt)
 //!   switch language.
-//! * [`dictionary`]: the Japanese dictionary, opened once and shared.
+//! * [`dictionary`]: the dictionaries, each opened once and shared.
 //! * [`indicator`]: the letter and the name that stand for a language.
 //! * [`reload`]: noticing a changed settings file without an OS watcher API (for
 //!   frontends that cannot or should not watch files).
@@ -31,7 +31,7 @@ pub mod theme;
 pub mod toggle;
 
 pub use clipboard::{ClipboardHistory, ClipboardPopup, ClipboardStrings, MAX_CLIPBOARD_ITEMS};
-pub use dictionary::JapaneseDictionary;
+pub use dictionary::Dictionaries;
 pub use reload::ConfigReloader;
 pub use session::{LogFn, Session};
 pub use theme::{Palette, Rgb};

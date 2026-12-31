@@ -4,9 +4,9 @@
 
 use crate::activation::{Activation, State};
 use crate::model::{
-    Failure, FailureKind, Model, backspace_code, initial_language_code, japanese_kana_mode_code,
-    japanese_punctuation_code, language_code, switch_mode_code, theme_mode_code, toggle_key_code,
-    ui_language_code, ui_scale_code,
+    Failure, FailureKind, Model, backspace_code, chinese_punctuation_code, initial_language_code,
+    japanese_kana_mode_code, japanese_punctuation_code, language_code, switch_mode_code,
+    theme_mode_code, toggle_key_code, ui_language_code, ui_scale_code,
 };
 
 /// The code QML switches on for a failure.
@@ -87,6 +87,8 @@ pub struct View {
     pub japanese_punctuation_style: String,
     pub japanese_commit_punctuation: bool,
     pub japanese_quick_conversion_keys: bool,
+    pub chinese_learning: bool,
+    pub chinese_punctuation_style: String,
     pub indicator_box: bool,
     pub indicator_ms: i32,
     pub theme_mode: String,
@@ -133,6 +135,9 @@ impl View {
             .to_owned(),
             japanese_commit_punctuation: config.japanese.commit_punctuation,
             japanese_quick_conversion_keys: config.japanese.quick_conversion_keys,
+            chinese_learning: config.chinese.learning,
+            chinese_punctuation_style: chinese_punctuation_code(config.chinese.punctuation_style)
+                .to_owned(),
             indicator_box: config.appearance.indicator_box,
             indicator_ms: i32::try_from(config.appearance.indicator_ms).unwrap_or(i32::MAX),
             theme_mode: theme_mode_code(config.appearance.theme).to_owned(),
@@ -183,6 +188,8 @@ mod tests {
         assert_eq!(view.japanese_punctuation_style, "japanese");
         assert!(view.japanese_commit_punctuation);
         assert!(view.japanese_quick_conversion_keys);
+        assert!(view.chinese_learning);
+        assert_eq!(view.chinese_punctuation_style, "chinese");
         assert!(view.indicator_box);
         assert_eq!(view.indicator_ms, 1000);
         assert_eq!(view.theme_mode, "system");

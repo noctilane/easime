@@ -43,53 +43,8 @@ if [ "$#" -ne 1 ] || [ -z "$1" ]; then
     echo "usage: $0 DEST_DIR" >&2
     exit 2
 fi
-dest=$1
+. "$(dirname "$0")/fetch-verified.sh"
 
-fail() {
-    echo "fetch-mozc-dictionary: $*" >&2
-    exit 1
-}
+fetch_verified "$1" "$BASE" "$FILES"
 
-if command -v sha256sum >/dev/null 2>&1; then
-    sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
-elif command -v shasum >/dev/null 2>&1; then
-    sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
-else
-    fail "need sha256sum or shasum"
-fi
-command -v curl >/dev/null 2>&1 || fail "need curl"
-
-mkdir -p "$dest"
-tmp=$(mktemp -d "$dest/.fetch.XXXXXX") || fail "cannot create a temp dir in $dest"
-trap 'rm -rf "$tmp"' EXIT INT TERM
-
-# Phase 1: download and verify everything into the temp dir.
-while read -r path sum; do
-    [ -n "$path" ] || continue
-    name=$(basename "$path")
-    if [ -f "$dest/$name" ] && [ "$(sha256_of "$dest/$name")" = "$sum" ]; then
-        echo "ok (already present) $name"
-        continue
-    fi
-    echo "downloading $name"
-    case "$BASE" in
-        https://*) curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$tmp/$name" "$BASE/$path" ;;
-        *) curl -fsSL --retry 3 -o "$tmp/$name" "$BASE/$path" ;;
-    esac || fail "download failed: $BASE/$path"
-    actual=$(sha256_of "$tmp/$name")
-    if [ "$actual" != "$sum" ]; then
-        rm -f "$tmp/$name"
-        fail "checksum mismatch for $name: expected $sum, got $actual; refusing to use it"
-    fi
-    echo "ok (verified) $name"
-done <<EOF
-$FILES
-EOF
-
-# Phase 2: move the verified downloads into place.
-for file in "$tmp"/*; do
-    [ -f "$file" ] || continue
-    mv -f "$file" "$dest/$(basename "$file")"
-done
-
-echo "Mozc dictionary files (commit $MOZC_COMMIT) are in $dest"
+echo "Mozc dictionary files (commit $MOZC_COMMIT) are in $1"

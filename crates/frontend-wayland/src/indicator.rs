@@ -15,14 +15,12 @@ use ime_session::Palette;
 /// Edge length of the box in logical pixels.
 pub const BOX_SIZE: u32 = 48;
 
-/// Background: dark and translucent (straight, not premultiplied, RGBA).
-const BACKGROUND: [u8; 4] = [0x20, 0x22, 0x26, 0xE0];
-/// Background for the task bar icon: dark and nearly opaque for crisp contrast.
-const TRAY_BACKGROUND: [u8; 4] = [0x20, 0x24, 0x2C, 0xF8];
-/// Subtle border on the task bar icon so the badge stands out on dark panels.
-const TRAY_BORDER: [u8; 4] = [0x60, 0x68, 0x78, 0x90];
-/// Glyph colour: light.
-const FOREGROUND: [u8; 3] = [0xF2, 0xF2, 0xF2];
+/// Opacity of the box: slightly see-through.
+const BOX_ALPHA: u8 = 0xE0;
+/// Opacity of the task bar icon: nearly opaque for crisp contrast, with a
+/// subtle border so the badge stands out on dark panels.
+const TRAY_ALPHA: u8 = 0xF8;
+const TRAY_BORDER_ALPHA: u8 = 0x90;
 /// Corner radius as a fraction of the box size.
 const RADIUS: f32 = 0.22;
 /// Corner radius for the task bar badge.
@@ -65,10 +63,15 @@ impl Bitmap {
         self.data.as_chunks::<4>().0.iter().any(|p| p[3] != 0)
     }
 
-    /// Number of pixels brighter than the box background, i.e. belonging to
-    /// the glyph (or its anti-aliased edge).
+    /// Number of pixels brighter than the dark box and its frame, i.e.
+    /// belonging to the glyph (or its anti-aliased edge).
     pub fn glyph_pixels(&self) -> usize {
-        let bg_light = BACKGROUND[0].max(BACKGROUND[1]).max(BACKGROUND[2]) as u32 + 16;
+        let dark = Palette::dark();
+        let frame = [dark.surface, dark.border]
+            .into_iter()
+            .flat_map(|color| color.to_array())
+            .fold(0, u8::max);
+        let bg_light = u32::from(frame) + 16;
         self.data
             .as_chunks::<4>()
             .0
@@ -107,36 +110,69 @@ fn box_sdf(px: f32, py: f32, size: f32, radius: f32) -> f32 {
     outside + qx.max(qy).min(0.0) - radius
 }
 
-/// Coverage (0..=1) of the pixel centred at (px, py) by a rounded square of
-/// edge `size`, from a signed distance estimate.
-fn box_coverage(px: f32, py: f32, size: f32, radius: f32) -> f32 {
-    (0.5 - box_sdf(px, py, size, radius)).clamp(0.0, 1.0)
+/// The two places a box is drawn for: how round, how opaque and how framed.
+struct Shape {
+    radius: f32,
+    /// Opacity of the inside and of the frame.
+    alpha: (f32, f32),
+    /// Thickness of the frame in pixels.
+    stroke: f32,
 }
 
-/// Draw the box with `glyph` in it. `font` may be `None`, or lack the glyph;
-/// the box is then drawn without a glyph.
-pub fn render<F: Font>(glyph: char, font: Option<&F>, size: u32) -> Bitmap {
-    let size = size.max(8);
-    let stride = size * 4;
-    let mut data = vec![0u8; (stride * size) as usize];
-
-    // Background with anti-aliased rounded corners, premultiplied.
-    let radius = size as f32 * RADIUS;
-    for y in 0..size {
-        for x in 0..size {
-            let c = box_coverage(x as f32 + 0.5, y as f32 + 0.5, size as f32, radius);
-            let a = BACKGROUND[3] as f32 / 255.0 * c;
-            let i = (y * stride + x * 4) as usize;
-            data[i] = (BACKGROUND[2] as f32 * a).round() as u8;
-            data[i + 1] = (BACKGROUND[1] as f32 * a).round() as u8;
-            data[i + 2] = (BACKGROUND[0] as f32 * a).round() as u8;
-            data[i + 3] = (a * 255.0).round() as u8;
+impl Shape {
+    /// The box next to the text cursor.
+    fn cursor(size: u32, palette: &Palette) -> Self {
+        let scale = (size / BOX_SIZE).max(1);
+        Self {
+            radius: RADIUS,
+            alpha: opacity(palette, BOX_ALPHA, BOX_ALPHA),
+            stroke: (scale * if palette.high_contrast { 2 } else { 1 }) as f32,
         }
     }
 
-    if let Some(font) = font {
-        let scale = PxScale::from(size as f32 * GLYPH_SIZE);
-        draw_glyph(&mut data, size, glyph, font, scale, FOREGROUND);
+    /// The task bar icon.
+    fn tray(palette: &Palette) -> Self {
+        Self {
+            radius: TRAY_RADIUS,
+            alpha: opacity(palette, TRAY_ALPHA, TRAY_BORDER_ALPHA),
+            stroke: if palette.high_contrast { 2.0 } else { 1.0 },
+        }
+    }
+}
+
+/// High contrast is never see-through.
+fn opacity(palette: &Palette, inside: u8, frame: u8) -> (f32, f32) {
+    if palette.high_contrast {
+        (1.0, 1.0)
+    } else {
+        (f32::from(inside) / 255.0, f32::from(frame) / 255.0)
+    }
+}
+
+/// An empty box of `size` pixels, with anti-aliased corners.
+fn rounded_box(size: u32, shape: &Shape, palette: &Palette) -> Bitmap {
+    let stride = size * 4;
+    let mut data = vec![0u8; (stride * size) as usize];
+    let radius = size as f32 * shape.radius;
+    let (surface, frame) = (palette.surface.to_array(), palette.border.to_array());
+    for y in 0..size {
+        for x in 0..size {
+            let sdf = box_sdf(x as f32 + 0.5, y as f32 + 0.5, size as f32, radius);
+            let outer = (0.5 - sdf).clamp(0.0, 1.0);
+            let inner = (0.5 - (sdf + shape.stroke)).clamp(0.0, 1.0);
+            let inside = shape.alpha.0 * inner;
+            let edge = shape.alpha.1 * (outer - inner).clamp(0.0, 1.0);
+
+            let i = (y * stride + x * 4) as usize;
+            let alpha = ((inside + edge).clamp(0.0, 1.0) * 255.0).round();
+            // Blue, green, red: premultiplied, so never above the alpha.
+            for channel in 0..3 {
+                let value =
+                    f32::from(surface[2 - channel]) * inside + f32::from(frame[2 - channel]) * edge;
+                data[i + channel] = value.round().clamp(0.0, alpha) as u8;
+            }
+            data[i + 3] = alpha as u8;
+        }
     }
     Bitmap {
         width: size,
@@ -146,44 +182,8 @@ pub fn render<F: Font>(glyph: char, font: Option<&F>, size: u32) -> Bitmap {
     }
 }
 
-fn fill_rounded_box(
-    size: u32,
-    radius_fraction: f32,
-    bg_alpha: f32,
-    bd_alpha: f32,
-    stroke: f32,
-    palette: &Palette,
-) -> Vec<u8> {
-    let stride = size * 4;
-    let mut data = vec![0u8; (stride * size) as usize];
-    let radius = size as f32 * radius_fraction;
-    for y in 0..size {
-        for x in 0..size {
-            let sdf = box_sdf(x as f32 + 0.5, y as f32 + 0.5, size as f32, radius);
-            let outer = (0.5 - sdf).clamp(0.0, 1.0);
-            let inner = (0.5 - (sdf + stroke)).clamp(0.0, 1.0);
-            let border = (outer - inner).clamp(0.0, 1.0);
-
-            let bg_a = bg_alpha * inner;
-            let bd_a = bd_alpha * border;
-            let a = (bg_a + bd_a).clamp(0.0, 1.0);
-            let a_u8 = (a * 255.0).round().clamp(0.0, 255.0) as u8;
-            let max_rgb = f32::from(a_u8);
-            let r = f32::from(palette.surface.r) * bg_a + f32::from(palette.border.r) * bd_a;
-            let g = f32::from(palette.surface.g) * bg_a + f32::from(palette.border.g) * bd_a;
-            let b = f32::from(palette.surface.b) * bg_a + f32::from(palette.border.b) * bd_a;
-
-            let i = (y * stride + x * 4) as usize;
-            data[i] = b.round().clamp(0.0, max_rgb) as u8;
-            data[i + 1] = g.round().clamp(0.0, max_rgb) as u8;
-            data[i + 2] = r.round().clamp(0.0, max_rgb) as u8;
-            data[i + 3] = a_u8;
-        }
-    }
-    data
-}
-
-/// Draw the indicator box with colors and border contrast from `palette`.
+/// Draw the indicator box with `glyph` in it, in the colours of `palette`.
+/// `font` may be `None`, or lack the glyph; the box is then empty.
 pub fn render_with_palette<F: Font>(
     glyph: char,
     font: Option<&F>,
@@ -191,25 +191,12 @@ pub fn render_with_palette<F: Font>(
     palette: &Palette,
 ) -> Bitmap {
     let size = size.max(8);
-    let stride = size * 4;
-    let alpha = if palette.high_contrast {
-        1.0
-    } else {
-        BACKGROUND[3] as f32 / 255.0
-    };
-    let stroke = ((size / BOX_SIZE).max(1) * if palette.high_contrast { 2 } else { 1 }) as f32;
-    let mut data = fill_rounded_box(size, RADIUS, alpha, alpha, stroke, palette);
-
+    let mut bitmap = rounded_box(size, &Shape::cursor(size, palette), palette);
     if let Some(font) = font {
         let scale = PxScale::from(size as f32 * GLYPH_SIZE);
-        draw_glyph(&mut data, size, glyph, font, scale, palette.text.to_array());
+        draw_glyph(&mut bitmap, glyph, font, scale, palette.text.to_array());
     }
-    Bitmap {
-        width: size,
-        height: size,
-        stride,
-        data,
-    }
+    bitmap
 }
 
 /// Draw the indicator box with a short ASCII fallback label (e.g. `"KO"`, `"JA"`)
@@ -221,35 +208,18 @@ pub fn render_label_with_palette<F: Font>(
     palette: &Palette,
 ) -> Bitmap {
     let size = size.max(8);
-    let stride = size * 4;
-    let alpha = if palette.high_contrast {
-        1.0
-    } else {
-        BACKGROUND[3] as f32 / 255.0
-    };
-    let stroke = ((size / BOX_SIZE).max(1) * if palette.high_contrast { 2 } else { 1 }) as f32;
-    let mut data = fill_rounded_box(size, RADIUS, alpha, alpha, stroke, palette);
-    draw_label(&mut data, size, label, font, 0.72, palette.text.to_array());
-    Bitmap {
-        width: size,
-        height: size,
-        stride,
-        data,
-    }
+    let mut bitmap = rounded_box(size, &Shape::cursor(size, palette), palette);
+    draw_label(&mut bitmap, label, font, 0.72, palette.text.to_array());
+    bitmap
 }
 
-/// Draw the task bar badge with `glyph` in it using the default dark palette.
+/// Draw the task bar badge with `glyph` in it, in the colours of `palette`.
 ///
-/// Unlike the 48×48 cursor-adjacent popup (`render`), the task bar icon is
-/// shown at 16–24 px alongside full-bleed system tray icons. It therefore
-/// scales the glyph so its actual ink bounding box fills [`TRAY_INK_FRACTION`]
-/// of the badge, uses pure white ink, and adds a subtle 1 px border so the
-/// badge remains distinct on dark panels.
-pub fn render_tray<F: Font>(glyph: char, font: Option<&F>, size: u32) -> Bitmap {
-    render_tray_with_palette(glyph, font, size, &Palette::dark())
-}
-
-/// Draw the task bar badge with colors and border contrast from `palette`.
+/// Unlike the 48×48 cursor-adjacent box, the task bar icon is shown at
+/// 16–24 px alongside full-bleed system tray icons. It therefore scales the
+/// glyph so its actual ink bounding box fills [`TRAY_INK_FRACTION`] of the
+/// badge, and adds a subtle 1 px border so the badge remains distinct on dark
+/// panels.
 pub fn render_tray_with_palette<F: Font>(
     glyph: char,
     font: Option<&F>,
@@ -257,30 +227,12 @@ pub fn render_tray_with_palette<F: Font>(
     palette: &Palette,
 ) -> Bitmap {
     let size = size.max(8);
-    let stride = size * 4;
-    let bg_alpha = if palette.high_contrast {
-        1.0
-    } else {
-        TRAY_BACKGROUND[3] as f32 / 255.0
-    };
-    let bd_alpha = if palette.high_contrast {
-        1.0
-    } else {
-        TRAY_BORDER[3] as f32 / 255.0
-    };
-    let stroke = if palette.high_contrast { 2.0 } else { 1.0 };
-    let mut data = fill_rounded_box(size, TRAY_RADIUS, bg_alpha, bd_alpha, stroke, palette);
-
+    let mut bitmap = rounded_box(size, &Shape::tray(palette), palette);
     if let Some(font) = font {
         let scale = tray_glyph_scale(glyph, font, size);
-        draw_glyph(&mut data, size, glyph, font, scale, palette.text.to_array());
+        draw_glyph(&mut bitmap, glyph, font, scale, palette.text.to_array());
     }
-    Bitmap {
-        width: size,
-        height: size,
-        stride,
-        data,
-    }
+    bitmap
 }
 
 /// Draw the task bar badge with a short ASCII fallback label (e.g. `"KO"`, `"JA"`).
@@ -291,33 +243,10 @@ pub fn render_tray_label_with_palette<F: Font>(
     palette: &Palette,
 ) -> Bitmap {
     let size = size.max(8);
-    let stride = size * 4;
-    let bg_alpha = if palette.high_contrast {
-        1.0
-    } else {
-        TRAY_BACKGROUND[3] as f32 / 255.0
-    };
-    let bd_alpha = if palette.high_contrast {
-        1.0
-    } else {
-        TRAY_BORDER[3] as f32 / 255.0
-    };
-    let stroke = if palette.high_contrast { 2.0 } else { 1.0 };
-    let mut data = fill_rounded_box(size, TRAY_RADIUS, bg_alpha, bd_alpha, stroke, palette);
-    draw_label(
-        &mut data,
-        size,
-        label,
-        font,
-        TRAY_INK_FRACTION,
-        palette.text.to_array(),
-    );
-    Bitmap {
-        width: size,
-        height: size,
-        stride,
-        data,
-    }
+    let mut bitmap = rounded_box(size, &Shape::tray(palette), palette);
+    let ink = palette.text.to_array();
+    draw_label(&mut bitmap, label, font, TRAY_INK_FRACTION, ink);
+    bitmap
 }
 
 /// Choose a `PxScale` so the glyph's actual ink bounding box fills
@@ -341,8 +270,7 @@ fn tray_glyph_scale<F: Font>(glyph: char, font: &F, size: u32) -> PxScale {
 
 /// Composite a short string centred on its combined ink bounds over the box.
 fn draw_label<F: Font>(
-    data: &mut [u8],
-    size: u32,
+    bitmap: &mut Bitmap,
     label: &str,
     font: &F,
     target_fraction: f32,
@@ -357,6 +285,7 @@ fn draw_label<F: Font>(
     if ids.is_empty() {
         return;
     }
+    let size = bitmap.width;
     let ref_px = size as f32;
     let measure_bounds = |scale: PxScale| {
         let scaled = font.as_scaled(scale);
@@ -399,19 +328,19 @@ fn draw_label<F: Font>(
         else {
             continue;
         };
-        composite_outline(data, size, &outlined, foreground);
+        composite_outline(bitmap, &outlined, foreground);
     }
 }
 
 /// Composite the glyph, centred on its ink bounds, over the background.
 fn draw_glyph<F: Font>(
-    data: &mut [u8],
-    size: u32,
+    bitmap: &mut Bitmap,
     glyph: char,
     font: &F,
     scale: PxScale,
     foreground: [u8; 3],
 ) {
+    let size = bitmap.width;
     let id = font.glyph_id(glyph);
     // Glyph 0 is ".notdef" (the "tofu" box): better to show nothing.
     if id.0 == 0 {
@@ -436,15 +365,12 @@ fn draw_glyph<F: Font>(
     let Some(outlined) = font.outline_glyph(placed) else {
         return;
     };
-    composite_outline(data, size, &outlined, foreground);
+    composite_outline(bitmap, &outlined, foreground);
 }
 
-fn composite_outline(
-    data: &mut [u8],
-    size: u32,
-    outlined: &ab_glyph::OutlinedGlyph,
-    foreground: [u8; 3],
-) {
+fn composite_outline(bitmap: &mut Bitmap, outlined: &ab_glyph::OutlinedGlyph, foreground: [u8; 3]) {
+    let size = bitmap.width;
+    let data = &mut bitmap.data;
     let bounds = outlined.px_bounds();
     outlined.draw(|gx, gy, coverage| {
         let x = bounds.min.x.floor() as i64 + gx as i64;
@@ -471,6 +397,13 @@ fn composite_outline(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The dark palette's box, without its frame.
+    const BACKGROUND: [u8; 4] = [0x20, 0x22, 0x26, BOX_ALPHA];
+
+    fn render<F: Font>(glyph: char, font: Option<&F>, size: u32) -> Bitmap {
+        render_with_palette(glyph, font, size, &Palette::dark())
+    }
     use ab_glyph::FontVec;
     use ime_core::Language;
 
@@ -560,8 +493,11 @@ mod tests {
     }
 
     /// A system font with `ch`, or `None` (then the test skips itself).
-    fn any_system_font(ch: char) -> Option<FontVec> {
-        let found = crate::font::find_font(ch);
+    fn any_system_font(ch: char) -> Option<crate::font::SystemFont> {
+        let found = crate::font::font_order(Language::English)
+            .into_iter()
+            .find(|&language| glyph_for(language) == ch)
+            .and_then(|language| crate::font::Fonts::system().font_for(language, ch));
         if found.is_none() {
             eprintln!("SKIPPED: no installed font contains {ch:?}; glyph pixels not checked");
         }
@@ -615,7 +551,7 @@ mod tests {
         };
         for size in [16, 22, 24, 32] {
             let popup = render('A', Some(&font), size);
-            let tray = render_tray('A', Some(&font), size);
+            let tray = render_tray_with_palette('A', Some(&font), size, &Palette::dark());
             assert!(
                 tray.glyph_pixels() > popup.glyph_pixels(),
                 "size {size}: tray={} popup={}",

@@ -5,11 +5,12 @@
 //! from being lost when the language, the settings or the focus change. A
 //! frontend creates one, feeds it keys and shows what comes back.
 
-use crate::dictionary::JapaneseDictionary;
+use crate::dictionary::Dictionaries;
 use easime_config::{
-    BackspaceUnit, Config, InitialLanguage, Japanese, JapaneseKanaMode, JapanesePunctuationStyle,
-    Korean,
+    BackspaceUnit, Chinese, ChinesePunctuationStyle, Config, InitialLanguage, Japanese,
+    JapaneseKanaMode, JapanesePunctuationStyle, Korean,
 };
+use engine_chinese::{ChineseEngine, Script};
 use engine_hangul::{BackspaceMode, HangulEngine};
 use engine_japanese::{JapaneseEngine, KanaMode, PunctuationStyle};
 use ime_core::{
@@ -26,7 +27,7 @@ pub struct Session {
     /// Which language is active and what the switch key moves to next.
     switcher: LanguageSwitcher,
     /// Kept for engines built when the settings change.
-    dictionary: JapaneseDictionary,
+    dictionaries: Dictionaries,
     /// The languages that match the system language, read once: it cannot
     /// change while the process runs.
     system: Vec<Language>,
@@ -35,7 +36,9 @@ pub struct Session {
     applied_languages: Vec<Language>,
     applied_korean: Korean,
     applied_japanese: Japanese,
+    applied_chinese: Chinese,
     applied_page_size: usize,
+    /// Where Japanese choices are remembered; the Chinese files are next to it.
     learning_path: Option<std::path::PathBuf>,
     /// Candidate list from the active engine's latest output, if any.
     candidates: Option<CandidateList>,
@@ -47,10 +50,10 @@ pub struct Session {
 impl Session {
     /// A session for `config`. Languages the user has not chosen follow the
     /// system language (`easime_config::system_languages`).
-    pub fn new(config: &Config, dictionary: JapaneseDictionary, log: LogFn) -> Self {
+    pub fn new(config: &Config, dictionaries: Dictionaries, log: LogFn) -> Self {
         Self::with_system_languages_and_learning(
             config,
-            dictionary,
+            dictionaries,
             log,
             &easime_config::system_languages(),
             easime_config::learning_path(),
@@ -61,18 +64,19 @@ impl Session {
     /// given instead of read from the environment (tests).
     pub fn with_system_languages(
         config: &Config,
-        dictionary: JapaneseDictionary,
+        dictionaries: Dictionaries,
         log: LogFn,
         system: &[Language],
     ) -> Self {
-        Self::with_system_languages_and_learning(config, dictionary, log, system, None)
+        Self::with_system_languages_and_learning(config, dictionaries, log, system, None)
     }
 
     /// Like [`Session::with_system_languages`], with an explicit local path for
-    /// Japanese candidate learning.
+    /// Japanese candidate learning (Chinese learning goes next to it, see
+    /// [`easime_config::chinese_learning_path`]).
     pub fn with_system_languages_and_learning(
         config: &Config,
-        mut dictionary: JapaneseDictionary,
+        mut dictionaries: Dictionaries,
         log: LogFn,
         system: &[Language],
         learning_path: Option<std::path::PathBuf>,
@@ -80,10 +84,11 @@ impl Session {
         let applied_languages = config.languages.resolved(system);
         let applied_korean = config.korean.clone();
         let applied_japanese = config.japanese.clone();
+        let applied_chinese = config.chinese.clone();
         let applied_page_size = config.appearance.clamped_page_size();
         let (engines, mut switcher) = build_engines(
             config,
-            &mut dictionary,
+            &mut dictionaries,
             learning_path.as_deref(),
             &*log,
             &applied_languages,
@@ -94,11 +99,12 @@ impl Session {
         Self {
             engines,
             switcher,
-            dictionary,
+            dictionaries,
             system: system.to_vec(),
             applied_languages,
             applied_korean,
             applied_japanese,
+            applied_chinese,
             applied_page_size,
             learning_path,
             candidates: None,
@@ -119,6 +125,7 @@ impl Session {
         if resolved == self.applied_languages
             && config.korean == self.applied_korean
             && config.japanese == self.applied_japanese
+            && config.chinese == self.applied_chinese
             && page_size == self.applied_page_size
         {
             self.switcher.set_mode(config.languages.switch);
@@ -129,7 +136,7 @@ impl Session {
         let last = self.switcher.last();
         let (engines, mut switcher) = build_engines(
             config,
-            &mut self.dictionary,
+            &mut self.dictionaries,
             self.learning_path.as_deref(),
             &*self.log,
             &resolved,
@@ -143,6 +150,7 @@ impl Session {
         self.applied_languages = resolved;
         self.applied_korean = config.korean.clone();
         self.applied_japanese = config.japanese.clone();
+        self.applied_chinese = config.chinese.clone();
         self.applied_page_size = page_size;
         Some(leftover)
     }
@@ -194,8 +202,44 @@ impl Session {
     /// Give a key to the active language. `None` means English: nothing is
     /// composed and the application gets the key untouched.
     pub fn process_key(&mut self, event: KeyEvent) -> Option<EngineOutput> {
-        let was_converting = self.candidates.is_some();
         let output = self.engine().map(|engine| engine.process_key(event));
+        self.took(output)
+    }
+
+    /// [`Session::process_key`] for a place that has no candidate window, such
+    /// as the search box of the clipboard list. Candidates that are only seen
+    /// in a window (those offered while typing, and Hanja) are withdrawn there
+    /// and the text stays. A Japanese conversion goes on: its choice stands in
+    /// the text itself.
+    pub fn process_key_without_window(&mut self, event: KeyEvent) -> Option<EngineOutput> {
+        let output = self.process_key(event)?;
+        if !self
+            .candidates
+            .as_ref()
+            .is_some_and(|list| list.while_typing || list.reading.is_empty())
+        {
+            return Some(output);
+        }
+        Some(self.without_candidates(output))
+    }
+
+    /// The candidates of `output`, the engine's last answer, cannot be shown:
+    /// take the conversion back, so that nothing is chosen that the user could
+    /// not see. The text `output` finishes stays.
+    pub fn without_candidates(&mut self, output: EngineOutput) -> EngineOutput {
+        match self.cancel_conversion() {
+            Some(letters) => EngineOutput {
+                commit: output.commit + &letters.commit,
+                handled: output.handled,
+                ..letters
+            },
+            None => output,
+        }
+    }
+
+    /// Keep track of the candidates and the notice of an engine's `output`.
+    fn took(&mut self, output: Option<EngineOutput>) -> Option<EngineOutput> {
+        let was_converting = self.candidates.is_some();
         self.candidates = output.as_ref().and_then(|o| o.candidates.clone());
         self.notice = match output.as_ref() {
             Some(o) if o.notice.is_some() => o.notice,
@@ -283,10 +327,16 @@ impl Session {
         }
     }
 
-    /// Commit the currently selected candidate (as if Enter were pressed).
+    /// Take the currently selected candidate, as its key does: Enter, or Space
+    /// where candidates are offered while typing. (Chinese can go on composing
+    /// after it: the candidate may be for the first letters only.)
     pub fn commit_candidate(&mut self) -> Option<EngineOutput> {
-        self.candidates.as_ref()?;
-        self.process_key(KeyEvent::new(Key::Enter))
+        let key = if self.candidates.as_ref()?.while_typing {
+            Key::Space
+        } else {
+            Key::Enter
+        };
+        self.process_key(KeyEvent::new(key))
     }
 
     /// Jump one candidate page forward (`PageDown`) or backward (`PageUp`).
@@ -333,10 +383,13 @@ impl Session {
     }
 
     /// The candidate list could not be shown, and a selection the user cannot
-    /// see must never be made: take the conversion back as if Escape had been
-    /// pressed. The result replaces the output that carried the candidates.
+    /// see must never be made: take the conversion back and keep what was
+    /// typed ([`InputEngine::withdraw_candidates`]). The result replaces the
+    /// output that carried the candidates. `None` if there are none.
     pub fn cancel_conversion(&mut self) -> Option<EngineOutput> {
-        self.process_key(KeyEvent::new(Key::Escape))
+        self.candidates.as_ref()?;
+        let output = self.engine().map(InputEngine::withdraw_candidates);
+        self.took(output)
     }
 }
 
@@ -345,7 +398,7 @@ impl Session {
 /// Only languages that have an engine take part in the cycle.
 fn build_engines(
     config: &Config,
-    dictionary: &mut JapaneseDictionary,
+    dictionaries: &mut Dictionaries,
     learning_path: Option<&std::path::Path>,
     log: &dyn Fn(&str),
     enabled: &[Language],
@@ -361,6 +414,10 @@ fn build_engines(
     let punctuation_style = match config.japanese.punctuation_style {
         JapanesePunctuationStyle::Japanese => PunctuationStyle::Japanese,
         JapanesePunctuationStyle::Ascii => PunctuationStyle::Ascii,
+    };
+    let chinese_punctuation = match config.chinese.punctuation_style {
+        ChinesePunctuationStyle::Chinese => engine_chinese::PunctuationStyle::Chinese,
+        ChinesePunctuationStyle::Ascii => engine_chinese::PunctuationStyle::Ascii,
     };
     let page_size = config.appearance.clamped_page_size();
     let mut engines: HashMap<Language, Box<dyn InputEngine>> = HashMap::new();
@@ -387,7 +444,7 @@ fn build_engines(
                 engines.insert(
                     language,
                     Box::new(
-                        JapaneseEngine::with_dictionary(Box::new(dictionary.get(log)))
+                        JapaneseEngine::with_dictionary(Box::new(dictionaries.japanese(log)))
                             .with_kana_mode(kana_mode)
                             .with_punctuation_style(punctuation_style)
                             .with_commit_punctuation(config.japanese.commit_punctuation)
@@ -404,9 +461,26 @@ fn build_engines(
             // explicit entries silently instead of reporting it unavailable.
             Language::English => {}
             Language::ChineseSimplified | Language::ChineseTraditional => {
-                log(&format!(
-                    "language {language:?} is not available yet, ignoring"
-                ));
+                let script = if language == Language::ChineseSimplified {
+                    Script::Simplified
+                } else {
+                    Script::Traditional
+                };
+                engines.insert(
+                    language,
+                    Box::new(
+                        ChineseEngine::new(script)
+                            .with_dictionary(Box::new(dictionaries.chinese(script, log)))
+                            .with_punctuation_style(chinese_punctuation)
+                            .with_page_size(page_size)
+                            .with_learning(
+                                config.chinese.learning,
+                                learning_path.map(|japanese| {
+                                    easime_config::chinese_learning_path(japanese, language)
+                                }),
+                            ),
+                    ),
+                );
             }
         }
     }
@@ -439,9 +513,9 @@ mod tests {
         }
     }
 
-    fn dictionary() -> JapaneseDictionary {
+    fn dictionary() -> Dictionaries {
         let words: Arc<dyn Dictionary> = Arc::new(MemoryDictionary::parse("にほん\t日本\n").0);
-        JapaneseDictionary::fixed(words)
+        Dictionaries::fixed(words)
     }
 
     /// A session and what it logged.
@@ -513,17 +587,101 @@ mod tests {
         assert!(log.lock().unwrap()[0].contains("chosen in the settings"));
     }
 
+    fn chinese(script: Script, words: &str) -> Dictionaries {
+        dictionary().with_chinese(
+            script,
+            Arc::new(engine_chinese::dictionary::MemoryDictionary::parse(words)),
+        )
+    }
+
     #[test]
-    fn languages_without_an_engine_stay_out_of_the_cycle_and_are_logged() {
-        let chosen = config(Some(vec![Language::ChineseTraditional, Language::Korean]));
-        let (session, log) = start(&chosen, &[]);
-        assert_eq!(session.cycle(), [Language::English, Language::Korean]);
-        assert!(
-            log.lock()
-                .unwrap()
-                .iter()
-                .any(|m| m.contains("ChineseTraditional") && m.contains("not available"))
+    fn each_chinese_script_is_a_language_with_its_own_words() {
+        let both = [Language::ChineseSimplified, Language::ChineseTraditional];
+        let words = chinese(Script::Simplified, "guo\t国\t100\n").with_chinese(
+            Script::Traditional,
+            Arc::new(engine_chinese::dictionary::MemoryDictionary::parse(
+                "guo\t國\t100\n",
+            )),
         );
+        let mut session = Session::with_system_languages(
+            &config(Some(both.to_vec())),
+            words,
+            Box::new(|_| {}),
+            &[],
+        );
+        assert_eq!(session.cycle(), [Language::English, both[0], both[1]]);
+        for (language, text) in both.into_iter().zip(["国", "國"]) {
+            let _ = session.select_language(language);
+            let output = press(&mut session, "guo").unwrap();
+            assert_eq!(output.candidates.unwrap().items[0], text);
+            assert_eq!(session.commit_candidate().unwrap().commit, text);
+        }
+        // Nothing is lost by switching in the middle of a word.
+        press(&mut session, "guo");
+        assert_eq!(session.next_language().0, "guo");
+    }
+
+    #[test]
+    fn without_a_window_no_word_is_taken_unseen() {
+        let mut session = Session::with_system_languages(
+            &config(Some(vec![Language::ChineseSimplified])),
+            chinese(Script::Simplified, "guo\t国\t100\n"),
+            Box::new(|_| {}),
+            &[],
+        );
+        let mut key = |key| {
+            session
+                .process_key_without_window(KeyEvent::new(key))
+                .unwrap()
+        };
+        key(Key::Char('g'));
+        key(Key::Char('u'));
+        let typed = key(Key::Char('o'));
+        assert!(typed.handled && typed.candidates.is_none());
+        assert_eq!(typed.preedit.text, "guo");
+        assert_eq!(key(Key::Space).commit, "guo", "not 国");
+
+        // A Japanese conversion shows its choice in the text, and goes on.
+        let (mut session, _) = start(&config(Some(vec![Language::Japanese])), &[]);
+        for c in "ka".chars() {
+            session.process_key_without_window(KeyEvent::new(Key::Char(c)));
+        }
+        let converted = session.process_key_without_window(KeyEvent::new(Key::Space));
+        assert!(converted.unwrap().candidates.is_some());
+    }
+
+    #[test]
+    fn chinese_without_its_dictionary_types_letters_and_says_so() {
+        let chosen = config(Some(vec![Language::ChineseSimplified]));
+        let (mut session, _) = start(&chosen, &[]);
+        press(&mut session, "guo");
+        assert_eq!(
+            session.notice(),
+            Some(CandidateNotice::PinyinDictionaryMissing)
+        );
+        assert_eq!(session.flush(), "guo");
+    }
+
+    #[test]
+    fn chinese_choices_are_remembered_next_to_the_japanese_ones() {
+        let dir = std::env::temp_dir().join(format!("easime-chinese-next-{}", std::process::id()));
+        let japanese = dir.join("japanese-learning.tsv");
+        let mut session = Session::with_system_languages_and_learning(
+            &config(Some(vec![Language::ChineseSimplified])),
+            chinese(Script::Simplified, "shi\t是\t100\nshi\t时\t200\n"),
+            Box::new(|_| {}),
+            &[],
+            Some(japanese.clone()),
+        );
+        press(&mut session, "shi");
+        assert_eq!(session.choose_candidate(1).unwrap().commit, "时");
+        let output = press(&mut session, "shi").unwrap();
+        assert_eq!(output.candidates.unwrap().items[0], "时");
+        assert!(!japanese.exists());
+        assert!(
+            easime_config::chinese_learning_path(&japanese, Language::ChineseSimplified).exists()
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -582,7 +740,7 @@ mod tests {
         assert_eq!(
             session.select_language(Language::ChineseSimplified),
             None,
-            "no engine"
+            "nor this one"
         );
         // Nothing was finished by the refused choices.
         assert_eq!(session.flush(), "하");
@@ -694,6 +852,37 @@ mod tests {
         let taken_back = session.cancel_conversion().unwrap();
         assert!(taken_back.candidates.is_none());
         assert_eq!(taken_back.preedit.text, "한", "the Hangul is still there");
+        assert!(session.cancel_conversion().is_none(), "there is none now");
+        assert_eq!(session.flush(), "한");
+    }
+
+    #[test]
+    fn hanja_that_cannot_be_seen_are_not_chosen() {
+        let (mut session, _) = start(&config(Some(vec![Language::Korean])), &[]);
+        press(&mut session, "gks");
+        let output = session
+            .process_key_without_window(KeyEvent::new(Key::Hanja))
+            .unwrap();
+        assert!(output.candidates.is_none());
+        assert_eq!(output.preedit.text, "한");
+        assert_eq!(session.flush(), "한");
+    }
+
+    #[test]
+    fn withdrawing_candidates_never_takes_what_is_typed() {
+        use Language::{ChineseSimplified, Japanese, Korean};
+        for (language, keys) in [
+            (Korean, "gks"),
+            (Japanese, "kana"),
+            (ChineseSimplified, "ni"),
+        ] {
+            let (mut session, _) = start(&config(Some(vec![language])), &[]);
+            let typed = press(&mut session, keys).unwrap();
+            let output = session.engine().unwrap().withdraw_candidates();
+            assert_eq!(output.commit, "");
+            assert!(output.candidates.is_none());
+            assert_eq!(output.preedit.text, typed.preedit.text, "{language:?}");
+        }
     }
 
     #[test]
@@ -794,7 +983,7 @@ mod tests {
         let log: LogFn = Box::new(|_| {});
         let mut session = Session::with_system_languages(
             &config(Some(vec![Language::Japanese])),
-            JapaneseDictionary::fixed(words),
+            Dictionaries::fixed(words),
             log,
             &[],
         );
@@ -836,7 +1025,7 @@ mod tests {
     fn session_keeps_dictionary_notice_for_one_conversion_and_clears_after() {
         let mut session = Session::with_system_languages(
             &config(Some(vec![Language::Korean, Language::Japanese])),
-            JapaneseDictionary::fixed(Arc::new(engine_japanese::dictionary::EmptyDictionary)),
+            Dictionaries::fixed(Arc::new(engine_japanese::dictionary::EmptyDictionary)),
             Box::new(|_| {}),
             &[],
         );

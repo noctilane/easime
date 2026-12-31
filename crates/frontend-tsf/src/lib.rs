@@ -28,10 +28,11 @@
 //!
 //! The active language (and last non-English language) is shared across
 //! applications in the same Windows session ([`shared_mode`]).
-//! Korean and Japanese can be typed ([`profiles::TYPEABLE`]). See
+//! Korean, Japanese and Chinese can be typed ([`profiles::TYPEABLE`]). See
 //! `docs/implementation/windows.md` and `docs/platforms.md`.
 
 pub mod install;
+pub mod keyboard;
 pub mod keys;
 pub mod marks;
 pub mod mode;
@@ -60,7 +61,11 @@ pub mod service;
 #[cfg(windows)]
 pub mod setup;
 #[cfg(windows)]
+mod switcher;
+#[cfg(windows)]
 pub mod theme;
+#[cfg(windows)]
+mod window;
 
 /// The DLL's entry points. Windows loads the DLL, asks it to register itself
 /// (`regsvr32`, the installer) and later to unregister, and asks for the text

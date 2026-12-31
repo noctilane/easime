@@ -95,9 +95,11 @@ pub fn parse_language_key(name: &str) -> Option<u16> {
 
 /// Whether a Windows language id names one language of one region (`ko-KR`),
 /// which a profile can be listed under, and not a bare language id (`0x0012`),
-/// "any language" (`0xFFFF`) or nothing.
+/// "any language" (`0xFFFF`), nothing, or one of the ids Windows gives every
+/// language it has no number for (`en-DE` is `0x1000` or `0x0C00`: a region
+/// without a language).
 pub fn is_specific_language(lang_id: u16) -> bool {
-    lang_id != 0 && lang_id != 0xFFFF && (lang_id >> 10) != 0
+    lang_id != 0xFFFF && lang_id & 0x03FF != 0 && lang_id >> 10 != 0
 }
 
 /// Whether an input method entry of the user's language settings (the value
@@ -107,14 +109,40 @@ pub fn is_ours(entry: &str) -> bool {
     entry.to_ascii_uppercase().contains(CLSID)
 }
 
+/// Whether `entry` is this build's profile, under whichever language. The
+/// installer switches it on under Korean; under another language the user did
+/// (easime is listed there, `registration::register_user_languages`), so
+/// installing a newer easime leaves it.
+pub fn is_current(entry: &str) -> bool {
+    is_ours(entry)
+        && entry
+            .to_ascii_uppercase()
+            .ends_with(&REGISTERED.guid.to_ascii_uppercase())
+}
+
+/// The Windows language of an entry easime moves to in programs on the old
+/// input method interface ([`crate::keyboard`]), if `entry` is one of those:
+/// this build's profile under Japanese or Chinese, switched on by the user.
+pub fn extra_keyboard(entry: &str) -> Option<u16> {
+    crate::keyboard::EXTRA
+        .into_iter()
+        .find(|&lang_id| entry.eq_ignore_ascii_case(&tip_spec(lang_id, &REGISTERED)))
+}
+
 /// The language the cycle falls back to (see [`effective_config`]).
 pub const HOME: Language = Language::Korean;
 
 /// The languages the text service can type today. A language is added here when
 /// its typing works end to end in a Windows application (composition shown,
 /// text committed, candidates chosen in the candidate window), not when its
-/// engine exists: Korean, then Japanese once the candidate window was there.
-pub const TYPEABLE: [Language; 2] = [Language::Korean, Language::Japanese];
+/// engine exists: Korean, then Japanese once the candidate window was there,
+/// then both Chinese scripts.
+pub const TYPEABLE: [Language; 4] = [
+    Language::Korean,
+    Language::Japanese,
+    Language::ChineseSimplified,
+    Language::ChineseTraditional,
+];
 
 /// The settings the cycle runs with: the languages the user chose (or the
 /// system's, until they choose), only those in `typeable`, in their order.
@@ -176,6 +204,9 @@ mod tests {
         assert!(!is_specific_language(0x0012), "ko: no region");
         assert!(!is_specific_language(0xFFFF), "every language");
         assert!(!is_specific_language(0));
+        for custom in [0x0400, 0x0800, 0x0C00, 0x1000, 0x1400] {
+            assert!(!is_specific_language(custom), "{custom:04X}: no language");
+        }
     }
 
     fn is_guid(text: &str) -> bool {
@@ -205,15 +236,16 @@ mod tests {
     }
 
     #[test]
-    fn korean_and_japanese_can_be_typed() {
-        assert_eq!(TYPEABLE, [Language::Korean, Language::Japanese]);
+    fn every_language_with_an_engine_can_be_typed() {
+        assert_eq!(TYPEABLE, easime_config::AVAILABLE_LANGUAGES);
+        let order = [
+            Language::ChineseTraditional,
+            Language::Japanese,
+            Language::Korean,
+        ];
         assert_eq!(
-            cycle(
-                &chosen(Some(vec![Language::Japanese, Language::Korean])),
-                &[],
-                &TYPEABLE
-            ),
-            [Language::Japanese, Language::Korean],
+            cycle(&chosen(Some(order.to_vec())), &[], &TYPEABLE),
+            order,
             "in the order the user chose"
         );
     }
@@ -223,12 +255,6 @@ mod tests {
         assert_eq!(REGISTERED.lang_id, 0x0412);
         assert_eq!(REGISTERED.name(), "easime");
         assert!(!EARLIER.contains(&REGISTERED));
-        for language in TYPEABLE {
-            assert!(
-                easime_config::AVAILABLE_LANGUAGES.contains(&language),
-                "{language:?} is typeable but has no engine"
-            );
-        }
     }
 
     #[test]
@@ -247,6 +273,26 @@ mod tests {
         assert!(!is_ours(
             "0412:{A028AE76-01B1-46C2-99C4-ACD9858AE02F}{B5FE1F02-D5F2-4445-9C03-C568F23C99A1}"
         ));
+    }
+
+    #[test]
+    fn an_upgrade_keeps_the_keyboards_the_user_added_and_no_others() {
+        assert_eq!(extra_keyboard(&tip_spec(0x0411, &REGISTERED)), Some(0x0411));
+        assert_eq!(
+            extra_keyboard(&tip_spec(0x0804, &REGISTERED).to_ascii_lowercase()),
+            Some(0x0804)
+        );
+        // easime does not move to these, but they are kept as well.
+        for lang_id in [KOREAN, 0x0409] {
+            let entry = tip_spec(lang_id, &REGISTERED);
+            assert_eq!(extra_keyboard(&entry), None);
+            assert!(is_current(&entry) && is_current(&entry.to_ascii_lowercase()));
+        }
+        for earlier in &EARLIER {
+            let entry = tip_spec(earlier.lang_id, earlier);
+            assert_eq!(extra_keyboard(&entry), None);
+            assert!(!is_current(&entry), "an earlier build's goes");
+        }
     }
 
     fn chosen(languages: Option<Vec<Language>>) -> Config {
@@ -306,7 +352,7 @@ mod tests {
             cycle(
                 &chosen(Some(vec![Language::ChineseSimplified])),
                 &[],
-                &TYPEABLE
+                &[Language::Korean, Language::Japanese]
             ),
             [Language::Korean],
             "but a choice that cannot be typed yet does not leave the profile dead"

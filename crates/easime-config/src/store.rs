@@ -1,7 +1,7 @@
 //! Where the settings file lives and how it is read and written.
 
 use crate::Config;
-use ime_core::Os;
+use ime_core::{Language, Os};
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
@@ -95,6 +95,15 @@ pub fn learning_path_for(os: Os, env: Env) -> Option<PathBuf> {
 /// The local Japanese candidate-learning history path for this OS.
 pub fn learning_path() -> Option<PathBuf> {
     learning_path_for(Os::current(), &|name| std::env::var_os(name))
+}
+
+/// Where what was chosen while typing Chinese is kept, next to the `japanese`
+/// history: a file for each script.
+pub fn chinese_learning_path(japanese: &Path, script: Language) -> PathBuf {
+    japanese.with_file_name(match script {
+        Language::ChineseTraditional => "chinese-traditional-learning.tsv",
+        _ => "chinese-simplified-learning.tsv",
+    })
 }
 
 /// Why a settings file could not be read or written.
@@ -374,6 +383,28 @@ mod tests {
             Err(StoreError::Parse(_))
         ));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn each_chinese_script_has_its_history_next_to_the_japanese_one() {
+        let japanese = abs_path("/data")
+            .join("easime")
+            .join("japanese-learning.tsv");
+        for (script, name) in [
+            (
+                Language::ChineseSimplified,
+                "chinese-simplified-learning.tsv",
+            ),
+            (
+                Language::ChineseTraditional,
+                "chinese-traditional-learning.tsv",
+            ),
+        ] {
+            assert_eq!(
+                chinese_learning_path(&japanese, script),
+                abs_path("/data").join("easime").join(name)
+            );
+        }
     }
 
     #[test]

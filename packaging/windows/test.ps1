@@ -10,12 +10,12 @@ param(
     [Parameter(Mandatory)][string]$OldMsi,
     # Another build of the same version as -Msi, to check it replaces it.
     [string]$SameVersionMsi,
-    # The dictionary the MSI was built with, to compare with what it installs.
-    [string]$Dictionary = "target\dictionary\mozc.bin"
+    # The dictionaries the MSI was built with, to compare with what it installs.
+    [string]$Dictionaries = "target\dictionary"
 )
 
 $ErrorActionPreference = "Stop"
-$Dictionary = (Resolve-Path $Dictionary).Path
+$Dictionaries = (Resolve-Path $Dictionaries).Path
 $dir = Join-Path $env:ProgramFiles "easime"
 $logs = Join-Path (Get-Location) "msi-logs"
 New-Item -ItemType Directory -Force $logs | Out-Null
@@ -90,7 +90,7 @@ function Assert-Settings-App([string]$what) {
 }
 
 # The installed settings app opens (on the Windows App Runtime installed from
-# Microsoft) and finds the installed Japanese dictionary, one folder up next to
+# Microsoft) and finds the installed dictionaries, one folder up next to
 # the text service: read through UI Automation, as a screen reader would.
 function Assert-Settings-App-Works {
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -106,7 +106,7 @@ function Assert-Settings-App-Works {
             ForEach-Object { $_.Current.Name } | Where-Object { $_ })
         $dictionary = @($names | Where-Object { $_ -like "Found (*" -or $_ -like "Not found*" -or $_ -like "*dictionary file*" })
         Write-Host "the settings app says about the dictionary: $($dictionary -join ' | ')"
-        Assert (@($names | Where-Object { $_ -like "Found (*" }).Count -gt 0) "the settings app finds the installed Japanese dictionary"
+        Assert (@($names | Where-Object { $_ -like "Found (*" }).Count -eq 2) "the settings app finds the installed Japanese and Chinese dictionaries"
     } finally {
         if (-not $app.HasExited) { $app.CloseMainWindow() | Out-Null; if (-not $app.WaitForExit(15000)) { Stop-Process -Id $app.Id -Force } }
     }
@@ -208,6 +208,10 @@ function Assert-Registered([string]$what) {
     foreach ($id in $ids) {
         Assert ((Listed-Languages) -contains "0x0000$id".ToLower()) "$what`: easime is also listed under the user's language $id"
     }
+    # And under Japanese and Chinese, whose keyboards old programs compose in.
+    foreach ($id in "0411", "0804", "0404") {
+        Assert ((Listed-Languages) -contains "0x0000$id") "$what`: easime is listed under $id, for the user to switch on"
+    }
 }
 function Assert-Unregistered([string]$what) {
     Assert ($null -eq (Class-Dll)) "$what`: Windows no longer knows the text service"
@@ -242,13 +246,15 @@ Assert ((Invoke-Msi "install" @("/i", "`"$Msi`"")) -eq 0) "the MSI installs"
 foreach ($file in "easime-cli.exe", "easime_tsf.dll", "easime_tsf32.dll", "LICENSE-MIT", "LICENSE-APACHE", "THIRD_PARTY_LICENSES.md") {
     Assert (Test-Path (Join-Path $dir $file)) "$file is installed"
 }
-# The Japanese dictionary is next to the DLL (where the text service looks for
-# it), the very file that was built, with Mozc's own license files.
-$installedDictionary = Join-Path $dir "dictionary\mozc.bin"
-Assert (Test-Path $installedDictionary) "the Japanese dictionary is installed next to the text service"
-Assert ((Get-FileHash $installedDictionary).Hash -eq (Get-FileHash $Dictionary).Hash) "it is the dictionary that was built ($((Get-Item $installedDictionary).Length) bytes)"
-foreach ($file in "mozc-LICENSE.txt", "mozc-dictionary_oss-README.txt") {
-    Assert (Test-Path (Join-Path $dir "dictionary\$file")) "the dictionary's $file is installed"
+# The dictionaries are next to the DLL (where the text service looks for
+# them), the very files that were built, with the license files of their sources.
+foreach ($file in "mozc.bin", "chinese-simplified.pinyin", "chinese-traditional.pinyin") {
+    $installed = Join-Path $dir "dictionary\$file"
+    Assert (Test-Path $installed) "the dictionary $file is installed next to the text service"
+    Assert ((Get-FileHash $installed).Hash -eq (Get-FileHash (Join-Path $Dictionaries $file)).Hash) "it is the dictionary that was built ($((Get-Item $installed).Length) bytes)"
+}
+foreach ($file in "mozc-LICENSE.txt", "mozc-dictionary_oss-README.txt", "aosp-pinyin-NOTICE.txt", "opencc-LICENSE.txt") {
+    Assert (Test-Path (Join-Path $dir "dictionary\$file")) "the dictionaries' $file is installed"
 }
 Assert ((Entries).Count -eq 1) "Apps & features lists easime once"
 Assert (-not ((Machine-Path) -contains $dir)) "the PATH is left alone by default"

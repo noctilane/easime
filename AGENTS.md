@@ -1,6 +1,6 @@
 # easime
 
-Easy Eastern Asian IME: a Korean (then Japanese, Chinese) input method written from scratch in Rust, without ibus/fcitx.
+Easy Eastern Asian IME: a Korean, Japanese and Chinese input method written from scratch in Rust, without ibus/fcitx.
 Platforms: Linux (KDE Plasma 6 Wayland first, then GNOME), then Windows, then macOS. License: MIT OR Apache-2.0.
 Status: early; a user confirmed basic Korean/English input on Fedora KDE. The Windows text service, installer and settings app are tested in CI; on a real PC the typing, Hanja, Japanese conversion and settings-app tests (W1-W14, W16 in `docs/testing/windows.md`) were run with no problems reported, while `setup.exe` without the runtime and uninstalling are untried. Broader testing is pending (see `docs/status.md`).
 
@@ -30,10 +30,10 @@ cargo test --manifest-path settings/windows/Cargo.toml   # Windows settings app,
 Linux builds need `libxkbcommon` and Wayland dev packages (list in `docs/development.md`).
 
 ## Crates (`crates/`)
-`ime-core` (key events, `InputEngine`, `LanguageSwitcher`), `ime-session` (the `Session` every frontend drives: engines, language cycle, switch-key rules, dictionary), `engine-hangul`, `engine-japanese` (romaji to kana, dictionaries),
-`easime-dict-tool` (Mozc dictionary to binary), `easime-config` (TOML settings, OS paths), `easime-settings-model` (what the settings apps show and how a change is saved, no UI toolkit; used by `settings/kde` and `settings/windows`), `easime-cli` (terminal demo),
-`frontend-wayland` (KWin `zwp_input_method_v1`), `frontend-tsf` (Windows: key handling and the key pipeline that needs no Windows API, the TSF profile and language cycle, TSF registration, a text service that types Korean and Japanese into underlined TSF compositions, the cursor-adjacent mode box, and candidates in its own window or handed to applications that draw them; typing tried on a real PC, see `docs/status.md`), `easime` (Linux daemon, with the task bar icon). Planned crates: `docs/architecture.md`.
-Portable crates, which also build on Windows and macOS CI: `ime-core`, `ime-session`, `frontend-tsf`, `engine-hangul`, `engine-japanese`, `easime-dict-tool`, `easime-config`, `easime-settings-model`, `easime-cli`.
+`ime-core` (key events, `InputEngine`, `LanguageSwitcher`), `ime-session` (the `Session` every frontend drives: engines, language cycle, switch-key rules, dictionary), `engine-hangul`, `engine-japanese` (romaji to kana, dictionaries), `engine-chinese` (pinyin to simplified or traditional),
+`easime-dict-tool` (Mozc and pinyin dictionaries to binary), `easime-config` (TOML settings, OS paths), `easime-settings-model` (what the settings apps show and how a change is saved, no UI toolkit; used by `settings/kde` and `settings/windows`), `easime-cli` (terminal demo),
+`frontend-wayland` (KWin `zwp_input_method_v1`), `frontend-tsf` (Windows: key handling and the key pipeline that needs no Windows API, the TSF profile and language cycle, TSF registration, a text service that types Korean, Japanese and Chinese into underlined TSF compositions, the cursor-adjacent mode box, and candidates in its own window or handed to applications that draw them; typing tried on a real PC, see `docs/status.md`), `easime` (Linux daemon, with the task bar icon). Planned crates: `docs/architecture.md`.
+Portable crates, which also build on Windows and macOS CI: `ime-core`, `ime-session`, `frontend-tsf`, `engine-hangul`, `engine-japanese`, `engine-chinese`, `easime-dict-tool`, `easime-config`, `easime-settings-model`, `easime-cli`.
 
 ## Rules
 - Engine crates (`ime-core`, `ime-session`, `engine-*`) have no OS or UI dependencies (Wayland, X11, Qt, Win32). OS-specific code goes in its own crate or under `#[cfg(target_os = ...)]`.

@@ -2,7 +2,8 @@
 //!
 //! Until the user picks languages, easime enables the ones that match the
 //! system language (see [`crate::Languages`]): a Korean system gets Korean, a
-//! Japanese system gets Japanese, and anything else gets English only.
+//! Japanese system gets Japanese, a Chinese one the script of its region, and
+//! anything else gets English only.
 //!
 //! Matching a language *tag* to an input language is the same everywhere
 //! ([`language_for_tag`], [`languages_for_tags`]). Reading the system's
@@ -25,8 +26,13 @@ use std::ffi::OsString;
 /// be written in the settings file but does nothing, so it is never switched on
 /// for the user and the settings window does not offer it.
 ///
-/// Keep in step with the engines the daemon builds (`frontend-wayland`).
-pub const AVAILABLE_LANGUAGES: [Language; 2] = [Language::Korean, Language::Japanese];
+/// Keep in step with the engines a session builds (`ime-session`).
+pub const AVAILABLE_LANGUAGES: [Language; 4] = [
+    Language::Korean,
+    Language::Japanese,
+    Language::ChineseSimplified,
+    Language::ChineseTraditional,
+];
 
 /// The input language for one locale or language tag: `ko_KR.UTF-8`, `ja`,
 /// `zh_TW`, `zh-Hant-HK`, `zh_CN@foo` and so on. `None` for languages easime
@@ -46,9 +52,10 @@ pub fn language_for_tag(tag: &str) -> Option<Language> {
             let rest: Vec<String> = parts.collect();
             let has = |part: &str| rest.iter().any(|p| p == part);
             // The script decides; the region only when there is no script.
-            if has("hant") {
+            // `CHT` and `CHS` are Windows' own old names for the two.
+            if has("hant") || has("cht") {
                 Some(Language::ChineseTraditional)
-            } else if has("hans") {
+            } else if has("hans") || has("chs") {
                 Some(Language::ChineseSimplified)
             } else if has("tw") || has("hk") || has("mo") {
                 Some(Language::ChineseTraditional)
@@ -233,7 +240,7 @@ mod tests {
         let tags = parse_multistring(&buffer);
         assert_eq!(
             languages_for_tags(tags.iter().map(String::as_str)),
-            [Japanese, Korean]
+            [ChineseTraditional, Japanese, Korean]
         );
     }
 
@@ -267,6 +274,7 @@ mod tests {
             "zh_MO",
             "zh-Hant",
             "zh_Hant_CN",
+            "zh-CHT",
             "zh-TW",
         ] {
             assert_eq!(language_for_tag(tag), Some(ChineseTraditional), "{tag}");
@@ -277,6 +285,7 @@ mod tests {
             "zh_SG",
             "zh-Hans",
             "zh_Hans_TW",
+            "zh-CHS",
             "zh_CN@pinyin",
         ] {
             assert_eq!(language_for_tag(tag), Some(ChineseSimplified), "{tag}");
@@ -303,11 +312,7 @@ mod tests {
     fn only_languages_with_an_engine_are_picked() {
         assert_eq!(
             languages_for_tags(["ja_JP", "zh_TW", "ko_KR"]),
-            [Japanese, Korean]
-        );
-        assert_eq!(
-            languages_for_tags(["zh_CN", "zh_TW"]),
-            Vec::<Language>::new()
+            [Japanese, ChineseTraditional, Korean]
         );
         assert_eq!(languages_for_tags(["ko", "ko_KR"]), [Korean]);
         for language in AVAILABLE_LANGUAGES {
@@ -316,7 +321,9 @@ mod tests {
     }
 
     #[test]
-    fn a_korean_or_japanese_system_enables_its_language() {
+    fn a_korean_japanese_or_chinese_system_enables_its_language() {
+        assert_eq!(system(&[("LANG", "zh_CN.UTF-8")]), [ChineseSimplified]);
+        assert_eq!(system(&[("LANG", "zh_TW.UTF-8")]), [ChineseTraditional]);
         assert_eq!(system(&[("LANG", "ko_KR.UTF-8")]), [Korean]);
         assert_eq!(system(&[("LANG", "ja_JP.UTF-8")]), [Japanese]);
         assert_eq!(
@@ -334,10 +341,6 @@ mod tests {
         assert!(system(&[("LANG", "en_US.UTF-8")]).is_empty());
         assert!(system(&[("LANG", "fr_FR.UTF-8")]).is_empty());
         assert!(system(&[("LANG", "C.UTF-8")]).is_empty());
-        assert!(
-            system(&[("LANG", "zh_CN.UTF-8")]).is_empty(),
-            "no Chinese engine yet"
-        );
         assert!(system(&[]).is_empty());
     }
 

@@ -40,7 +40,7 @@
 //! show the box and the candidate list with their own windows.
 
 use crate::app::App;
-use crate::font::Fonts;
+use crate::font::{Fonts, SystemFont};
 use crate::indicator::{
     BOX_SIZE, Bitmap, glyph_for, render_label_with_palette, render_with_palette,
 };
@@ -50,7 +50,7 @@ use ime_session::Palette;
 use ime_session::indicator::language_fallback_label;
 use ime_session::theme::{kdeglobals_path_for, parse_kdeglobals};
 use rustix::fs::{MemfdFlags, ftruncate, memfd_create};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::AsFd;
@@ -122,11 +122,6 @@ impl Default for SystemTheme {
     }
 }
 
-fn fonts() -> &'static Fonts {
-    static FONTS: OnceLock<Fonts> = OnceLock::new();
-    FONTS.get_or_init(Fonts::load_system)
-}
-
 type IndicatorCache = Mutex<HashMap<(Language, i32, u32, Palette), Bitmap>>;
 
 fn indicator_bitmaps() -> &'static IndicatorCache {
@@ -151,23 +146,24 @@ fn indicator_bitmap(
     }
     let glyph = glyph_for(language);
     let size = logical_size * scale as u32;
-    let bitmap = if let Some(font) = fonts().font_for(glyph) {
-        render_with_palette(glyph, Some(&font), size, palette)
-    } else if let Some(latin) = fonts().font_for('A') {
-        let fallback = language_fallback_label(language);
-        static LOGGED: OnceLock<Mutex<HashSet<Language>>> = OnceLock::new();
-        let logged = LOGGED.get_or_init(|| Mutex::new(HashSet::new()));
-        if logged.lock().unwrap().insert(language) {
-            crate::log!("no font has {glyph:?}; showing fallback label {fallback:?}");
+    // Once per language: the font will not come back in this process.
+    let say_once = |what: std::fmt::Arguments| {
+        static SAID: Mutex<Vec<Language>> = Mutex::new(Vec::new());
+        let mut said = SAID.lock().unwrap();
+        if !said.contains(&language) {
+            said.push(language);
+            crate::log!("no font has {glyph:?}; {what}");
         }
+    };
+    let bitmap = if let Some(font) = Fonts::system().font_for(language, glyph) {
+        render_with_palette(glyph, Some(&font), size, palette)
+    } else if let Some(latin) = Fonts::system().font_for(Language::English, 'A') {
+        let fallback = language_fallback_label(language);
+        say_once(format_args!("showing fallback label {fallback:?}"));
         render_label_with_palette(fallback, &latin, size, palette)
     } else {
-        static LOGGED: OnceLock<Mutex<HashSet<Language>>> = OnceLock::new();
-        let logged = LOGGED.get_or_init(|| Mutex::new(HashSet::new()));
-        if logged.lock().unwrap().insert(language) {
-            crate::log!("no font has {glyph:?} or Latin fallback; its indicator box will be empty");
-        }
-        render_with_palette(glyph, None::<&ab_glyph::FontVec>, size, palette)
+        say_once(format_args!("its indicator box will be empty"));
+        render_with_palette(glyph, None::<&SystemFont>, size, palette)
     };
     indicator_bitmaps()
         .lock()
@@ -317,7 +313,7 @@ impl Panel {
     /// Render the boxes now (scans fonts the first time) instead of at the
     /// first flash.
     pub fn prepare(&mut self) {
-        let _ = fonts();
+        let _ = Fonts::system();
         let scale = self.effective_scale();
         let palette = self.resolved_palette();
         let logical_size = indicator_logical_size(self.indicator_scale);
@@ -387,37 +383,15 @@ impl Panel {
         self.redraw_shown();
     }
 
+    /// What is on the screen again, in the scale, theme and size of now.
     fn redraw_shown(&mut self) {
         match self.shown.clone() {
             PanelContent::None => {}
             PanelContent::Indicator(language) => self.show(language),
-            PanelContent::Candidates {
-                list,
-                reading,
-                language,
-                notice,
-            } => {
-                let _ = self.show_candidates(&list, &reading, language, notice);
-            }
-            PanelContent::Notice {
-                reading,
-                notice,
-                language,
-            } => {
-                let _ = self.show_notice(&reading, notice, language);
-            }
-            PanelContent::Clipboard {
-                items,
-                selected,
-                query,
-                composing,
-                paused,
-                strings,
-                language,
-            } => {
-                let _ = self.show_clipboard(
-                    &items, selected, &query, &composing, paused, &strings, language,
-                );
+            // If it cannot be drawn now, it stays what is on the screen and
+            // is tried again the next time.
+            content => {
+                let _ = self.show_window(content);
             }
         }
     }
@@ -466,24 +440,25 @@ impl Panel {
             }
         }
         let buffer = self.buffers[&(language, scale)].clone();
+        self.attach(&buffer, (bitmap.width, bitmap.height), scale);
+        self.shown = PanelContent::Indicator(language);
+    }
+
+    /// Put `buffer` of `size` pixels on the screen.
+    fn attach(&mut self, buffer: &WlBuffer, (width, height): (u32, u32), scale: i32) {
+        let (width, height) = (width as i32, height as i32);
         let surface = &self.ensure_surface().surface;
-        surface.attach(Some(&buffer), 0, 0);
+        surface.attach(Some(buffer), 0, 0);
         if surface.version() >= 3 {
             surface.set_buffer_scale(scale);
         }
         if surface.version() >= 4 {
-            surface.damage_buffer(0, 0, bitmap.width as i32, bitmap.height as i32);
+            surface.damage_buffer(0, 0, width, height);
         } else {
-            surface.damage(
-                0,
-                0,
-                bitmap.width as i32 / scale,
-                bitmap.height as i32 / scale,
-            );
+            surface.damage(0, 0, width / scale, height / scale);
         }
         surface.commit();
         self.mapped = true;
-        self.shown = PanelContent::Indicator(language);
     }
 
     /// Whether a candidate list can be displayed with readable text.
@@ -493,7 +468,7 @@ impl Panel {
 
     /// Show `list` with the text being converted in its header. `language`
     /// chooses the fonts: the same Han character is drawn differently in
-    /// Japanese and Korean.
+    /// each language.
     pub fn show_candidates(
         &mut self,
         list: &CandidateList,
@@ -501,31 +476,12 @@ impl Panel {
         language: Language,
         notice: Option<CandidateNotice>,
     ) -> bool {
-        let scale = self.effective_scale();
-        let palette = self.resolved_palette();
-        let tags = easime_config::system_language_tags();
-        let notice_text = notice.map(|n| ime_session::candidate::notice_text(n, &tags));
-        let Some(bitmap) = self.painter.render_with_options(
-            list,
-            reading,
-            language,
-            scale as u32,
-            self.candidate_scale.factor(),
-            &palette,
-            notice_text,
-        ) else {
-            return false;
-        };
-        if !self.commit_dynamic_buffer(&bitmap, scale) {
-            return false;
-        }
-        self.shown = PanelContent::Candidates {
+        self.show_window(PanelContent::Candidates {
             list: list.clone(),
             reading: reading.to_owned(),
             language,
             notice,
-        };
-        true
+        })
     }
 
     /// Show a standalone one-time hint box (e.g. when no Hanja candidates exist).
@@ -535,28 +491,11 @@ impl Panel {
         notice: CandidateNotice,
         language: Language,
     ) -> bool {
-        let scale = self.effective_scale();
-        let palette = self.resolved_palette();
-        let tags = easime_config::system_language_tags();
-        let text = ime_session::candidate::notice_text(notice, &tags);
-        let Some(bitmap) = self.painter.render_notice_scaled_with_palette(
-            reading,
-            text,
-            language,
-            scale as u32,
-            &palette,
-        ) else {
-            return false;
-        };
-        if !self.commit_dynamic_buffer(&bitmap, scale) {
-            return false;
-        }
-        self.shown = PanelContent::Notice {
+        self.show_window(PanelContent::Notice {
             reading: reading.to_owned(),
             notice,
             language,
-        };
-        true
+        })
     }
 
     /// Show the in-memory clipboard history popup inside the shared overlay.
@@ -571,25 +510,7 @@ impl Panel {
         strings: &ime_session::ClipboardStrings,
         language: Language,
     ) -> bool {
-        let scale = self.effective_scale();
-        let palette = self.resolved_palette();
-        let Some(bitmap) = self.painter.render_clipboard_with_palette(
-            items,
-            selected,
-            query,
-            composing,
-            paused,
-            strings,
-            language,
-            scale as u32,
-            &palette,
-        ) else {
-            return false;
-        };
-        if !self.commit_dynamic_buffer(&bitmap, scale) {
-            return false;
-        }
-        self.shown = PanelContent::Clipboard {
+        self.show_window(PanelContent::Clipboard {
             items: items.to_vec(),
             selected,
             query: query.to_owned(),
@@ -597,39 +518,75 @@ impl Panel {
             paused,
             strings: *strings,
             language,
-        };
-        true
+        })
     }
 
-    fn commit_dynamic_buffer(&mut self, bitmap: &Bitmap, scale: i32) -> bool {
-        let buffer = match make_buffer(&self.shm, bitmap, &self.qh) {
+    /// Draw `content` and put it on the screen. False if it cannot be drawn
+    /// readably; what was shown before then stays.
+    fn show_window(&mut self, content: PanelContent) -> bool {
+        let scale = self.effective_scale();
+        let palette = self.resolved_palette();
+        let Some(bitmap) = self.draw(&content, scale as u32, &palette) else {
+            return false;
+        };
+        let buffer = match make_buffer(&self.shm, &bitmap, &self.qh) {
             Ok(buffer) => buffer,
             Err(error) => {
                 crate::log!("candidate buffer failed: {error}");
                 return false;
             }
         };
-        let surface = &self.ensure_surface().surface;
-        surface.attach(Some(&buffer), 0, 0);
-        if surface.version() >= 3 {
-            surface.set_buffer_scale(scale);
-        }
-        if surface.version() >= 4 {
-            surface.damage_buffer(0, 0, bitmap.width as i32, bitmap.height as i32);
-        } else {
-            surface.damage(
-                0,
-                0,
-                bitmap.width as i32 / scale,
-                bitmap.height as i32 / scale,
-            );
-        }
-        surface.commit();
+        self.attach(&buffer, (bitmap.width, bitmap.height), scale);
         if let Some(previous) = self.candidate_buffer.replace(buffer) {
             previous.destroy();
         }
-        self.mapped = true;
+        self.shown = content;
         true
+    }
+
+    fn draw(&self, content: &PanelContent, scale: u32, palette: &Palette) -> Option<Bitmap> {
+        let notice_text = |notice| {
+            ime_session::candidate::notice_text(notice, &easime_config::system_language_tags())
+        };
+        match content {
+            PanelContent::None | PanelContent::Indicator(_) => None,
+            PanelContent::Candidates {
+                list,
+                reading,
+                language,
+                notice,
+            } => self.painter.render_with_options(
+                list,
+                reading,
+                *language,
+                scale,
+                self.candidate_scale.factor(),
+                palette,
+                notice.map(notice_text),
+            ),
+            PanelContent::Notice {
+                reading,
+                notice,
+                language,
+            } => self.painter.render_notice_scaled_with_palette(
+                reading,
+                notice_text(*notice),
+                *language,
+                scale,
+                palette,
+            ),
+            PanelContent::Clipboard {
+                items,
+                selected,
+                query,
+                composing,
+                paused,
+                strings,
+                language,
+            } => self.painter.render_clipboard_with_palette(
+                items, *selected, query, composing, *paused, strings, *language, scale, palette,
+            ),
+        }
     }
 
     /// Unmap the shared overlay without destroying its role.

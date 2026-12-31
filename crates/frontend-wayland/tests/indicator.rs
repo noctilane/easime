@@ -27,15 +27,23 @@ fn config(indicator_ms: u32) -> Config {
     config
 }
 
+const LETTERS: [(Language, char); 5] = [
+    (Language::English, 'A'),
+    (Language::Korean, '한'),
+    (Language::Japanese, 'あ'),
+    (Language::ChineseSimplified, '中'),
+    (Language::ChineseTraditional, '中'),
+];
+
 /// True if this machine has fonts for all the glyphs the tests draw. Tests
 /// that look at glyph pixels (not just the box) skip themselves otherwise.
 fn have_fonts() -> bool {
     static HAVE: OnceLock<bool> = OnceLock::new();
     *HAVE.get_or_init(|| {
         let fonts = frontend_wayland::font::Fonts::load_system();
-        let all = ['A', '한', 'あ', '中']
+        let all = LETTERS
             .iter()
-            .all(|&c| fonts.font_for(c).is_some());
+            .all(|&(language, c)| fonts.font_for(language, c).is_some());
         if !all {
             eprintln!("note: no installed font has every indicator glyph; glyph pixel checks skip");
         }
@@ -537,13 +545,18 @@ fn dump_the_boxes_as_png_when_asked() {
     const SCALE: u32 = 6;
     const PAD: u32 = 4;
     let fonts = frontend_wayland::font::Fonts::load_system();
-    let glyphs = ['A', '한', 'あ', '中'];
+    let glyphs = LETTERS;
     let cell = 48 * SCALE + PAD * 2;
     let (width, height) = (cell * glyphs.len() as u32, cell);
     let mut sheet = vec![0u8; (width * height * 4) as usize];
-    for (n, &glyph) in glyphs.iter().enumerate() {
-        let font = fonts.font_for(glyph);
-        let bitmap = frontend_wayland::indicator::render(glyph, font.as_ref(), 48);
+    for (n, &(language, glyph)) in glyphs.iter().enumerate() {
+        let font = fonts.font_for(language, glyph);
+        let bitmap = frontend_wayland::indicator::render_with_palette(
+            glyph,
+            font.as_ref(),
+            48,
+            &ime_session::Palette::dark(),
+        );
         let rgba = bitmap.to_rgba();
         for y in 0..height {
             for x in 0..cell {

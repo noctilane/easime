@@ -7,7 +7,7 @@
 //! | Mark | Language and state | Line |
 //! |---|---|---|
 //! | [`Mark::Composing`] | Korean being composed | thin, solid |
-//! | [`Mark::Reading`] | Japanese reading, not converted | thin, dotted |
+//! | [`Mark::Reading`] | Japanese reading or Chinese pinyin, not converted | thin, dotted |
 //! | [`Mark::Converting`] | the part a candidate is chosen for (Hanja, kanji) | thick, solid |
 
 use ime_core::{Language, Preedit};
@@ -67,8 +67,10 @@ pub fn marks(language: Language, preedit: &Preedit) -> Vec<(Range<usize>, Mark)>
         return Vec::new();
     }
     let typed = match language {
-        Language::Japanese => Mark::Reading,
-        _ => Mark::Composing,
+        Language::Japanese | Language::ChineseSimplified | Language::ChineseTraditional => {
+            Mark::Reading
+        }
+        Language::Korean | Language::English => Mark::Composing,
     };
     let highlight = preedit
         .highlight
@@ -128,6 +130,16 @@ mod tests {
             marks(Language::Japanese, &preedit("日本", Some(0..2))),
             [(0..2, Mark::Converting)]
         );
+    }
+
+    #[test]
+    fn pinyin_is_a_reading() {
+        for language in [Language::ChineseSimplified, Language::ChineseTraditional] {
+            assert_eq!(
+                marks(language, &preedit("ni'hao", None)),
+                [(0..6, Mark::Reading)]
+            );
+        }
     }
 
     #[test]

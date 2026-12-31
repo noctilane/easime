@@ -6,7 +6,7 @@
 //! - [`model`]: the settings as the pages show them, and what a change does to
 //!   the settings file (only the keys that change are rewritten; a file that
 //!   cannot be read is never overwritten).
-//! - [`dictionary`]: whether the Japanese dictionary is there.
+//! - [`dictionary`]: whether the dictionaries are there.
 //!
 //! Words the user reads are not here: each app translates them itself.
 

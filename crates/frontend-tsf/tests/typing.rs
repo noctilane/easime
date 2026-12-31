@@ -10,7 +10,7 @@
 
 #![cfg(windows)]
 
-use frontend_tsf::{mode, profiles, registration, service::document_kind};
+use frontend_tsf::{keyboard, mode, profiles, registration, service::document_kind};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::process::Command;
@@ -29,7 +29,8 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardState, HKL, SetFocus, SetKeyboardState,
+    GetKeyboardLayoutList, GetKeyboardState, HKL, KLF_NOTELLSHELL, LoadKeyboardLayoutW, SetFocus,
+    SetKeyboardState,
 };
 use windows::Win32::UI::TextServices::{
     CLSID_TF_CategoryMgr, CLSID_TF_DisplayAttributeMgr, CLSID_TF_InputProcessorProfiles,
@@ -40,16 +41,17 @@ use windows::Win32::UI::TextServices::{
     ITextStoreACPSink, ITfCandidateListUIElement, ITfCandidateListUIElementBehavior,
     ITfCategoryMgr, ITfCompartmentMgr, ITfCompositionView, ITfContext, ITfContextComposition,
     ITfContextOwnerCompositionServices, ITfDisplayAttributeMgr, ITfDocumentMgr, ITfEditSession,
-    ITfEditSession_Impl, ITfFnConfigure, ITfFunction, ITfInputProcessorProfileMgr, ITfKeystrokeMgr,
-    ITfLangBarItemButton, ITfLangBarItemMgr, ITfMenu, ITfMenu_Impl, ITfRange, ITfSource,
-    ITfThreadMgr, ITfUIElementMgr, ITfUIElementSink, ITfUIElementSink_Impl, TEXT_STORE_LOCK_FLAGS,
-    TF_ATTR_TARGET_CONVERTED, TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_DISPLAYATTRIBUTE, TF_ES_READ,
-    TF_ES_SYNC, TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
-    TF_IPPMF_ENABLEPROFILE, TF_IPPMF_FORPROCESS, TF_LANGBARITEMINFO, TF_LBI_CLK_LEFT,
-    TF_LBI_CLK_RIGHT, TF_LBI_STYLE_SHOWNINTRAY, TF_LBMENUF_RADIOCHECKED, TF_LBMENUF_SEPARATOR,
-    TF_LS_DOT, TF_PROFILETYPE_INPUTPROCESSOR, TF_SS_TRANSITORY, TS_AE_END, TS_ATTRVAL,
-    TS_E_SYNCHRONOUS, TS_LF_SYNC, TS_RT_PLAIN, TS_RUNINFO, TS_S_ASYNC, TS_SELECTION_ACP,
-    TS_SELECTIONSTYLE, TS_SS_NOHIDDENTEXT, TS_SS_TRANSITORY, TS_STATUS, TS_TEXTCHANGE,
+    ITfEditSession_Impl, ITfFnConfigure, ITfFunction, ITfInputProcessorProfileMgr,
+    ITfInputProcessorProfiles, ITfKeystrokeMgr, ITfLangBarItemButton, ITfLangBarItemMgr, ITfMenu,
+    ITfMenu_Impl, ITfRange, ITfSource, ITfThreadMgr, ITfUIElementMgr, ITfUIElementSink,
+    ITfUIElementSink_Impl, TEXT_STORE_LOCK_FLAGS, TF_ATTR_TARGET_CONVERTED,
+    TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_DISPLAYATTRIBUTE, TF_ES_READ, TF_ES_SYNC,
+    TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_ENABLEPROFILE,
+    TF_IPPMF_FORPROCESS, TF_LANGBARITEMINFO, TF_LBI_CLK_LEFT, TF_LBI_CLK_RIGHT,
+    TF_LBI_STYLE_SHOWNINTRAY, TF_LBMENUF_RADIOCHECKED, TF_LBMENUF_SEPARATOR, TF_LS_DOT,
+    TF_PROFILETYPE_INPUTPROCESSOR, TF_SS_TRANSITORY, TS_AE_END, TS_ATTRVAL, TS_E_SYNCHRONOUS,
+    TS_LF_SYNC, TS_RT_PLAIN, TS_RUNINFO, TS_S_ASYNC, TS_SELECTION_ACP, TS_SELECTIONSTYLE,
+    TS_SS_NOHIDDENTEXT, TS_SS_TRANSITORY, TS_STATUS, TS_TEXTCHANGE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyIcon, DestroyWindow, DispatchMessageW, FindWindowW, GetClientRect,
@@ -989,6 +991,213 @@ fn compositions(context: &ITfContext) -> usize {
 
 #[test]
 fn hangul_is_typed_through_tsf_into_a_document() {
+    with_the_dll(|| {
+        // SAFETY: nothing else reads the environment at the same time.
+        unsafe {
+            // The keyboard the service takes itself to be listed under: the one
+            // it is (US English, the only one a CI machine has) until the test
+            // says Japanese (`the_japanese_keyboard`).
+            std::env::set_var("EASIME_DEBUG_KEYBOARD", "0409");
+            // And the kind of document it takes this one to be: the program's own
+            // until the test says otherwise (`a_reading_kept_out_of_the_document`).
+            std::env::set_var("EASIME_DEBUG_TRANSITORY", "0");
+        }
+        type_through_tsf(activate_the_test_profile, scenario, LOGGED);
+    });
+}
+
+/// A program on the old input method interface with easime switched on under
+/// Korean and under Japanese: choosing a language in easime moves it to the
+/// Windows keyboard of that language, and what is typed is composed in the
+/// program's own document, both ways.
+///
+/// Whether Windows makes the move at all is what this finds out, so nothing
+/// about the keyboard is pretended; only the document is said to be one of an
+/// old program. It adds Korean and Japanese to the user's languages (and takes
+/// easime away from them again), so it is ignored by default; the CI's Windows
+/// runner runs it with `-- --ignored`.
+#[test]
+#[ignore = "adds Korean and Japanese to the user's Windows languages"]
+fn an_old_program_gets_the_keyboard_of_the_language() {
+    with_the_dll(|| {
+        // SAFETY: nothing else reads the environment at the same time.
+        unsafe { std::env::set_var("EASIME_DEBUG_TRANSITORY", "1") }
+        write_cycle_settings();
+        // Listed under Japanese and Chinese by the registration itself, and
+        // switched on under neither.
+        assert!(registration::extra_keyboards().is_empty());
+        registration::enable_for_current_user().expect("switching easime on under Korean");
+        registration::set_extra_keyboard(keyboard::JAPANESE, true)
+            .expect("switching easime on under Japanese");
+        assert_eq!(registration::extra_keyboards(), [keyboard::JAPANESE]);
+        // As installing a newer easime does: the user's Japanese one stays.
+        assert!(regsvr32(&dll().unwrap(), false), "registering again");
+        registration::enable_for_current_user().expect("switching easime on again");
+        assert_eq!(registration::extra_keyboards(), [keyboard::JAPANESE]);
+        let typed = std::panic::catch_unwind(|| {
+            type_through_tsf(activate_under_korean, the_keyboard_follows, &[]);
+        });
+        let undone = registration::set_extra_keyboard(keyboard::JAPANESE, false);
+        registration::disable_for_current_user().expect("switching easime off");
+        if let Err(panic) = typed {
+            std::panic::resume_unwind(panic);
+        }
+        undone.expect("switching easime off under Japanese alone");
+    });
+}
+
+/// Settings of this test in which one key walks Korean, Japanese, English.
+fn write_cycle_settings() {
+    let easime = PathBuf::from(std::env::var_os("APPDATA").unwrap()).join("easime");
+    std::fs::create_dir_all(&easime).unwrap();
+    std::fs::write(
+        easime.join("config.toml"),
+        "[languages]\nenabled = [\"korean\", \"japanese\"]\nswitch = \"cycle\"\n",
+    )
+    .unwrap();
+}
+
+/// The keyboard Windows has active in this thread, as a language id.
+fn active_keyboard() -> u16 {
+    // SAFETY: Windows' own in-process COM class; the out value lives for the call.
+    unsafe {
+        let manager: ITfInputProcessorProfileMgr =
+            CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER).unwrap();
+        let mut active = TF_INPUTPROCESSORPROFILE::default();
+        manager
+            .GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut active)
+            .expect("the active keyboard");
+        active.langid
+    }
+}
+
+/// What Windows has of keyboards and languages in this thread: to read in the
+/// CI's log when it does not do what the test asks.
+fn print_keyboards(when: &str) {
+    let mut layouts = [HKL::default(); 16];
+    // SAFETY: the slice lives for the call; the list is ours to free.
+    unsafe {
+        let count = GetKeyboardLayoutList(Some(&mut layouts)).max(0) as usize;
+        let layouts: Vec<_> = layouts[..count]
+            .iter()
+            .map(|hkl| format!("{:08X}", hkl.0 as usize as u32))
+            .collect();
+        eprintln!(
+            "KEYBOARDS {when}: loaded {layouts:?}, active {:04X}",
+            active_keyboard()
+        );
+    }
+}
+
+/// Start in Korean, as a user of this keyboard does. A language that was only
+/// just added has no keyboard in the session yet, so it is loaded first.
+fn activate_under_korean(manager: &ITfInputProcessorProfileMgr) -> Option<TestProfile> {
+    print_keyboards("before");
+    for layout in [w!("00000412"), w!("00000411")] {
+        // SAFETY: the name is a constant.
+        let loaded = unsafe { LoadKeyboardLayoutW(layout, KLF_NOTELLSHELL) };
+        eprintln!("KEYBOARDS loading: {loaded:?}");
+    }
+    print_keyboards("after loading");
+    let mut result = Ok(());
+    for attempt in 0..20 {
+        // SAFETY: the GUID pointers live for the call.
+        result = unsafe {
+            manager.ActivateProfile(
+                TF_PROFILETYPE_INPUTPROCESSOR,
+                profiles::KOREAN,
+                &registration::guid(profiles::CLSID),
+                &registration::guid(profiles::REGISTERED.guid),
+                HKL::default(),
+                TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+            )
+        };
+        if attempt == 0 || result.is_ok() {
+            eprintln!("KEYBOARDS activating under Korean, attempt {attempt}: {result:?}");
+        }
+        if result.is_ok() {
+            break;
+        }
+        pump(250);
+    }
+    print_keyboards("after activating");
+    result.expect("activating easime under Korean");
+    pump(500);
+    if active_keyboard() != profiles::KOREAN {
+        // The profile waits for its language: switch to it, as Win+Space does.
+        // SAFETY: Windows' own in-process COM class.
+        let changed = unsafe {
+            CoCreateInstance::<_, ITfInputProcessorProfiles>(
+                &CLSID_TF_InputProcessorProfiles,
+                None,
+                CLSCTX_INPROC_SERVER,
+            )
+            .and_then(|all| all.ChangeCurrentLanguage(profiles::KOREAN))
+        };
+        pump(500);
+        print_keyboards(&format!("after changing the language ({changed:?})"));
+    }
+    None
+}
+
+fn the_keyboard_follows(app: &Application, context: &ITfContext, _client: u32) {
+    pump(300);
+    eprintln!("the keyboard at the start: {:04X}", active_keyboard());
+    // The cycle starts in Korean: composed in place under the Korean keyboard.
+    app.letters("gks");
+    assert_eq!(app.text(), "한");
+    assert_eq!(compositions(context), 1);
+    assert_eq!(active_keyboard(), profiles::KOREAN);
+
+    assert!(app.press(VK_HANGUL, 0x72, None), "Korean to Japanese");
+    assert_eq!(app.text(), "한", "the syllable is finished by the switch");
+    pump(500);
+    assert_eq!(active_keyboard(), keyboard::JAPANESE);
+    assert!(
+        mode_box().is_some(),
+        "the box is there although the service was stopped and started"
+    );
+    app.letters("ni");
+    assert_eq!(app.text(), "한に", "the reading is in the document");
+    assert_eq!(compositions(context), 1, "as a composition");
+    assert!(candidate_box().is_none(), "and not in easime's own window");
+    assert!(app.press(VK_RETURN, 0x1C, Some("\n")));
+    assert_eq!(app.text(), "한に");
+
+    assert!(app.press(VK_HANGUL, 0x72, None), "Japanese to English");
+    pump(300);
+    assert_eq!(
+        active_keyboard(),
+        keyboard::JAPANESE,
+        "English is typed under any keyboard"
+    );
+    assert!(!app.press(0x41, 0x1E, Some("a")));
+    assert!(app.press(VK_HANGUL, 0x72, None), "English to Korean");
+    // Typed on before Windows could change the keyboard: it waits until
+    // nothing is composed.
+    app.letters("gks");
+    pump(500);
+    assert_eq!(
+        active_keyboard(),
+        keyboard::JAPANESE,
+        "not under a syllable"
+    );
+    assert_eq!(app.text(), "한にa한");
+    assert_eq!(compositions(context), 1);
+    assert!(!app.press(VK_SPACE, 0x39, Some(" ")));
+    assert_eq!(app.text(), "한にa한 ");
+    pump(500);
+    assert_eq!(active_keyboard(), profiles::KOREAN);
+    app.letters("gks");
+    assert_eq!(app.text(), "한にa한 한");
+    assert_eq!(compositions(context), 1);
+    assert!(!app.press(VK_SPACE, 0x39, Some(" ")));
+    assert_eq!(app.text(), "한にa한 한 ");
+}
+
+/// Run `test` with the DLL registered and everything of the user's (settings,
+/// dictionary, shared mode) in a place of this test.
+fn with_the_dll(test: impl FnOnce() + std::panic::UnwindSafe) {
     let Some(dll) = dll() else {
         assert!(
             std::env::var_os("EASIME_REQUIRE_DLL").is_none(),
@@ -1005,13 +1214,6 @@ fn hangul_is_typed_through_tsf_into_a_document() {
     // SAFETY: nothing else reads the environment at the same time in this test.
     unsafe {
         std::env::set_var("EASIME_LOG_KEYS", "1");
-        // The keyboard the service takes itself to be listed under: the one
-        // it is (US English, the only one a CI machine has) until the test
-        // says Japanese (`the_japanese_keyboard`).
-        std::env::set_var("EASIME_DEBUG_KEYBOARD", "0409");
-        // And the kind of document it takes this one to be: the program's own
-        // until the test says otherwise (`a_reading_kept_out_of_the_document`).
-        std::env::set_var("EASIME_DEBUG_TRANSITORY", "0");
         std::env::set_var(
             "EASIME_SHARED_MODE_NAME",
             format!(r"Local\easime-input-mode-test-{}", std::process::id()),
@@ -1020,7 +1222,7 @@ fn hangul_is_typed_through_tsf_into_a_document() {
     }
     registration::unregister().unwrap();
     assert!(regsvr32(&dll, false), "regsvr32 could not register the DLL");
-    let result = std::panic::catch_unwind(type_through_tsf);
+    let result = std::panic::catch_unwind(test);
     regsvr32(&dll, true);
     let _ = std::fs::remove_dir_all(&appdata);
     if let Err(panic) = result {
@@ -1028,8 +1230,91 @@ fn hangul_is_typed_through_tsf_into_a_document() {
     }
 }
 
-fn type_through_tsf() {
+/// What the log says without any key in it (`EASIME_LOG_KEYS` is on for this
+/// test, but these lines are written whatever it says).
+const LOGGED: &[&str] = &[
+    "start in typing-",
+    "keys: the first key reached easime in this program",
+    "keys: the application asks easime to stay out of the way here (keyboard disabled)",
+    "keys: the application asks easime to stay out of the way here (empty context)",
+    "keys: easime has the keys of this text field",
+    "(document: the program's own)",
+    "input mode (start, #1): open ",
+    "input mode (before a key, ",
+    "the application ended the composition (#",
+    "between keys; document: the program's own; keyboard 0409; typing Korean; 1 units composed)",
+    "keys: a key of the program's finished the composition while easime was asked about it",
+    "input mode: the kana lock was on under the Japanese keyboard; turned off (#1)",
+    "composition: this program uses the old input method interface under a Korean keyboard",
+    // The reading went through the window (with its empty footer,
+    // which took Excel down on 2026-12-04) without taking this
+    // program down.
+    "composition: asking the program where its cursor is",
+    "composition: the reading is ",
+];
+
+/// Register the test profile and have TSF activate it for this process only.
+fn activate_the_test_profile(manager: &ITfInputProcessorProfileMgr) -> Option<TestProfile> {
     let clsid = registration::guid(profiles::CLSID);
+    let test_profile = registration::guid(TEST_PROFILE);
+    let name: Vec<u16> = "easime typing test".encode_utf16().collect();
+    // SAFETY: the slices and GUID pointers live for the call.
+    unsafe {
+        manager.RegisterProfile(
+            &clsid,
+            profile_language(),
+            &test_profile,
+            &name,
+            &[],
+            0,
+            HKL::default(),
+            0,
+            true,
+            0,
+        )
+    }
+    .expect("registering the test profile");
+    let cleanup = TestProfile(manager.clone());
+    let activated = [ENGLISH_US].into_iter().find_map(|langid| {
+        // SAFETY: the GUID pointers live for the call.
+        let result = unsafe {
+            manager.ActivateProfile(
+                TF_PROFILETYPE_INPUTPROCESSOR,
+                langid,
+                &clsid,
+                &test_profile,
+                HKL::default(),
+                TF_IPPMF_FORPROCESS
+                    | TF_IPPMF_ENABLEPROFILE
+                    | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+            )
+        };
+        eprintln!("ActivateProfile under 0x{langid:04X}: {result:?}");
+        result.ok().map(|()| langid)
+    });
+    assert!(
+        activated.is_some(),
+        "TSF could not activate easime's service (profile language 0x{:04X})",
+        profile_language()
+    );
+    let mut active = TF_INPUTPROCESSORPROFILE::default();
+    // SAFETY: the GUID pointer and `active` live for the call.
+    let found = unsafe { manager.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut active) };
+    eprintln!(
+        "active keyboard profile: {found:?}, language 0x{:04X}, ours: {}",
+        active.langid,
+        active.clsid == clsid && active.guidProfile == test_profile
+    );
+    Some(cleanup)
+}
+
+/// Set up the application, have `activate` start easime in it, and run
+/// `scenario`. `logged` is what easime's log must say afterwards.
+fn type_through_tsf(
+    activate: fn(&ITfInputProcessorProfileMgr) -> Option<TestProfile>,
+    scenario: fn(&Application, &ITfContext, u32),
+    logged: &[&str],
+) {
     // SAFETY: plain COM initialization of this test's thread.
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
         .ok()
@@ -1077,55 +1362,7 @@ fn type_through_tsf() {
     let manager: ITfInputProcessorProfileMgr =
         unsafe { CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER) }
             .unwrap();
-    let test_profile = registration::guid(TEST_PROFILE);
-    let name: Vec<u16> = "easime typing test".encode_utf16().collect();
-    // SAFETY: the slices and GUID pointers live for the call.
-    unsafe {
-        manager.RegisterProfile(
-            &clsid,
-            profile_language(),
-            &test_profile,
-            &name,
-            &[],
-            0,
-            HKL::default(),
-            0,
-            true,
-            0,
-        )
-    }
-    .expect("registering the test profile");
-    let _cleanup = TestProfile(manager.clone());
-    let activated = [ENGLISH_US].into_iter().find_map(|langid| {
-        // SAFETY: the GUID pointers live for the call.
-        let result = unsafe {
-            manager.ActivateProfile(
-                TF_PROFILETYPE_INPUTPROCESSOR,
-                langid,
-                &clsid,
-                &test_profile,
-                HKL::default(),
-                TF_IPPMF_FORPROCESS
-                    | TF_IPPMF_ENABLEPROFILE
-                    | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
-            )
-        };
-        eprintln!("ActivateProfile under 0x{langid:04X}: {result:?}");
-        result.ok().map(|()| langid)
-    });
-    assert!(
-        activated.is_some(),
-        "TSF could not activate easime's service (profile language 0x{:04X})",
-        profile_language()
-    );
-    let mut active = TF_INPUTPROCESSORPROFILE::default();
-    // SAFETY: the GUID pointer and `active` live for the call.
-    let found = unsafe { manager.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut active) };
-    eprintln!(
-        "active keyboard profile: {found:?}, language 0x{:04X}, ours: {}",
-        active.langid,
-        active.clsid == clsid && active.guidProfile == test_profile
-    );
+    let _cleanup = activate(&manager);
     let keystrokes: ITfKeystrokeMgr = thread_manager.cast().unwrap();
     pump(100);
     // What TSF says about the setup: to read when no key arrives.
@@ -1171,30 +1408,9 @@ fn type_through_tsf() {
     if let Some(log) = easime_config::log_path()
         && let Ok(text) = std::fs::read_to_string(log)
     {
-        // What the log says without any key in it (`EASIME_LOG_KEYS` is on for
-        // this test, but these lines are written whatever it says).
-        for wanted in [
-            "start in typing-",
-            "keys: the first key reached easime in this program",
-            "keys: the application asks easime to stay out of the way here (keyboard disabled)",
-            "keys: the application asks easime to stay out of the way here (empty context)",
-            "keys: easime has the keys of this text field",
-            "(document: the program's own)",
-            "input mode (start, #1): open ",
-            "input mode (before a key, ",
-            "the application ended the composition (#",
-            "between keys; document: the program's own; keyboard 0409; typing Korean; 1 units composed)",
-            "keys: a key of the program's finished the composition while easime was asked about it",
-            "input mode: the kana lock was on under the Japanese keyboard; turned off (#1)",
-            "composition: this program uses the old input method interface under a Korean keyboard",
-            // The reading went through the window (with its empty footer,
-            // which took Excel down on 2026-12-04) without taking this
-            // program down.
-            "composition: asking the program where its cursor is",
-            "composition: the reading is ",
-        ] {
+        for wanted in logged {
             assert!(
-                outcome.is_err() || text.contains(wanted),
+                outcome.is_err() || text.contains(*wanted),
                 "the log does not say {wanted:?}"
             );
         }
@@ -1429,11 +1645,7 @@ fn scenario(app: &Application, context: &ITfContext, client: u32) {
     .unwrap();
     // The cycle: this scenario walks Korean, Japanese, English with one key. (The
     // default, English and the last language, is tested without TSF: `typing::tests`.)
-    std::fs::write(
-        easime.join("config.toml"),
-        "[languages]\nenabled = [\"korean\", \"japanese\"]\nswitch = \"cycle\"\n",
-    )
-    .unwrap();
+    write_cycle_settings();
     pump(2200);
     let before = app.text();
     assert!(app.press(VK_HANGUL, 0x72, None), "Korean to Japanese");
@@ -1498,6 +1710,60 @@ fn scenario(app: &Application, context: &ITfContext, client: u32) {
     transitory_tsf_app_and_cuas_distinction(app, context, client);
     candidate_mouse_and_behavior(app, context);
     shared_mode_and_right_ctrl_tap(app);
+    chinese_in_the_document(app, context, client);
+}
+
+/// Chinese: the letters stand in the document, dotted, with candidates from
+/// the first one on; a number takes one and the rest is typed on, Space takes
+/// the marked one, Enter keeps the letters.
+fn chinese_in_the_document(app: &Application, context: &ITfContext, client: u32) {
+    use engine_chinese::Script;
+    use engine_chinese::dictionary::{Word, encode};
+    let easime = PathBuf::from(std::env::var_os("APPDATA").unwrap()).join("easime");
+    let words = [("ni'hao", "你好"), ("ni", "你"), ("hao", "好")].map(|(reading, text)| Word {
+        reading: reading.into(),
+        text: text.into(),
+        cost: 1000,
+    });
+    std::fs::write(
+        easime
+            .join("dictionary")
+            .join(Script::Simplified.dictionary_file()),
+        encode("", words.to_vec()).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        easime.join("config.toml"),
+        "[languages]\nenabled = [\"chinese_simplified\"]\n",
+    )
+    .unwrap();
+    pump(2200);
+    let before = app.text();
+    assert!(app.press(VK_HANGUL, 0x72, None), "English to Chinese");
+    app.letters("nihao");
+    assert_eq!(app.text(), format!("{before}ni'hao"));
+    assert_eq!(underlines(context, client), [("ni'hao".into(), READING)]);
+    assert!(candidate_box().is_some(), "candidates while typing");
+    let listed = app.candidate_list().expect("the candidate list is up");
+    assert_eq!(listed.items[..2], ["你好", "你"]);
+    assert_eq!(listed.selection, 0);
+
+    assert!(app.press(0x32, 0x03, Some("2")), "2 takes the second one");
+    assert_eq!(app.text(), format!("{before}你hao"), "the rest stays");
+    assert_eq!(app.candidate_list().unwrap().items[0], "好");
+    assert!(
+        app.press(VK_SPACE, 0x39, Some(" ")),
+        "Space takes the first"
+    );
+    assert_eq!(app.text(), format!("{before}你好"));
+    assert_eq!(compositions(context), 0);
+    assert!(candidate_box().is_none(), "the window goes away");
+
+    app.letters("ni");
+    assert!(app.press(VK_RETURN, 0x1C, Some("\n")), "Enter, not typed");
+    assert_eq!(app.text(), format!("{before}你好ni"), "keeps the letters");
+    assert_eq!(compositions(context), 0);
+    assert!(candidate_box().is_none());
 }
 
 fn shared_mode_and_right_ctrl_tap(app: &Application) {

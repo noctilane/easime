@@ -43,6 +43,10 @@ pub struct CandidateList {
     pub reading: String,
     /// Candidates per page (`5..=9`). Zero means the default [`Self::PAGE_SIZE`].
     pub page_size: usize,
+    /// Offered while the user is still typing, without being asked for
+    /// (Chinese pinyin): Space takes the selected one and Enter keeps the
+    /// letters. `false`: the user asked for a conversion and Enter takes it.
+    pub while_typing: bool,
 }
 
 impl CandidateList {
@@ -93,6 +97,8 @@ impl CandidateList {
 pub enum CandidateNotice {
     /// No Japanese conversion dictionary is loaded (kana-only conversion).
     DictionaryMissing,
+    /// No Chinese dictionary is loaded: pinyin stays letters.
+    PinyinDictionaryMissing,
     /// No Hanja or symbol candidates exist for the current Hangul composition.
     NoCandidates,
 }
@@ -137,6 +143,12 @@ pub trait InputEngine {
     /// Windows' bridge for the old input method interface loses a key that was
     /// claimed first and passed on afterwards.
     fn takes_key(&self, key: KeyEvent) -> bool;
+
+    /// The candidates of the last output are not on screen, or the application
+    /// closed them: withdraw them so that nothing is chosen that the user
+    /// cannot see. What was typed stays in the composition, also when there
+    /// are no candidates.
+    fn withdraw_candidates(&mut self) -> EngineOutput;
 
     /// Drop the composition state without committing (e.g. on focus loss).
     fn reset(&mut self);

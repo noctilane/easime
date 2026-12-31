@@ -34,7 +34,9 @@ Kirigami.ScrollablePage {
     readonly property string undoInputMethod: EasimeSettings.activationUndoName !== ""
         ? EasimeSettings.activationUndoName : Tr.t("(없음)")
 
-    // Opening the page is when the dictionary is looked for: it opens the files.
+    readonly property bool typesChinese: EasimeSettings.languages.indexOf("chinese_") >= 0
+
+    // Opening the page is when the dictionaries are looked for: it opens the files.
     Component.onCompleted: EasimeSettings.refreshDictionary()
 
     ColumnLayout {
@@ -92,14 +94,14 @@ Kirigami.ScrollablePage {
         }
 
         // Every input language off is a valid choice, but someone who installed
-        // easime on a system whose language is not Korean or Japanese would take
+        // easime on a system whose language is not one of them would take
         // English-only typing for a fault: say so and lead to the page.
         Kirigami.InlineMessage {
             objectName: "no-language-card"
             Layout.fillWidth: true
             visible: EasimeSettings.languages === ""
             type: Kirigami.MessageType.Information
-            text: Tr.t("지금은 영어로만 입력됩니다. 한국어나 日本語로도 입력하려면 언어 화면에서 켜 주세요.")
+            text: Tr.t("지금은 영어로만 입력됩니다. 한국어·日本語·中文으로도 입력하려면 언어 화면에서 켜 주세요.")
             actions: [
                 Kirigami.Action {
                     objectName: "open-languages"
@@ -182,7 +184,7 @@ Kirigami.ScrollablePage {
             }
             QQC2.Label {
                 Kirigami.FormData.label: Tr.t("中文:")
-                text: Tr.t("준비 중")
+                text: Tr.t("병음 입력 · 문장 단위 한자 변환 · 간체와 번체(시험 중)")
             }
             QQC2.Label {
                 objectName: "dictionary-status"
@@ -206,6 +208,28 @@ Kirigami.ScrollablePage {
                 }
             }
 
+            QQC2.Label {
+                objectName: "chinese-dictionary-status"
+                Kirigami.FormData.label: Tr.t("중국어 사전:")
+                visible: EasimeSettings.chineseDictionaryState !== "unknown" && page.typesChinese
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                wrapMode: Text.WordWrap
+                text: {
+                    var detail = EasimeSettings.chineseDictionaryDetail
+                    switch (EasimeSettings.chineseDictionaryState) {
+                    case "found":
+                        return Tr.t("있음 (파일 %1개). 병음을 한자로 바꿉니다.").arg(detail)
+                    case "missing":
+                        return Tr.t("찾지 못했습니다. 중국어를 켜도 병음이 글자 그대로 입력됩니다. easime 패키지를 다시 설치하거나 사전 파일을 아래 폴더 중 한 곳에 두세요:\n%1").arg(detail)
+                    case "broken":
+                        return Tr.t("사전 파일 %1개를 모두 읽지 못해 중국어를 켜도 병음이 글자 그대로 입력됩니다. 로그 파일에서 이유를 확인하고 easime 패키지를 다시 설치해 주세요.").arg(detail)
+                    case "unreadable":
+                        return Tr.t("사전 파일 %1개를 읽지 못해 그 문자(간체 또는 번체)로는 병음이 글자 그대로 입력됩니다. 로그 파일에서 이유를 확인하고 easime 패키지를 다시 설치해 주세요.").arg(detail)
+                    }
+                    return ""
+                }
+            }
+
             Kirigami.InlineMessage {
                 objectName: "missing-korean-font"
                 Layout.fillWidth: true
@@ -224,6 +248,26 @@ Kirigami.ScrollablePage {
                     && EasimeSettings.missingFonts.split(",").indexOf("japanese") >= 0
                 type: Kirigami.MessageType.Information
                 text: Tr.t("日本語 글꼴이 없어 상태 박스를 JA로 표시합니다. 일본어 글꼴(예: Noto Sans CJK JP)을 설치하면 'あ'로 표시됩니다.")
+            }
+
+            Kirigami.InlineMessage {
+                objectName: "missing-simplified-font"
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                visible: EasimeSettings.languages.split(",").indexOf("chinese_simplified") >= 0
+                    && EasimeSettings.missingFonts.split(",").indexOf("chinese_simplified") >= 0
+                type: Kirigami.MessageType.Information
+                text: Tr.t("간체 글꼴이 없어 후보의 일부 글자가 보이지 않을 수 있습니다. 간체 글꼴(예: Noto Sans CJK SC)을 설치해 주세요.")
+            }
+
+            Kirigami.InlineMessage {
+                objectName: "missing-traditional-font"
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                visible: EasimeSettings.languages.split(",").indexOf("chinese_traditional") >= 0
+                    && EasimeSettings.missingFonts.split(",").indexOf("chinese_traditional") >= 0
+                type: Kirigami.MessageType.Information
+                text: Tr.t("번체 글꼴이 없어 후보의 일부 글자가 보이지 않을 수 있습니다. 번체 글꼴(예: Noto Sans CJK TC)을 설치해 주세요.")
             }
         }
 

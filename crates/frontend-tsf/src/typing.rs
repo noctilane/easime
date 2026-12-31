@@ -131,6 +131,10 @@ pub struct Typist {
     hanja_tap: Option<u16>,
     /// Keys whose press was taken, so their release is taken too.
     taken_presses: HashSet<u16>,
+    /// The key that ended a choice of candidates, until it is let go: held
+    /// down, it must not go on into the text (Enter sends the message, a digit
+    /// is typed; `ime_session::candidate::ends_choice`).
+    ended_choice: Option<u16>,
     /// The composition last asked for (what the document shows as composing).
     shown: String,
     /// Whether the frontend can show candidates.
@@ -151,6 +155,7 @@ impl Typist {
             toggle: ToggleTracker::with_setting(toggle_key),
             hanja_tap: None,
             taken_presses: HashSet::new(),
+            ended_choice: None,
             shown: String::new(),
             candidate_window: false,
             candidates: None,
@@ -230,9 +235,17 @@ impl Typist {
         None
     }
 
+    /// Whether the key is only being held down after it ended a choice.
+    fn held_after_choice(&self, key: KeyInfo) -> bool {
+        key.repeat && self.ended_choice == Some(key.vk)
+    }
+
     /// `OnTestKeyDown`: would the key be taken? Changes nothing, and is exact:
     /// [`Typist::key_down`] eats the key if and only if this says so.
     pub fn test_key_down(&self, key: KeyInfo, state: &KeyboardState) -> bool {
+        if self.held_after_choice(key) {
+            return true;
+        }
         match keys::toggle_role(key) {
             KeyRole::HangulKey if self.shortcuts.toggle_key.uses_hangul_key() => return true,
             // The press goes to the application; the tap is taken on release.
@@ -253,7 +266,14 @@ impl Typist {
     /// key and answers no: a key that is claimed first and passed on
     /// afterwards is lost in programs that use the old input method interface
     /// (the first Space after a syllable in Excel, 2026-12-04).
+    ///
+    /// Also a key of the application's that the engine only takes note of (a
+    /// Chinese point after a digit is a decimal point): it is seen for certain
+    /// only while being asked about.
     pub fn finishes_composition(&self, key: KeyInfo, state: &KeyboardState) -> bool {
+        if self.held_after_choice(key) {
+            return false;
+        }
         match keys::toggle_role(key) {
             KeyRole::HangulKey if self.shortcuts.toggle_key.uses_hangul_key() => return false,
             KeyRole::RightAlt if self.shortcuts.toggle_key.uses_right_alt() => return false,
@@ -281,7 +301,13 @@ impl Typist {
     /// Track a lone Right Ctrl press from `OnTestKeyDown` or `OnKeyDown`.
     /// Strict TSF hosts skip `OnKeyDown` when `OnTestKeyDown` returns `false`,
     /// so the service observes presses there without changing `test_key_down`.
+    ///
+    /// Any new press also means that the key that ended a choice is no longer
+    /// what repeats, even if its release was never heard of.
     pub fn observe_key_down(&mut self, key: KeyInfo, state: &KeyboardState) {
+        if !key.repeat {
+            self.ended_choice = None;
+        }
         if key.repeat {
             if self.hanja_tap == Some(key.vk) {
                 self.hanja_tap = None;
@@ -299,9 +325,11 @@ impl Typist {
         }
     }
 
-    /// Clear any pending lone Right Ctrl tap (for example in a password field).
-    pub fn clear_hanja_tap(&mut self) {
+    /// A key that is not for easime (in a password field, for example): no
+    /// earlier press goes on.
+    pub fn key_elsewhere(&mut self) {
         self.hanja_tap = None;
+        self.ended_choice = None;
     }
 
     /// Clear `hanja_tap` if `key` is the armed Right Ctrl key being released.
@@ -323,6 +351,10 @@ impl Typist {
     /// `OnKeyDown`: take the key (or not) and say what to do with the document.
     pub fn key_down(&mut self, key: KeyInfo, state: &KeyboardState) -> Outcome {
         self.observe_key_down(key, state);
+        if self.held_after_choice(key) {
+            return Outcome::eaten();
+        }
+        self.ended_choice = None;
         let role = match keys::toggle_role(key) {
             // Shift is allowed: a right Alt tap with Shift is the other gesture
             // (the next language). Ctrl with it is AltGr, Win a shortcut.
@@ -358,15 +390,20 @@ impl Typist {
         let Some(event) = self.engine_event(key, state) else {
             return Outcome::passed();
         };
+        let ends_choice = self
+            .candidates
+            .as_ref()
+            .is_some_and(|list| ime_session::candidate::ends_choice(event.key, list.while_typing));
         let Some(mut output) = self.session.process_key(event) else {
             // English: the application gets the key untouched.
             return Outcome::passed();
         };
         if output.candidates.is_some() && !self.candidate_window {
             // Never allow a selection that the user could not see.
-            if let Some(taken_back) = self.session.cancel_conversion() {
-                output = taken_back;
-            }
+            output = self.session.without_candidates(output);
+        }
+        if ends_choice && output.handled {
+            self.ended_choice = Some(key.vk);
         }
         self.apply_output(output)
     }
@@ -431,12 +468,16 @@ impl Typist {
 
     /// `OnTestKeyUp`: would the release be taken? Changes nothing.
     pub fn test_key_up(&self, key: KeyInfo) -> bool {
-        self.taken_presses.contains(&key.vk) || self.toggle.holds(key.vk)
+        self.taken_presses.contains(&key.vk)
+            || self.ended_choice == Some(key.vk)
+            || self.toggle.holds(key.vk)
     }
 
     /// `OnKeyUp`.
     pub fn key_up(&mut self, key: KeyInfo) -> Outcome {
-        if self.taken_presses.remove(&key.vk) {
+        // Taken as its press was. A program passes on no other releases.
+        let ended_choice = self.ended_choice.take_if(|vk| *vk == key.vk).is_some();
+        if self.taken_presses.remove(&key.vk) || ended_choice {
             return Outcome::eaten();
         }
         if self.hanja_tap == Some(key.vk) {
@@ -549,9 +590,17 @@ impl Typist {
         None
     }
 
+    /// The document did not take what the last key was to put in it, so the
+    /// application gets the key, and its repeats: start afresh.
+    pub fn give_back(&mut self) {
+        self.ended_choice = None;
+        self.forget();
+    }
+
     /// The composition is over, whether we ended it (the text field lost the
     /// focus) or the application did: drop the engine's copy. The document
-    /// keeps whatever text it shows, which is what the composition was.
+    /// keeps whatever text it shows, which is what the composition was. A key
+    /// that is still held after it ended a choice stays taken.
     pub fn forget(&mut self) {
         self.toggle.clear();
         self.hanja_tap = None;
@@ -578,7 +627,7 @@ mod tests {
     use crate::keys::{VK_RMENU, VK_SHIFT, VK_SPACE};
     use crate::profiles::effective_config;
     use easime_config::{Config, Languages};
-    use ime_session::JapaneseDictionary;
+    use ime_session::Dictionaries;
     use std::sync::Arc;
 
     const NO_KEYS: KeyboardState = [0; 256];
@@ -596,7 +645,7 @@ mod tests {
     fn korean() -> Typist {
         let session = Session::with_system_languages(
             &config(Language::Korean),
-            JapaneseDictionary::installed(),
+            Dictionaries::installed(),
             Box::new(|_| {}),
             &[],
         );
@@ -691,13 +740,12 @@ mod tests {
                 // Not taken. What it finishes is finished while asking (the
                 // service does that); then the application has the key.
                 if self.typist.finishes_composition(key, state) {
+                    let composing = self.typist.has_composition();
                     let outcome = self.typist.key_down(key, state);
                     assert!(!outcome.eaten, "a key that only finishes is passed on");
                     self.apply(&outcome.edit);
-                    assert!(
-                        !self.typist.finishes_composition(key, state),
-                        "nothing is left to finish"
-                    );
+                    assert!(!self.typist.has_composition(), "nothing is left to finish");
+                    assert!(composing || outcome.edit.is_none(), "only taken note of");
                 }
                 self.insert(typed);
                 return false;
@@ -837,7 +885,7 @@ mod tests {
         );
         let session = Session::with_system_languages(
             &config,
-            JapaneseDictionary::fixed(std::sync::Arc::new(
+            Dictionaries::fixed(std::sync::Arc::new(
                 engine_japanese::dictionary::MemoryDictionary::parse("").0,
             )),
             Box::new(|_| {}),
@@ -886,7 +934,7 @@ mod tests {
         );
         let session = Session::with_system_languages(
             &config,
-            JapaneseDictionary::fixed(words),
+            Dictionaries::fixed(words),
             Box::new(|_| {}),
             &[],
         );
@@ -991,7 +1039,7 @@ mod tests {
         );
         let session = Session::with_system_languages(
             &config,
-            JapaneseDictionary::installed(),
+            Dictionaries::installed(),
             Box::new(|_| {}),
             &[],
         );
@@ -1088,7 +1136,7 @@ mod tests {
         let session = |language| {
             Session::with_system_languages(
                 &config(language),
-                JapaneseDictionary::installed(),
+                Dictionaries::installed(),
                 Box::new(|_| {}),
                 &[],
             )
@@ -1209,7 +1257,7 @@ mod tests {
         let words = std::sync::Arc::new(MemoryDictionary::parse("にほん\t日本,二本\n").0);
         let session = Session::with_system_languages(
             &config(Language::Japanese),
-            JapaneseDictionary::fixed(words),
+            Dictionaries::fixed(words),
             Box::new(|_| {}),
             &[],
         );
@@ -1379,6 +1427,165 @@ mod tests {
             },
         ];
         check_all(japanese, &japanese_states);
+
+        // Chinese states: idle, typing with candidates, one chosen and letters
+        // left, a digit just typed.
+        let chinese_states: [fn(&mut Typist); 4] = [
+            |_| {},
+            |t| {
+                for c in "nihao".chars() {
+                    t.key_down(letter(c), &NO_KEYS);
+                }
+            },
+            |t| {
+                for c in "nihao".chars() {
+                    t.key_down(letter(c), &NO_KEYS);
+                }
+                t.key_down(named(0x28, 0x50), &NO_KEYS);
+                t.key_down(named(VK_SPACE, 0x39), &NO_KEYS);
+            },
+            |t| {
+                t.key_down(named(0x33, 0x04), &NO_KEYS);
+            },
+        ];
+        check_all(chinese, &chinese_states);
+    }
+
+    fn chinese() -> Typist {
+        use engine_chinese::{MemoryDictionary, Script};
+        let words = MemoryDictionary::parse("ni'hao\t你好\t100\nni\t你\t200\nhao\t好\t200\n");
+        let session = Session::with_system_languages(
+            &config(Language::ChineseSimplified),
+            Dictionaries::fixed(std::sync::Arc::new(
+                engine_japanese::dictionary::EmptyDictionary,
+            ))
+            .with_chinese(Script::Simplified, std::sync::Arc::new(words)),
+            Box::new(|_| {}),
+            &[],
+        );
+        let mut typist = Typist::new(session, ToggleKey::Both);
+        typist.set_candidate_window(true);
+        typist
+    }
+
+    #[test]
+    fn chinese_offers_candidates_while_typing_and_loses_nothing() {
+        let mut field = Field::new(chinese());
+        field.type_letters("nihao");
+        assert_eq!(field.text, "ni'hao");
+        let list = field.typist.candidates().expect("offered while typing");
+        assert!(list.while_typing);
+        assert_eq!(list.items[..2], ["你好", "你"]);
+        // The second one leaves letters to choose for.
+        assert!(field.press(named(0x32, 0x03), &NO_KEYS, Some('2')));
+        assert_eq!(field.text, "你hao");
+        assert!(field.press(named(VK_SPACE, 0x39), &NO_KEYS, Some(' ')));
+        assert_eq!((field.text.as_str(), field.composing), ("你好", 0));
+        assert!(field.typist.candidates().is_none());
+        // Enter keeps the letters, and switching the language does too.
+        field.type_letters("ni");
+        assert!(field.press(named(VK_RETURN, 0x1C), &NO_KEYS, Some('\n')));
+        assert_eq!(field.text, "你好ni");
+        field.type_letters("hao");
+        field.press(named(VK_HANGUL, 0x72), &NO_KEYS, None);
+        assert_eq!((field.text.as_str(), field.composing), ("你好nihao", 0));
+    }
+
+    #[test]
+    fn a_key_held_after_it_ended_a_choice_types_nothing_more() {
+        let number = named(u16::from(b'1'), 0x02);
+        for (key, typed) in [
+            (named(VK_SPACE, 0x39), "你"),
+            (number, "你"),
+            (named(VK_RETURN, 0x1C), "ni"),
+            (named(VK_ESCAPE, 0x01), ""),
+        ] {
+            let mut field = Field::new(chinese());
+            field.type_letters("ni");
+            let outcome = field.typist.key_down(key, &NO_KEYS);
+            field.apply(&outcome.edit);
+            assert_eq!(field.text, typed);
+            let held = KeyInfo {
+                repeat: true,
+                ..key
+            };
+            for _ in 0..3 {
+                assert!(field.typist.test_key_down(held, &NO_KEYS));
+                assert!(!field.typist.finishes_composition(held, &NO_KEYS));
+                assert_eq!(field.typist.key_down(held, &NO_KEYS), Outcome::eaten());
+                // The application ends what it shows; the key is still held.
+                field.typist.forget();
+            }
+            // Programs only pass on a release that was asked for.
+            assert!(field.typist.test_key_up(key));
+            assert!(field.typist.key_up(key).eaten);
+            assert!(!field.typist.test_key_down(key, &NO_KEYS), "a new press");
+            assert!(!field.typist.key_down(key, &NO_KEYS).eaten);
+        }
+    }
+
+    #[test]
+    fn a_key_that_took_a_candidate_repeats_when_it_is_pressed_again() {
+        let space = named(VK_SPACE, 0x39);
+        let held = KeyInfo {
+            repeat: true,
+            ..space
+        };
+        for released in [true, false] {
+            let mut field = Field::new(chinese());
+            field.type_letters("ni");
+            let outcome = field.typist.key_down(space, &NO_KEYS);
+            field.apply(&outcome.edit);
+            // The release can get lost when the focus moves.
+            if released && field.typist.test_key_up(space) {
+                field.typist.key_up(space);
+            }
+            // The program has the new press, so `key_down` is not called.
+            field.typist.observe_key_down(space, &NO_KEYS);
+            assert!(!field.typist.test_key_down(space, &NO_KEYS));
+            field.typist.observe_key_down(held, &NO_KEYS);
+            assert!(!field.typist.test_key_down(held, &NO_KEYS), "{released}");
+        }
+    }
+
+    #[test]
+    fn a_key_that_ended_no_choice_repeats() {
+        // Space after a Hangul syllable is the application's, held down too.
+        let mut field = Field::new(korean());
+        field.type_letters("gks");
+        let space = named(VK_SPACE, 0x39);
+        assert!(!field.press(space, &NO_KEYS, Some(' ')));
+        let held = KeyInfo {
+            repeat: true,
+            ..space
+        };
+        assert!(!field.press(held, &NO_KEYS, Some(' ')));
+        assert_eq!(field.text, "한  ");
+    }
+
+    #[test]
+    fn a_chinese_point_after_a_digit_is_a_decimal_point() {
+        let mut field = Field::new(chinese());
+        let (three, point) = (named(u16::from(b'3'), 0x04), named(0xBE, 0x34));
+        assert!(!field.press(three, &NO_KEYS, Some('3')));
+        assert!(!field.press(point, &NO_KEYS, Some('.')));
+        assert!(!field.press(three, &NO_KEYS, Some('3')));
+        field.type_letters("ni");
+        field.press(named(VK_SPACE, 0x39), &NO_KEYS, None);
+        assert!(field.press(point, &NO_KEYS, Some('.')));
+        assert_eq!(field.text, "3.3你。");
+    }
+
+    #[test]
+    fn chinese_candidates_that_cannot_be_shown_cannot_be_chosen() {
+        let mut typist = chinese();
+        typist.set_candidate_window(false);
+        let mut field = Field::new(typist);
+        field.type_letters("nihao");
+        assert_eq!(field.text, "ni'hao");
+        assert!(field.typist.candidates().is_none());
+        field.press(named(VK_SPACE, 0x39), &NO_KEYS, Some(' '));
+        assert_eq!(field.text, "nihao", "the letters, not a word unseen");
     }
 
     #[test]
@@ -1499,7 +1706,7 @@ mod tests {
             Arc::new(engine_japanese::dictionary::MemoryDictionary::parse(&dict_text).0);
         let session = Session::with_system_languages(
             &config(Language::Japanese),
-            JapaneseDictionary::fixed(words),
+            Dictionaries::fixed(words),
             Box::new(|_| {}),
             &[],
         );

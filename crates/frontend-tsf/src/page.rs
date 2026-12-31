@@ -78,12 +78,7 @@ pub fn page_with_notice(
             selected: index == list.selected,
         })
         .collect();
-    let footer = format!(
-        "{}/{}  PgUp/PgDn  1-{}/Enter  Esc",
-        list.page_number(),
-        list.page_count(),
-        list.page_size()
-    );
+    let footer = ime_session::candidate::footer(list);
     Some(Page {
         reading,
         rows,

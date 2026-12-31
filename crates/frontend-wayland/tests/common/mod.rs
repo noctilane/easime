@@ -17,8 +17,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use easime_config::Config;
-use engine_japanese::Dictionary;
 use engine_japanese::dictionary::{EmptyDictionary, MemoryDictionary};
+use ime_session::Dictionaries;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::{MemfdFlags, memfd_create};
 use rustix::time::Timespec;
@@ -314,7 +314,12 @@ impl Fake {
         settings_path: Option<std::path::PathBuf>,
         globals: Globals,
     ) -> Self {
-        Self::start_with_dictionary(config, settings_path, globals, Arc::new(EmptyDictionary))
+        Self::start_with_dictionaries(
+            config,
+            settings_path,
+            globals,
+            Dictionaries::fixed(Arc::new(EmptyDictionary)),
+        )
     }
 
     /// Start with Japanese conversion using the tab separated dictionary
@@ -327,15 +332,42 @@ impl Fake {
     pub fn start_japanese_with_globals(config: Config, text: &str, globals: Globals) -> Self {
         let (dictionary, skipped) = MemoryDictionary::parse(text);
         assert_eq!(skipped, 0, "malformed test dictionary");
-        Self::start_with_dictionary(config, None, globals, Arc::new(dictionary))
+        Self::start_with_dictionaries(
+            config,
+            None,
+            globals,
+            Dictionaries::fixed(Arc::new(dictionary)),
+        )
     }
 
-    /// The most general form, with the dictionary Japanese conversion uses.
-    pub fn start_with_dictionary(
+    /// Start with Chinese conversion using `text` (`pin'yin<TAB>word<TAB>cost`,
+    /// as the engine's `MemoryDictionary` reads it) for `script`.
+    pub fn start_chinese(config: Config, script: engine_chinese::Script, text: &str) -> Self {
+        Self::start_chinese_with_globals(config, script, text, Globals::default())
+    }
+
+    /// Like [`Fake::start_chinese`], offering only the given optional globals.
+    pub fn start_chinese_with_globals(
+        config: Config,
+        script: engine_chinese::Script,
+        text: &str,
+        globals: Globals,
+    ) -> Self {
+        let words = engine_chinese::MemoryDictionary::parse(text);
+        Self::start_with_dictionaries(
+            config,
+            None,
+            globals,
+            Dictionaries::fixed(Arc::new(EmptyDictionary)).with_chinese(script, Arc::new(words)),
+        )
+    }
+
+    /// The most general form, with the dictionaries conversion uses.
+    pub fn start_with_dictionaries(
         config: Config,
         settings_path: Option<std::path::PathBuf>,
         globals: Globals,
-        dictionary: Arc<dyn Dictionary>,
+        dictionaries: Dictionaries,
     ) -> Self {
         let (server_end, client_end) = UnixStream::pair().expect("socketpair");
         let display = Display::<State>::new().expect("display");
@@ -368,11 +400,11 @@ impl Fake {
         let (tx, client_done) = channel();
         let client = std::thread::spawn(move || {
             let result = match Connection::from_socket(client_end) {
-                Ok(connection) => frontend_wayland::run_with_dictionary(
+                Ok(connection) => frontend_wayland::run_with_dictionaries(
                     &connection,
                     &config,
                     settings_path.as_deref(),
-                    dictionary,
+                    dictionaries,
                 ),
                 Err(e) => Err(frontend_wayland::RunError::Startup(e.to_string())),
             };

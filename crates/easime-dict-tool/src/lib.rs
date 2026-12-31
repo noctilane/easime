@@ -1,9 +1,12 @@
-//! Converts the Mozc OSS dictionary into the easime binary dictionary.
+//! Converts dictionary sources into easime's binary dictionaries: the Mozc
+//! OSS dictionary for Japanese, and for Chinese two pinyin dictionaries
+//! ([`chinese`]).
 //!
 //! [`mozc`] parses the text lines; [`Builder`] groups them by reading,
 //! orders and trims the candidates, and encodes the result with
 //! [`engine_japanese::file_dict::encode`].
 
+pub mod chinese;
 pub mod mozc;
 
 use std::collections::HashMap;

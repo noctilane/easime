@@ -34,7 +34,7 @@ jobs:
         os: [windows-latest, macos-latest]
     env:
       # Crates that must build on every OS (no Wayland/X11/Qt dependencies).
-      PORTABLE: -p ime-core -p ime-session -p frontend-tsf -p engine-hangul -p engine-japanese -p easime-dict-tool -p easime-config -p easime-settings-model -p easime-cli
+      PORTABLE: -p ime-core -p ime-session -p frontend-tsf -p engine-hangul -p engine-japanese -p engine-chinese -p easime-dict-tool -p easime-config -p easime-settings-model -p easime-cli
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -59,6 +59,21 @@ jobs:
         run: |
           cmd /c ver
           cargo test -p frontend-tsf --test languages -- --ignored --nocapture
+      # Programs on the old input method interface (Excel): easime moves to the
+      # Windows keyboard of the language that is typed. It needs Korean and
+      # Japanese among the user's languages, which the test adds.
+      - name: The Windows keyboard follows the language in old programs
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $list = New-WinUserLanguageList en-US
+          $list.Add("ko-KR")
+          $list.Add("ja-JP")
+          Set-WinUserLanguageList $list -Force
+          (Get-WinUserLanguageList) | Format-List LanguageTag, InputMethodTips | Out-String | Write-Host
+          cargo test -p frontend-tsf --test typing -- --ignored --nocapture
+        env:
+          EASIME_REQUIRE_DLL: "1"
 
   # The Windows text service as a 32-bit DLL, for the 32-bit programs of a PC
   # (an older messenger, a 32-bit Office, game launchers: a 32-bit program cannot
@@ -88,7 +103,7 @@ jobs:
           $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($dumpbin) { & $dumpbin.FullName /exports target\i686-pc-windows-msvc\debug\frontend_tsf.dll } else { "no dumpbin found" }
       - name: Test it as a 32-bit program
-        run: cargo test -p frontend-tsf --target i686-pc-windows-msvc
+        run: cargo test -p frontend-tsf -p engine-chinese -p engine-japanese --target i686-pc-windows-msvc
         env:
           EASIME_REQUIRE_DLL: "1"
 
@@ -123,19 +138,27 @@ jobs:
             settings/windows
       - name: Install WiX
         run: dotnet tool install --global wix --version 5.0.2
-      # The real Mozc dictionary, built on Windows the way the Linux packages
+      # The real dictionaries, built on Windows the way the Linux packages
       # build theirs (the pinned files are cached, checksums verified).
       - uses: actions/cache@v4
         with:
-          path: target/mozc-src
-          key: mozc-src-${{ hashFiles('scripts/fetch-mozc-dictionary.sh') }}
-      - name: Build the Japanese dictionary (Mozc)
+          path: |
+            target/mozc-src
+            target/chinese-src
+          key: dictionary-src-${{ hashFiles('scripts/fetch-*-dictionary.sh') }}
+      - name: Build the dictionaries
         shell: bash
         run: |
-          sh scripts/build-dictionary.sh mozc
+          sh scripts/build-dictionary.sh all
           found="$(cargo run -q --release --locked -p easime-dict-tool -- lookup target/dictionary/mozc.bin おおさか)"
           echo "$found"
           echo "$found" | grep -q '大阪'
+          found="$(cargo run -q --release --locked -p easime-dict-tool -- pinyin target/dictionary/chinese-simplified.pinyin womenquzhongguo)"
+          echo "$found"
+          echo "$found" | grep -q '我们去中国'
+          found="$(cargo run -q --release --locked -p easime-dict-tool -- pinyin target/dictionary/chinese-traditional.pinyin toufa)"
+          echo "$found"
+          echo "$found" | grep -q '頭髮'
       - name: Build the installer, an older one for the upgrade test and another of the same version
         run: |
           $version = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object { $_.name -eq "easime-cli" }).version
@@ -313,8 +336,8 @@ jobs:
 
             check test "$code" = 0
             check grep -q "UI-LANGUAGE $lang\$" "$log"
-            check grep -q 'SETTINGS-WINDOW-LOADED pages=6' "$log"
-            check test "$(grep -c 'SCREENSHOT .* true' "$log" || true)" = 10
+            check grep -q 'SETTINGS-WINDOW-LOADED pages=7 sidebar=7' "$log"
+            check test "$(grep -c 'SCREENSHOT .* true' "$log" || true)" = 11
             # Selecting easime as the input method asks, changes kwinrc, and the
             # end of the tour undoes it.
             check grep -q 'INTERACTION activation-before state=other' "$log"
@@ -372,7 +395,7 @@ jobs:
           echo "::endgroup::"
 
           # Until the user chooses, the input languages follow the system
-          # language; anything but Korean or Japanese leaves them all off.
+          # language; anything but Korean, Japanese or Chinese leaves them all off.
           echo "::group::input languages from the system language"
           mkdir -p home-input
           input() {
@@ -388,8 +411,8 @@ jobs:
           input "" LANG=en_US.UTF-8
           input "" LANG=fr_FR.UTF-8
           input "" LANG=C.UTF-8
-          input "" LANG=zh_CN.UTF-8   # Chinese has no engine yet
-          input "" LANG=zh_TW.UTF-8
+          input "chinese_simplified" LANG=zh_CN.UTF-8
+          input "chinese_traditional" LANG=zh_TW.UTF-8
           input "japanese,korean" LANG=en_US.UTF-8 LANGUAGE=ja:ko:en
           input "korean" LANG=en_US.UTF-8 LANGUAGE=en_US:ko
           echo "::endgroup::"

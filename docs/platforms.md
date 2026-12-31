@@ -22,7 +22,7 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
 ┌───────────────────────────────────────────────────────────────┐
 │ 공통 코어   모든 OS가 같은 코드. 모든 OS의 CI에서 빌드·테스트     │
 │   ime-core  ime-session  engine-hangul  engine-japanese       │
-│   easime-config  easime-settings-model                        │
+│   engine-chinese  easime-config  easime-settings-model        │
 │   (easime-dict-tool, easime-cli)                              │
 ├───────────────────────────────────────────────────────────────┤
 │ OS 어댑터   프런트엔드. OS의 입력기 API ↔ 코어                  │
@@ -48,12 +48,13 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
 
 | 크레이트 | 맡은 일 | OS 이음새 |
 |---|---|---|
-| `ime-core` | `KeyEvent`, `InputEngine`, `EngineOutput`, `CandidateList`(페이지 9개, 번호 1–9, 페이지·선택 계산), `Language`, `LanguageSwitcher`, `Os` | `Os` enum 정의 |
-| `ime-session` | `Session`(활성 언어의 엔진에 키 전달, 설정을 바꾸거나 언어를 전환하거나 포커스를 잃어도 글자를 잃지 않는 규칙, 보이지 않는 후보 선택 금지), `ToggleTracker`(전환 키 판정), `JapaneseDictionary`(한 번만 열어 공유), `language_glyph`(언어를 나타내는 한 글자), `theme`(`Palette`, 4.5:1 대비 보정, OS별 테마 파서) | 키 식별은 어댑터가 `KeyRole`로 알려 준다. 로그는 어댑터가 `LogFn`으로 준다. `kdeglobals` 경로는 `Os`를 인자로 받는다 |
+| `ime-core` | `KeyEvent`, `InputEngine`, `EngineOutput`, `CandidateList`(페이지 9개, 번호 1–9, 페이지·선택 계산), `Language`, `LanguageSwitcher`, `LearningStore`(고른 후보의 기록), `Os` | `Os` enum 정의. 기록 파일의 위치는 `easime-config`가 준다 |
+| `ime-session` | `Session`(활성 언어의 엔진에 키 전달, 설정을 바꾸거나 언어를 전환하거나 포커스를 잃어도 글자를 잃지 않는 규칙, 보이지 않는 후보 선택 금지), `ToggleTracker`(전환 키 판정), `Dictionaries`(일본어·중국어 사전을 한 번만 열어 공유), `language_glyph`(언어를 나타내는 한 글자), `theme`(`Palette`, 4.5:1 대비 보정, OS별 테마 파서) | 키 식별은 어댑터가 `KeyRole`로 알려 준다. 로그는 어댑터가 `LogFn`으로 준다. `kdeglobals` 경로는 `Os`를 인자로 받는다 |
 | `engine-hangul` | 두벌식 조합, 한자 변환(조합 중 한 글자) | 없음 |
 | `engine-japanese` | 로마자 → 가나, 사전 변환, 사전 로더 | **사전 폴더**가 OS별이다(`loader.rs`, `ime-core::Os` 사용) |
+| `engine-chinese` | 병음 → 간체·번체, 사전 로더 | 사전 폴더는 일본어와 같다(받은 폴더에서 찾는다) |
 | `easime-config` | 설정 스키마, TOML 읽기·쓰기, 언어 기본값(영어 + 시스템 언어) | **설정 파일 위치**(`store.rs`)와 **시스템 언어 읽기**(`locale.rs`)가 OS별이다 |
-| `easime-settings-model` | 설정 앱이 보여 주는 값과 변경을 저장하는 규칙, 일본어 사전 상태(UI 툴킷 없음) | 없음. KDE와 Windows 설정 앱이 공유한다 |
+| `easime-settings-model` | 설정 앱이 보여 주는 값과 변경을 저장하는 규칙, 일본어·중국어 사전 상태(UI 툴킷 없음) | 없음. KDE와 Windows 설정 앱이 공유한다 |
 
 코어를 쓰는 방법은 한 줄이다. 어댑터가 OS의 키를 `KeyEvent`로 바꿔 `Session::process_key`에 주고, 돌아온 `EngineOutput`(확정할 글자, 조합 중인 글자, 후보 목록)을 OS의 방식으로 보여 준다.
 
@@ -68,7 +69,7 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
 | 3 | 엔진이 소비한 키와 소비하지 않은 키를 OS에 알맞게 처리한다 (`handled == false`면 앱에 돌려준다. 소비한 키의 뗌 이벤트도 처리한다). 키를 가져갈지 **먼저 묻는** OS(Windows TSF)는 먹을 키에만 "가져간다"고 답하고, 조합을 끝내고 넘길 키는 물을 때 조합을 확정한다 | `EngineOutput::handled`, `Session::wants_key`, `Session::takes_key` | `app.rs`의 `on_key`, `Swallowed` (Windows: `frontend-tsf::typing`) |
 | 4 | 확정할 글자와 조합 중인 글자를 앱에 넣는다 | `EngineOutput::commit`, `preedit` | `app.rs`의 `apply` |
 | 5 | 포커스가 들어오면 `Session::reset`, 나가면 `Session::flush` 결과를 확정한다 | `Session` | `activate`, `release_focus` |
-| 6 | 후보 목록을 화면에 띄운다. **띄울 수 없으면 `Session::cancel_conversion`** | `CandidateList`, `Session` | `candidate.rs`, `panel.rs` |
+| 6 | 후보 목록을 화면에 띄운다. **띄울 수 없으면 `Session::without_candidates`** | `CandidateList`, `Session` | `candidate.rs`, `panel.rs` |
 | 7 | 언어 전환 때 상태(언어 글자)를 보여 준다 | `language_glyph` | `indicator.rs`, `panel.rs` |
 | 8 | 설정 파일이 바뀌면 `Session::apply_config`(+전환 키 설정 갱신) | `Config`, `Session` | `watch.rs`, `on_settings_event` |
 | 9 | 로그를 남긴다 | `LogFn` | `log.rs` |
@@ -107,9 +108,9 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
   - 키 반복은 OS가 한다(예상, 실제 PC 미확인). 한/영 키를 누르고 있을 때 Windows가 보내는 반복은 전환이 아니다(`Typist`가 막는다).
   - TSF는 먹은 키를 나중에 다시 보낼 수 없다. 그래서 오른쪽 Alt 누름은 응용 프로그램에 그대로 가고 탭의 뗌에서만 전환한다(Wayland와 다름).
   - TSF는 키를 가져갈지 먼저 묻는다(`OnTestKeyDown`). 가져가겠다고 하고 `OnKeyDown`에서 통과시키면 옛 입력기 인터페이스를 쓰는 프로그램(Excel)에서 그 키가 사라지므로(2026-12-04 보고), 조합을 확정하고 넘길 키는 물을 때 확정하고 "안 가져간다"고 답한다. 실제 Excel 확인은 [W24](testing/windows.md).
-  - easime가 Windows의 **어느 언어 아래에서 선택되었는지**에 따라 옛 인터페이스의 다리가 다르게 움직인다(가나 잠금, 조합이 끝나는 조건). 무엇을 고쳤고 무엇이 남았는지는 [implementation/windows.md](implementation/windows.md)의 "Excel과 Windows 키보드 언어".
+  - easime가 Windows의 **어느 언어 아래에서 선택되었는지**에 따라 옛 인터페이스의 다리가 다르게 움직인다(가나 잠금, 조합이 끝나는 조건). 그래서 옛 인터페이스 프로그램에서는 입력 언어에 맞는 Windows 언어 아래의 easime로 옮긴다(`keyboard`가 규칙, `service`가 호출). 무엇을 고쳤고 무엇이 남았는지는 [implementation/windows.md](implementation/windows.md)의 "Excel과 Windows 키보드 언어".
 - **응용 프로그램이 정한 것을 따른다**: 비밀번호 칸(`GUID_COMPARTMENT_KEYBOARD_DISABLED`)이나 글을 받지 않는 곳(`GUID_COMPARTMENT_EMPTYCONTEXT`)에서는 전환 키를 포함해 모든 키를 응용 프로그램에 넘기고, `VK_PACKET`은 키 위치로 읽지 않는다.
-- **등록 방식**(사용자 결정, 2026-11-08): 프로필은 **하나**이고 한국어 아래에 등록하며, 그 안에서 한/영 키가 Linux와 같은 순환(영어 → 켠 언어 → 영어)을 돈다. 순환에는 타자가 되는 언어(`profiles::TYPEABLE`: 한국어, 일본어)만 넣는다. 모든 언어 아래 등록은 시험해 적용했다가 되돌렸고, 사용자 언어 아래에서 찾게 하는 다른 방법은 실제 PC 시험 뒤에 다시 정한다([decisions.md](decisions.md) "Windows 등록 방식").
+- **등록 방식**(사용자 결정, 2026-11-08): 프로필은 **하나**이고 한국어 아래에 등록하며, 그 안에서 한/영 키가 Linux와 같은 순환(영어 → 켠 언어 → 영어)을 돈다. 순환에는 타자가 되는 언어(`profiles::TYPEABLE`: 한국어, 일본어, 중국어 간체·번체)만 넣는다. 모든 언어 아래 등록은 시험해 적용했다가 되돌렸고, 사용자 언어 아래에서 찾게 하는 다른 방법은 실제 PC 시험 뒤에 다시 정한다([decisions.md](decisions.md) "Windows 등록 방식").
 - 코어 바깥(OS 고유): WinUI 3 설정 앱(`settings/windows`), MSI와 `setup.exe`(`packaging/windows`, WiX 5). 설치 동작과 한계는 [implementation/windows.md](implementation/windows.md)의 "설치 프로그램".
 
 ### macOS (InputMethodKit): 계획
@@ -132,6 +133,7 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
 | 항목 | 위치 | Linux | Windows | macOS |
 |---|---|---|---|---|
 | 설정 파일 위치 | `easime-config/src/store.rs` | **있음** `~/.config/easime/config.toml` (`XDG_CONFIG_HOME`) | **있음(미검증)** `%APPDATA%\easime\config.toml` | **있음(미검증)** `~/Library/Application Support/easime/config.toml` |
+| 학습 기록 위치 | `easime-config/src/store.rs`(`learning_path_for`, `chinese_learning_path`) | **있음** `~/.local/share/easime/` (`XDG_DATA_HOME`) | **있음(미검증)** `%APPDATA%\easime\` | **있음(미검증)** `~/Library/Application Support/easime/` |
 | 설정 저장(임시 파일 후 교체) | `easime-config/src/store.rs` | **있음** | **있음(미검증)**: 다른 프로세스가 파일을 열고 있을 때의 교체 실패는 조사 필요 | **있음(미검증)** |
 | 설정 변경 감지 | `frontend-wayland/src/watch.rs`, `ime-session/src/reload.rs` | **있음** inotify(즉시; 설정 파일이 링크이면 가리키는 폴더도 감시) | **있음(미검증)** `ConfigReloader`: 키·포커스 같은 일이 있을 때 파일 시각을 한 번씩 본다(앱마다 감시자를 두지 않으려고). 단위 테스트만 | **있음(미검증)** 같은 `ConfigReloader`(FSEvents로 바꿀지는 조사 필요) |
 | 사전 폴더 | `engine-japanese/src/loader.rs` (`Os`) | **있음** `~/.local/share/easime/dictionary`, `/usr/share/easime/dictionary` (패키지가 설치) | **있음(코드·테스트만)** 텍스트 서비스는 `%APPDATA%\easime\dictionary`, 그다음 **DLL 옆 `dictionary` 폴더**(설치 위치를 바꿔도 따라감, `frontend-tsf::install`)를 읽는다. 앱마다 DLL이 들어가므로 `.bin`은 **메모리 매핑**해 앱들이 한 벌을 나눠 쓰고, **첫 변환 때** 연다(2026-11-08). MSI가 사전을 DLL 옆에 설치한다. `loader.rs`의 Windows 시스템 폴더 규칙(`%ProgramW6432%\easime\dictionary`)은 텍스트 서비스가 쓰지 않는다 | **있음(코드·테스트만)** `~/Library/Application Support/easime/dictionary`, `/Library/Application Support/easime/dictionary` (설치 없음) |
@@ -139,12 +141,13 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
 | 시스템 언어 읽기 | `easime-config/src/locale.rs` | **있음** `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG` | **있음** `GetUserPreferredUILanguages`. CI의 Windows 러너에서 호출이 되는 것만 확인했고 한국어·일본어 Windows에서는 돌려 보지 않았다 | **없음**: 환경 변수가 비어 있어 영어만(안전한 폴백). 선호 언어 API가 필요 |
 | 로그 위치 | `easime-config/src/store.rs`(`log_path_for`), 쓰기는 `frontend-wayland/src/log.rs` | **있음** `~/.local/state/easime/easime.log` | 경로 **있음**(`%LOCALAPPDATA%\easime\easime.log`, 모든 OS에서 테스트), 쓰는 쪽은 **있음**(`frontend-tsf`의 로그 기록) | 경로 **있음**(`~/Library/Logs/easime/easime.log`), 쓰는 쪽은 **계획** |
 | 키 코드 → `KeyEvent` | `frontend-wayland/src/translate.rs`, `frontend-tsf/src/keys.rs` | **있음** X keysym | **있음** 가상 키 코드 + 스캔 코드(물리 키 기준 US 글자, 레이아웃과 무관). 모든 OS에서 단위 테스트, TSF에 연결됨 | **계획** macOS 키 코드 |
+| 입력 언어에 맞는 OS 키보드로 옮기기 | `frontend-tsf/src/keyboard.rs`(규칙), `switcher.rs`(때), `service.rs` | 필요 없음 | **있음(CI 확인, 실제 Excel 미시험)** 옛 인터페이스 프로그램에서만([W26](testing/windows.md)) | 필요 없음(예상) |
 | 전환 키 분류(`KeyRole`) | `translate.rs`의 `toggle_role`, `frontend-tsf/src/keys.rs`의 `toggle_role` | **있음** | **있음** 한/영 키, 오른쪽 Alt(확장 키 표시, Ctrl·Shift·Win 동반 시 제외). 실제 AltGr 자판 PC 검증은 **조사 필요** | **계획** (수정 키 이벤트 조사 필요) |
 | 키 반복 | `frontend-wayland/src/repeat.rs`, `timer.rs` | **있음** 직접 반복 | OS가 한다(예상) | OS가 한다(예상) |
 | 조합·확정 전달 | `frontend-wayland/src/app.rs`의 `apply` | **있음** `commit_string`, `preedit_string` | **있음** TSF composition(편집 세션 안에서 쓰고 끝냄. 밑줄은 TSF 표시 속성) | **계획** `setMarkedText`, `insertText` |
 | 후보창 | `frontend-wayland/src/candidate.rs`, `panel.rs`, `frontend-tsf/src/candidate.rs`, `element.rs` (내용은 `page.rs`) | **있음** 입력 패널 + 직접 그림 | **있음(모의 앱 CI 확인)** 커서 아래 GDI 창, 후보를 직접 그리는 앱에는 TSF UI 요소 | **계획** |
 | 언어 표시 글자 | `ime-session/src/indicator.rs` | **있음(공통)** | 공통 | 공통 |
-| 표시 글꼴 | `frontend-wayland/src/font.rs`, `frontend-tsf/src/indicator.rs`, `candidate.rs` | **있음** Noto Sans CJK 등 | **있음(상태 상자, 후보창)** `Malgun Gothic`, 일본어 후보는 `Yu Gothic UI` (GDI) | **계획** OS의 CJK 글꼴 |
+| 표시 글꼴 | `frontend-wayland/src/font.rs`, `frontend-tsf/src/window.rs`의 `face_name` | **있음** 언어마다 Noto Sans CJK의 그 지역 글꼴 등, 처음 쓸 때 연다 | **있음(상태 상자, 후보창)** `Malgun Gothic`, `Yu Gothic UI`, 간체 `Microsoft YaHei UI`, 번체 `Microsoft JhengHei UI` (GDI) | **계획** OS의 CJK 글꼴 |
 | 상태 표시 방식 | `panel.rs`(박스), `crates/easime/src/tray.rs`(트레이), `frontend-tsf/src/indicator.rs`, `langbar.rs` | **있음** 커서 옆 박스, 트레이 아이콘(StatusNotifierItem, 클릭·메뉴로 언어 전환; 실제 Plasma 미검증, D-Bus 위의 가짜 셸로 시험) | **있음(모의 앱 CI 확인)** 커서 옆 박스와 작업 표시줄 알림 영역의 입력 모드 단추(`frontend-tsf/src/langbar.rs`; 단추는 실제 작업 표시줄에서 보임(2026-11-10), 글자 크기와 오른쪽 클릭 메뉴는 고친 뒤 재확인 전) | **계획** 메뉴 막대 입력 소스 |
 | 프로세스 구조와 등록 | `data/easime.desktop` 등 | **있음** KWin 가상 키보드 | **있음** TSF DLL 등록(`regsvr32`, MSI) | **계획** `~/Library/Input Methods` |
 | 설정 앱 | `settings/` | **있음** `settings/kde` (Kirigami) | **있음(CI 확인, 실제 PC 미시험)** `settings/windows` (Rust + windows-reactor, WinUI 3) | **계획** SwiftUI |

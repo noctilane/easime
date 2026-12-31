@@ -2,7 +2,7 @@
 //! character-by-character wrapping for truncated candidates and localized text
 //! for one-time conversion notices.
 
-use ime_core::{CandidateNotice, Language};
+use ime_core::{CandidateList, CandidateNotice, Key, Language};
 
 /// Wrap `text` into lines that fit within `max_width` using `measure` for text
 /// widths. Breaks by character so CJK strings without spaces wrap cleanly, and
@@ -37,6 +37,31 @@ pub fn wrap_text(text: &str, max_width: u32, mut measure: impl FnMut(&str) -> u3
     lines
 }
 
+/// The last line of a candidate window: the page, and the keys. Enter takes a
+/// candidate of a conversion the user asked for; where candidates are offered
+/// while typing it keeps the letters, and Space takes one.
+pub fn footer(list: &CandidateList) -> String {
+    format!(
+        "{}/{}  PgUp/PgDn  1-{}/{}  Esc",
+        list.page_number(),
+        list.page_count(),
+        list.page_size(),
+        if list.while_typing { "Space" } else { "Enter" }
+    )
+}
+
+/// Whether `key`, pressed while candidates are on the screen, ends the choice.
+/// Held down, such a key must not go on into the text: after Enter took a
+/// candidate, the repeats would be new lines the user did not ask for.
+pub fn ends_choice(key: Key, while_typing: bool) -> bool {
+    match key {
+        Key::Enter | Key::Escape | Key::Char('1'..='9') => true,
+        // In a conversion the user asked for, Space goes to the next one.
+        Key::Space => while_typing,
+        _ => false,
+    }
+}
+
 /// Short, polite notice text for the first display language among `tags`
 /// (the same five languages as the settings apps; English otherwise).
 pub fn notice_text(notice: CandidateNotice, tags: &[String]) -> &'static str {
@@ -56,6 +81,21 @@ pub fn notice_text(notice: CandidateNotice, tags: &[String]) -> &'static str {
         }
         (CandidateNotice::DictionaryMissing, Language::English) => {
             "No dictionary found; converting to kana only. Check dictionary status in Settings."
+        }
+        (CandidateNotice::PinyinDictionaryMissing, Language::Korean) => {
+            "중국어 사전이 없어 병음 그대로 입력합니다. 설정에서 사전 상태를 확인하세요."
+        }
+        (CandidateNotice::PinyinDictionaryMissing, Language::Japanese) => {
+            "中国語の辞書が見つからないためピンインのまま入力します。設定で辞書の確認をしてください。"
+        }
+        (CandidateNotice::PinyinDictionaryMissing, Language::ChineseTraditional) => {
+            "找不到中文辭典，將直接輸入拼音。請在設定中確認辭典狀態。"
+        }
+        (CandidateNotice::PinyinDictionaryMissing, Language::ChineseSimplified) => {
+            "找不到中文词典，将直接输入拼音。请在设置中确认词典状态。"
+        }
+        (CandidateNotice::PinyinDictionaryMissing, Language::English) => {
+            "No Chinese dictionary found; pinyin stays letters. Check dictionary status in Settings."
         }
         (CandidateNotice::NoCandidates, Language::Korean) => "변환 후보가 없습니다.",
         (CandidateNotice::NoCandidates, Language::Japanese) => "変換候補がありません。",
@@ -79,6 +119,33 @@ fn display_language(tags: &[String]) -> Language {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keys_that_end_a_choice_are_not_repeated() {
+        for while_typing in [false, true] {
+            for key in [Key::Enter, Key::Escape, Key::Char('1'), Key::Char('9')] {
+                assert!(ends_choice(key, while_typing), "{key:?}");
+            }
+            for key in [Key::Down, Key::PageDown, Key::Backspace, Key::Char('a')] {
+                assert!(!ends_choice(key, while_typing), "{key:?}");
+            }
+        }
+        assert!(!ends_choice(Key::Space, false), "the next candidate");
+        assert!(ends_choice(Key::Space, true), "takes the candidate");
+    }
+
+    #[test]
+    fn the_footer_names_the_key_that_takes_a_candidate() {
+        let mut list = CandidateList {
+            items: vec!["你好".into(); 12],
+            page_size: 5,
+            selected: 5,
+            ..CandidateList::default()
+        };
+        assert_eq!(footer(&list), "2/3  PgUp/PgDn  1-5/Enter  Esc");
+        list.while_typing = true;
+        assert_eq!(footer(&list), "2/3  PgUp/PgDn  1-5/Space  Esc");
+    }
 
     fn tags(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_owned()).collect()

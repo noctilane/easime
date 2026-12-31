@@ -39,6 +39,7 @@ Kirigami.ApplicationWindow {
             { name: "shortcuts", file: "ShortcutsPage.qml", title: Tr.t("단축키"), icon: "preferences-desktop-keyboard-shortcut" },
             { name: "korean", file: "KoreanPage.qml", title: Tr.t("한국어"), icon: "input-keyboard" },
             { name: "japanese", file: "JapanesePage.qml", title: Tr.t("日本語"), icon: "input-keyboard" },
+            { name: "chinese", file: "ChinesePage.qml", title: Tr.t("中文"), icon: "input-keyboard" },
             { name: "appearance", file: "AppearancePage.qml", title: Tr.t("모양"), icon: "preferences-desktop-theme" }
         ]
     }
@@ -246,6 +247,13 @@ Kirigami.ApplicationWindow {
                 checkable: true
                 checked: root.current === 5
                 onTriggered: root.show(5)
+            },
+            Kirigami.Action {
+                text: root.entries[6].title
+                icon.name: root.entries[6].icon
+                checkable: true
+                checked: root.current === 6
+                onTriggered: root.show(6)
             }
         ]
     }
@@ -270,7 +278,8 @@ Kirigami.ApplicationWindow {
             langTick += 1
         }
         show(0)
-        console.info("SETTINGS-WINDOW-LOADED pages=" + entries.length)
+        console.info("SETTINGS-WINDOW-LOADED pages=" + entries.length
+            + " sidebar=" + globalDrawer.actions.length)
         console.info("INPUT-LANGUAGES languages=" + EasimeSettings.languages
             + " follow-system=" + EasimeSettings.languagesFollowSystem)
     }
@@ -324,7 +333,14 @@ Kirigami.ApplicationWindow {
             }
             var page = root.pageStack.currentItem
             if (action.kind === "show") {
-                root.show(action.index)
+                // The way a person gets to a page: its entry in the sidebar.
+                var entry = root.globalDrawer.actions[action.index]
+                if (action.index !== root.current && entry) {
+                    entry.trigger()
+                }
+                if (action.index !== root.current || !entry || !entry.checked) {
+                    console.error("UX-CHECK-FAILED the sidebar does not lead to page " + action.index)
+                }
             } else if (action.kind === "sidebar") {
                 var side = root.globalDrawer.contentItem
                 var rows = []

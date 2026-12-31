@@ -35,6 +35,13 @@ fn the_service_registers_is_listed_and_unregisters() {
         "TSF GetProfile under Korean: {:?}",
         registration::profile_lookup(&wanted)
     );
+    // Listed where the user can switch it on for old programs.
+    for lang_id in frontend_tsf::keyboard::EXTRA {
+        assert!(
+            registration::profile_registered(&profiles::Profile { lang_id, ..wanted }),
+            "not listed under {lang_id:04X}"
+        );
+    }
     // Nothing an earlier build registered (one profile per language) is left.
     for earlier in &profiles::EARLIER {
         assert!(

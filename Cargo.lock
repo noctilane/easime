@@ -290,6 +290,7 @@ dependencies = [
 name = "easime-dict-tool"
 version = "0.1.0"
 dependencies = [
+ "engine-chinese",
  "engine-japanese",
 ]
 
@@ -298,6 +299,7 @@ name = "easime-settings-model"
 version = "0.1.0"
 dependencies = [
  "easime-config",
+ "engine-chinese",
  "engine-japanese",
  "ime-core",
  "toml_edit",
@@ -308,6 +310,14 @@ name = "endi"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
+
+[[package]]
+name = "engine-chinese"
+version = "0.1.0"
+dependencies = [
+ "ime-core",
+ "memmap2",
+]
 
 [[package]]
 name = "engine-hangul"
@@ -440,6 +450,7 @@ name = "frontend-tsf"
 version = "0.1.0"
 dependencies = [
  "easime-config",
+ "engine-chinese",
  "engine-japanese",
  "ime-core",
  "ime-session",
@@ -453,10 +464,12 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "easime-config",
+ "engine-chinese",
  "engine-japanese",
  "fontdb",
  "ime-core",
  "ime-session",
+ "memmap2",
  "png",
  "rustix",
  "wayland-backend",
@@ -572,6 +585,7 @@ name = "ime-session"
 version = "0.1.0"
 dependencies = [
  "easime-config",
+ "engine-chinese",
  "engine-hangul",
  "engine-japanese",
  "ime-core",

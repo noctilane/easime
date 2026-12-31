@@ -4,10 +4,10 @@
 
 use crate::activation::{Activation, Failure as ActivationFailure};
 use crate::model::{
-    Failure, FailureKind, Model, backspace_from_code, initial_language_from_code,
-    japanese_kana_mode_from_code, japanese_punctuation_from_code, language_from_code,
-    switch_mode_from_code, theme_mode_from_code, toggle_key_from_code, ui_language_from_code,
-    ui_scale_from_code,
+    Failure, FailureKind, Model, backspace_from_code, chinese_punctuation_from_code,
+    initial_language_from_code, japanese_kana_mode_from_code, japanese_punctuation_from_code,
+    language_from_code, switch_mode_from_code, theme_mode_from_code, toggle_key_from_code,
+    ui_language_from_code, ui_scale_from_code,
 };
 use crate::view::{ActivationView, View, failure_code};
 use core::pin::Pin;
@@ -62,6 +62,12 @@ pub mod qobject {
             japanese_quick_conversion_keys,
             cxx_name = "japaneseQuickConversionKeys"
         )]
+        #[qproperty(bool, chinese_learning, cxx_name = "chineseLearning")]
+        #[qproperty(
+            QString,
+            chinese_punctuation_style,
+            cxx_name = "chinesePunctuationStyle"
+        )]
         #[qproperty(bool, indicator_box, cxx_name = "indicatorBox")]
         #[qproperty(i32, indicator_ms, cxx_name = "indicatorMs")]
         #[qproperty(QString, theme_mode, cxx_name = "themeMode")]
@@ -82,6 +88,12 @@ pub mod qobject {
         #[qproperty(QString, result_detail, cxx_name = "resultDetail")]
         #[qproperty(QString, dictionary_state, cxx_name = "dictionaryState")]
         #[qproperty(QString, dictionary_detail, cxx_name = "dictionaryDetail")]
+        #[qproperty(QString, chinese_dictionary_state, cxx_name = "chineseDictionaryState")]
+        #[qproperty(
+            QString,
+            chinese_dictionary_detail,
+            cxx_name = "chineseDictionaryDetail"
+        )]
         #[qproperty(QString, missing_fonts, cxx_name = "missingFonts")]
         #[qproperty(QString, config_path, cxx_name = "configPath")]
         #[qproperty(QString, log_path, cxx_name = "logPath")]
@@ -169,6 +181,18 @@ pub mod qobject {
         fn clear_japanese_learning(self: Pin<&mut EasimeSettings>);
 
         #[qinvokable]
+        #[cxx_name = "applyChineseLearning"]
+        fn apply_chinese_learning(self: Pin<&mut EasimeSettings>, enabled: bool);
+
+        #[qinvokable]
+        #[cxx_name = "applyChinesePunctuationStyle"]
+        fn apply_chinese_punctuation_style(self: Pin<&mut EasimeSettings>, code: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "clearChineseLearning"]
+        fn clear_chinese_learning(self: Pin<&mut EasimeSettings>);
+
+        #[qinvokable]
         #[cxx_name = "applyIndicatorBox"]
         fn set_indicator_box_shown(self: Pin<&mut EasimeSettings>, shown: bool);
 
@@ -231,7 +255,7 @@ pub mod qobject {
         #[qinvokable]
         fn reload(self: Pin<&mut EasimeSettings>);
 
-        /// Look for the Japanese dictionary, once (not at start: it opens the
+        /// Look for the dictionaries, once (not at start: it opens the
         /// files, tens of megabytes). "Reload" looks again.
         #[qinvokable]
         #[cxx_name = "refreshDictionary"]
@@ -268,6 +292,8 @@ pub struct EasimeSettingsRust {
     japanese_punctuation_style: QString,
     japanese_commit_punctuation: bool,
     japanese_quick_conversion_keys: bool,
+    chinese_learning: bool,
+    chinese_punctuation_style: QString,
     indicator_box: bool,
     indicator_ms: i32,
     theme_mode: QString,
@@ -284,11 +310,15 @@ pub struct EasimeSettingsRust {
     result_detail: QString,
     dictionary_state: QString,
     dictionary_detail: QString,
+    chinese_dictionary_state: QString,
+    chinese_dictionary_detail: QString,
     missing_fonts: QString,
     config_path: QString,
     log_path: QString,
     default_backup_path: QString,
     model: Model,
+    /// The scripts the Chinese dictionary state is about.
+    chinese_scripts: Vec<crate::dictionary::Script>,
     activation: Activation,
 }
 
@@ -328,6 +358,8 @@ impl Default for EasimeSettingsRust {
             japanese_punctuation_style: QString::from(view.japanese_punctuation_style.as_str()),
             japanese_commit_punctuation: view.japanese_commit_punctuation,
             japanese_quick_conversion_keys: view.japanese_quick_conversion_keys,
+            chinese_learning: view.chinese_learning,
+            chinese_punctuation_style: QString::from(view.chinese_punctuation_style.as_str()),
             indicator_box: view.indicator_box,
             indicator_ms: view.indicator_ms,
             theme_mode: QString::from(view.theme_mode.as_str()),
@@ -344,11 +376,14 @@ impl Default for EasimeSettingsRust {
             result_detail: QString::default(),
             dictionary_state: QString::from("unknown"),
             dictionary_detail: QString::default(),
+            chinese_dictionary_state: QString::from("unknown"),
+            chinese_dictionary_detail: QString::default(),
             missing_fonts: QString::default(),
             config_path: path_text(model.path()),
             log_path: path_text(easime_config::log_path().as_deref()),
             default_backup_path: path_text(default_backup.as_deref()),
             model,
+            chinese_scripts: Vec::new(),
             activation,
         }
     }
@@ -381,6 +416,22 @@ impl qobject::EasimeSettings {
             .set_result_detail(QString::from(detail.as_str()));
         self.as_mut().set_result_kind(QString::from(kind.as_str()));
         self.refresh();
+    }
+
+    /// Change one setting.
+    fn save(self: Pin<&mut Self>, set: impl FnOnce(&mut Model) -> Result<(), Failure>) {
+        self.run(|model| set(model).map(|()| Outcome::Done("saved", String::new())));
+    }
+
+    /// Change one setting to the value the pages call `code`.
+    fn save_code<T>(
+        self: Pin<&mut Self>,
+        code: &QString,
+        value: impl FnOnce(&str) -> Option<T>,
+        set: impl FnOnce(&mut Model, T) -> Result<(), Failure>,
+    ) {
+        let value = value(&code.to_string());
+        self.save(|model| set(model, value.ok_or_else(invalid)?));
     }
 
     /// Put the model's current state into the properties.
@@ -419,6 +470,9 @@ impl qobject::EasimeSettings {
             .set_japanese_commit_punctuation(view.japanese_commit_punctuation);
         self.as_mut()
             .set_japanese_quick_conversion_keys(view.japanese_quick_conversion_keys);
+        self.as_mut().set_chinese_learning(view.chinese_learning);
+        self.as_mut()
+            .set_chinese_punctuation_style(QString::from(view.chinese_punctuation_style.as_str()));
         self.as_mut().set_indicator_box(view.indicator_box);
         self.as_mut().set_indicator_ms(view.indicator_ms);
         self.as_mut()
@@ -443,147 +497,95 @@ impl qobject::EasimeSettings {
     }
 
     fn apply_ui_language(self: Pin<&mut Self>, code: &QString) {
-        let language = ui_language_from_code(&code.to_string());
-        self.run(|model| {
-            model.set_ui_language(language.ok_or_else(invalid)?)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save_code(code, ui_language_from_code, Model::set_ui_language);
     }
 
     fn apply_debug_key_log(self: Pin<&mut Self>, enabled: bool) {
-        self.run(|model| {
-            model.set_debug_key_log(enabled)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_debug_key_log(enabled));
     }
 
     fn set_language_enabled(self: Pin<&mut Self>, code: &QString, enabled: bool) {
-        let language = language_from_code(&code.to_string());
-        self.run(|model| {
-            let language = language.ok_or_else(invalid)?;
-            model.set_language_enabled(language, enabled)?;
-            Ok(Outcome::Done("saved", String::new()))
+        self.save_code(code, language_from_code, |model, language| {
+            model.set_language_enabled(language, enabled)
         });
     }
 
     fn move_language(self: Pin<&mut Self>, code: &QString, up: bool) {
-        let language = language_from_code(&code.to_string());
-        self.run(|model| {
-            let language = language.ok_or_else(invalid)?;
-            model.move_language(language, up)?;
-            Ok(Outcome::Done("saved", String::new()))
+        self.save_code(code, language_from_code, |model, language| {
+            model.move_language(language, up)
         });
     }
 
     fn apply_initial_language(self: Pin<&mut Self>, code: &QString) {
-        let initial = initial_language_from_code(&code.to_string());
-        self.run(|model| {
-            model.set_initial_language(initial.ok_or_else(invalid)?)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save_code(
+            code,
+            initial_language_from_code,
+            Model::set_initial_language,
+        );
     }
 
     fn set_toggle_key_code(self: Pin<&mut Self>, code: &QString) {
-        let key = toggle_key_from_code(&code.to_string());
-        self.run(|model| {
-            model.set_toggle_key(key.ok_or_else(invalid)?)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save_code(code, toggle_key_from_code, Model::set_toggle_key);
     }
 
     fn apply_right_ctrl_hanja(self: Pin<&mut Self>, enabled: bool) {
-        self.run(|model| {
-            model.set_right_ctrl_hanja(enabled)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_right_ctrl_hanja(enabled));
     }
 
     fn apply_shift_space_toggle(self: Pin<&mut Self>, enabled: bool) {
-        self.run(|model| {
-            model.set_shift_space_toggle(enabled)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_shift_space_toggle(enabled));
     }
 
     fn apply_ctrl_space_toggle(self: Pin<&mut Self>, enabled: bool) {
-        self.run(|model| {
-            model.set_ctrl_space_toggle(enabled)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_ctrl_space_toggle(enabled));
     }
 
     fn apply_caps_lock_toggle(self: Pin<&mut Self>, enabled: bool) {
-        self.run(|model| {
-            model.set_caps_lock_toggle(enabled)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_caps_lock_toggle(enabled));
     }
 
     fn apply_f9_hanja(self: Pin<&mut Self>, enabled: bool) {
-        self.run(|model| {
-            model.set_f9_hanja(enabled)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_f9_hanja(enabled));
     }
 
     fn set_switch_mode_code(self: Pin<&mut Self>, code: &QString) {
-        let mode = switch_mode_from_code(&code.to_string());
-        self.run(|model| {
-            model.set_switch_mode(mode.ok_or_else(invalid)?)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save_code(code, switch_mode_from_code, Model::set_switch_mode);
     }
 
     fn set_backspace_code(self: Pin<&mut Self>, code: &QString) {
-        let unit = backspace_from_code(&code.to_string());
-        self.run(|model| {
-            model.set_backspace(unit.ok_or_else(invalid)?)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save_code(code, backspace_from_code, Model::set_backspace);
     }
 
     fn apply_korean_consonant_symbols(self: Pin<&mut Self>, enabled: bool) {
-        self.run(|model| {
-            model.set_korean_consonant_symbols(enabled)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_korean_consonant_symbols(enabled));
     }
 
     fn set_japanese_learning_enabled(self: Pin<&mut Self>, enabled: bool) {
-        self.run(|model| {
-            model.set_japanese_learning(enabled)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_japanese_learning(enabled));
     }
 
     fn apply_japanese_kana_mode(self: Pin<&mut Self>, code: &QString) {
-        let mode = japanese_kana_mode_from_code(&code.to_string());
-        self.run(|model| {
-            model.set_japanese_kana_mode(mode.ok_or_else(invalid)?)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save_code(
+            code,
+            japanese_kana_mode_from_code,
+            Model::set_japanese_kana_mode,
+        );
     }
 
     fn apply_japanese_punctuation_style(self: Pin<&mut Self>, code: &QString) {
-        let style = japanese_punctuation_from_code(&code.to_string());
-        self.run(|model| {
-            model.set_japanese_punctuation_style(style.ok_or_else(invalid)?)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save_code(
+            code,
+            japanese_punctuation_from_code,
+            Model::set_japanese_punctuation_style,
+        );
     }
 
     fn apply_japanese_commit_punctuation(self: Pin<&mut Self>, enabled: bool) {
-        self.run(|model| {
-            model.set_japanese_commit_punctuation(enabled)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_japanese_commit_punctuation(enabled));
     }
 
     fn apply_japanese_quick_conversion_keys(self: Pin<&mut Self>, enabled: bool) {
-        self.run(|model| {
-            model.set_japanese_quick_conversion_keys(enabled)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_japanese_quick_conversion_keys(enabled));
     }
 
     fn clear_japanese_learning(self: Pin<&mut Self>) {
@@ -601,11 +603,34 @@ impl qobject::EasimeSettings {
         });
     }
 
-    fn set_indicator_box_shown(self: Pin<&mut Self>, shown: bool) {
-        self.run(|model| {
-            model.set_indicator_box(shown)?;
-            Ok(Outcome::Done("saved", String::new()))
+    fn apply_chinese_learning(self: Pin<&mut Self>, enabled: bool) {
+        self.save(|model| model.set_chinese_learning(enabled));
+    }
+
+    fn apply_chinese_punctuation_style(self: Pin<&mut Self>, code: &QString) {
+        self.save_code(
+            code,
+            chinese_punctuation_from_code,
+            Model::set_chinese_punctuation_style,
+        );
+    }
+
+    fn clear_chinese_learning(self: Pin<&mut Self>) {
+        self.run(|_| {
+            let removed = Model::clear_chinese_learning(easime_config::learning_path().as_deref())?;
+            Ok(Outcome::Done(
+                if removed {
+                    "chinese_learning_cleared"
+                } else {
+                    "chinese_learning_empty"
+                },
+                String::new(),
+            ))
         });
+    }
+
+    fn set_indicator_box_shown(self: Pin<&mut Self>, shown: bool) {
+        self.save(|model| model.set_indicator_box(shown));
     }
 
     fn set_indicator_milliseconds(self: Pin<&mut Self>, milliseconds: i32) {
@@ -617,11 +642,7 @@ impl qobject::EasimeSettings {
     }
 
     fn apply_theme_mode(self: Pin<&mut Self>, code: &QString) {
-        let mode = theme_mode_from_code(&code.to_string());
-        self.run(|model| {
-            model.set_theme(mode.ok_or_else(invalid)?)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save_code(code, theme_mode_from_code, Model::set_theme);
     }
 
     fn apply_candidate_page_size(self: Pin<&mut Self>, size: i32) {
@@ -633,33 +654,19 @@ impl qobject::EasimeSettings {
     }
 
     fn apply_candidate_scale(self: Pin<&mut Self>, code: &QString) {
-        let scale = ui_scale_from_code(&code.to_string());
-        self.run(|model| {
-            model.set_candidate_scale(scale.ok_or_else(invalid)?)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save_code(code, ui_scale_from_code, Model::set_candidate_scale);
     }
 
     fn apply_indicator_size(self: Pin<&mut Self>, code: &QString) {
-        let scale = ui_scale_from_code(&code.to_string());
-        self.run(|model| {
-            model.set_indicator_size(scale.ok_or_else(invalid)?)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save_code(code, ui_scale_from_code, Model::set_indicator_size);
     }
 
     fn apply_hide_indicator_on_type(self: Pin<&mut Self>, hide: bool) {
-        self.run(|model| {
-            model.set_hide_indicator_on_type(hide)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_hide_indicator_on_type(hide));
     }
 
     fn apply_clipboard_enabled(self: Pin<&mut Self>, enabled: bool) {
-        self.run(|model| {
-            model.set_clipboard_enabled(enabled)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_clipboard_enabled(enabled));
     }
 
     fn apply_clipboard_max_items(self: Pin<&mut Self>, max_items: i32) {
@@ -671,10 +678,7 @@ impl qobject::EasimeSettings {
     }
 
     fn apply_clipboard_exclude_password_hints(self: Pin<&mut Self>, exclude: bool) {
-        self.run(|model| {
-            model.set_clipboard_exclude_password_hints(exclude)?;
-            Ok(Outcome::Done("saved", String::new()))
-        });
+        self.save(|model| model.set_clipboard_exclude_password_hints(exclude));
     }
 
     fn export_settings(self: Pin<&mut Self>, path: &QString) {
@@ -685,15 +689,17 @@ impl qobject::EasimeSettings {
         });
     }
 
-    fn import_settings(self: Pin<&mut Self>, path: &QString) {
+    fn import_settings(mut self: Pin<&mut Self>, path: &QString) {
         let source = PathBuf::from(path.to_string().trim());
-        self.run(|model| {
+        self.as_mut().run(|model| {
             let backup = model.import_from(&source)?;
             let detail = backup
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default();
             Ok(Outcome::Done("imported", detail))
         });
+        // Other languages may be on now.
+        self.refresh_dictionary();
     }
 
     /// Show the state of the input method selection again.
@@ -754,9 +760,20 @@ impl qobject::EasimeSettings {
     }
 
     fn refresh_dictionary(mut self: Pin<&mut Self>) {
+        use crate::dictionary::{inspect_installed_chinese, scripts_of};
         // The page asks each time it opens; reading the files again each time
         // would make switching pages stall.
-        if self.dictionary_state().to_string() != "unknown" {
+        let scripts = scripts_of(&self.model.languages());
+        let known = self.dictionary_state().to_string() != "unknown";
+        if !known || self.chinese_scripts != scripts {
+            let state = inspect_installed_chinese(&scripts);
+            self.as_mut()
+                .set_chinese_dictionary_detail(QString::from(state.detail().as_str()));
+            self.as_mut()
+                .set_chinese_dictionary_state(QString::from(state.code()));
+            self.as_mut().rust_mut().chinese_scripts = scripts;
+        }
+        if known {
             return;
         }
         let state = crate::dictionary::inspect_installed();
@@ -780,14 +797,15 @@ impl qobject::EasimeSettings {
         self.refresh_dictionary();
     }
 
-    fn reset_to_defaults(self: Pin<&mut Self>) {
-        self.run(|model| {
+    fn reset_to_defaults(mut self: Pin<&mut Self>) {
+        self.as_mut().run(|model| {
             let backup = model.reset_to_defaults()?;
             let detail = backup
                 .map(|path| path.to_string_lossy().into_owned())
                 .unwrap_or_default();
             Ok(Outcome::Done("reset", detail))
         });
+        self.refresh_dictionary();
     }
 }
 

@@ -11,37 +11,36 @@
 
 use crate::placement::{self, Rect};
 use crate::theme::{colorref, system_palette};
+use crate::window::{Class, Font};
 use ime_core::Language;
 use ime_session::Palette;
-use ime_session::indicator::language_glyph;
+use ime_session::indicator::{language_fallback_label, language_glyph};
 use std::cell::RefCell;
-use windows::Win32::Foundation::{COLORREF, HMODULE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, ClientToScreen, CreateFontW, CreatePen, CreateRoundRectRgn, CreateSolidBrush,
-    DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, EndPaint, FF_DONTCARE, FW_BOLD,
-    GET_DEVICE_CAPS_INDEX, GetDC, GetDeviceCaps, GetMonitorInfoW, HGDIOBJ,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, PAINTSTRUCT, PS_SOLID, ReleaseDC,
-    RoundRect, SelectObject, SetBkMode, SetTextColor, SetWindowRgn, TRANSPARENT,
-};
-use windows::Win32::System::LibraryLoader::{
-    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-    GetModuleHandleExW,
+    BeginPaint, ClientToScreen, CreatePen, CreateRoundRectRgn, CreateSolidBrush, DT_CENTER,
+    DT_SINGLELINE, DT_VCENTER, DeleteObject, EndPaint, FW_BOLD, GET_DEVICE_CAPS_INDEX,
+    GGI_MARK_NONEXISTING_GLYPHS, GetDC, GetDeviceCaps, GetGlyphIndicesW, GetMonitorInfoW, HDC,
+    HGDIOBJ, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, PAINTSTRUCT,
+    PS_SOLID, ReleaseDC, RoundRect, SelectObject, SetBkMode, SetWindowRgn, TRANSPARENT,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_PER_MONITOR_AWARE, GetAwarenessFromDpiAwarenessContext, GetDpiForMonitor,
     GetThreadDpiAwarenessContext, MDT_EFFECTIVE_DPI,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GUITHREADINFO, GetGUIThreadInfo, HWND_TOPMOST,
-    KillTimer, LWA_ALPHA, RegisterClassExW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow, UnregisterClassW, WM_PAINT,
-    WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    DefWindowProcW, DestroyWindow, GUITHREADINFO, GetClientRect, GetGUIThreadInfo, HWND_TOPMOST,
+    KillTimer, LWA_ALPHA, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes,
+    SetTimer, SetWindowPos, ShowWindow, WM_PAINT, WM_TIMER, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
-/// The window class, which the tests look for.
-pub const CLASS_NAME: &str = "EasimeIndicator";
+/// The class of the window. The tests look for its name.
+const CLASS: Class = Class {
+    name: w!("EasimeIndicator"),
+    procedure,
+};
 
 /// The box's size at 96 dpi. Smaller than the 48 px box of the Linux daemon,
 /// because this one is then multiplied by the display scale (a 150% display
@@ -53,7 +52,6 @@ const TIMER: usize = 1;
 
 /// What the window procedure draws.
 struct Face {
-    glyph: String,
     language: Language,
     /// Pixel height of the glyph.
     glyph_height: i32,
@@ -65,15 +63,62 @@ thread_local! {
     static FACE: RefCell<Option<Face>> = const { RefCell::new(None) };
 }
 
-/// A font that has the glyph of the language, by the names Windows ships with.
-pub(crate) fn face_name(language: Language) -> PCWSTR {
-    match language {
-        Language::Korean => w!("Malgun Gothic"),
-        Language::Japanese => w!("Yu Gothic UI"),
-        Language::ChineseSimplified => w!("Microsoft YaHei UI"),
-        Language::ChineseTraditional => w!("Microsoft JhengHei UI"),
-        Language::English => w!("Segoe UI"),
+/// Whether the font of `language` really has `glyph` (Windows takes another
+/// font when that one is not installed, and it may not).
+fn has_glyph(dc: HDC, font: &Font, glyph: char) -> bool {
+    let mut units = [0u16; 2];
+    // A letter of two units is asked for by neither index: taken as there.
+    if glyph.encode_utf16(&mut units).len() != 1 {
+        return true;
     }
+    let mut index = 0u16;
+    let found = font.on(dc, || {
+        // SAFETY: one unit in, one index out, both live for the call.
+        unsafe {
+            GetGlyphIndicesW(
+                dc,
+                PCWSTR(units.as_ptr()),
+                1,
+                &mut index,
+                GGI_MARK_NONEXISTING_GLYPHS,
+            )
+        }
+    });
+    found != u32::MAX && index != 0xFFFF
+}
+
+fn draw(dc: HDC, window: HWND, face: &Face) {
+    let palette = &face.palette;
+    let mut area = RECT::default();
+    // SAFETY: our own window and device context; what is made here is freed.
+    unsafe {
+        let _ = GetClientRect(window, &mut area);
+        let brush = CreateSolidBrush(colorref(palette.surface));
+        let thickness = if palette.high_contrast { 2 } else { 1 };
+        let pen = CreatePen(PS_SOLID, thickness, colorref(palette.border));
+        let previous = [
+            SelectObject(dc, HGDIOBJ(brush.0)),
+            SelectObject(dc, HGDIOBJ(pen.0)),
+        ];
+        let corner = face.corner;
+        let _ = RoundRect(dc, 0, 0, area.right, area.bottom, corner, corner);
+        for object in previous {
+            SelectObject(dc, object);
+        }
+        let _ = DeleteObject(HGDIOBJ(brush.0));
+        let _ = DeleteObject(HGDIOBJ(pen.0));
+        SetBkMode(dc, TRANSPARENT);
+    }
+    let mut font = Font::new(face.language, face.glyph_height, FW_BOLD);
+    let glyph = language_glyph(face.language);
+    let label = if has_glyph(dc, &font, glyph) {
+        glyph.to_string()
+    } else {
+        font = Font::new(Language::English, face.glyph_height * 4 / 5, FW_BOLD);
+        language_fallback_label(face.language).to_owned()
+    };
+    let format = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
+    font.draw(dc, &label, area, palette.text, format);
 }
 
 unsafe extern "system" fn procedure(
@@ -89,99 +134,8 @@ unsafe extern "system" fn procedure(
             unsafe {
                 let dc = BeginPaint(window, &mut paint);
                 FACE.with(|face| {
-                    let face_ref = face.borrow();
-                    let (glyph, language, glyph_height, corner, palette) = match face_ref.as_ref() {
-                        Some(face) => (
-                            face.glyph.as_str(),
-                            face.language,
-                            face.glyph_height,
-                            face.corner,
-                            face.palette,
-                        ),
-                        None => ("", Language::English, 24, 8, Palette::dark()),
-                    };
-                    let mut area = RECT::default();
-                    let _ =
-                        windows::Win32::UI::WindowsAndMessaging::GetClientRect(window, &mut area);
-                    let border_w = if palette.high_contrast { 2 } else { 1 };
-                    let brush = CreateSolidBrush(colorref(palette.surface));
-                    let pen = CreatePen(PS_SOLID, border_w, colorref(palette.border));
-                    let prev_brush = SelectObject(dc, HGDIOBJ(brush.0));
-                    let prev_pen = SelectObject(dc, HGDIOBJ(pen.0));
-                    let _ = RoundRect(dc, 0, 0, area.right, area.bottom, corner, corner);
-                    SelectObject(dc, prev_brush);
-                    SelectObject(dc, prev_pen);
-                    let _ = DeleteObject(HGDIOBJ(brush.0));
-                    let _ = DeleteObject(HGDIOBJ(pen.0));
-
-                    let font = CreateFontW(
-                        -glyph_height,
-                        0,
-                        0,
-                        0,
-                        FW_BOLD.0 as i32,
-                        0,
-                        0,
-                        0,
-                        windows::Win32::Graphics::Gdi::DEFAULT_CHARSET,
-                        windows::Win32::Graphics::Gdi::OUT_DEFAULT_PRECIS,
-                        windows::Win32::Graphics::Gdi::CLIP_DEFAULT_PRECIS,
-                        windows::Win32::Graphics::Gdi::CLEARTYPE_QUALITY,
-                        FF_DONTCARE.0 as u32,
-                        face_name(language),
-                    );
-                    let previous = SelectObject(dc, HGDIOBJ(font.0));
-                    let mut fallback_font = None;
-                    let mut label = glyph.to_owned();
-                    let mut probe_utf16: Vec<u16> = glyph.encode_utf16().collect();
-                    if language != Language::English && probe_utf16.len() == 1 {
-                        let mut index = [0u16; 1];
-                        let missing = windows::Win32::Graphics::Gdi::GetGlyphIndicesW(
-                            dc,
-                            windows::core::PCWSTR(probe_utf16.as_ptr()),
-                            1,
-                            index.as_mut_ptr(),
-                            windows::Win32::Graphics::Gdi::GGI_MARK_NONEXISTING_GLYPHS,
-                        );
-                        if missing == u32::MAX || index[0] == 0xFFFF {
-                            let latin = CreateFontW(
-                                -(glyph_height * 4 / 5),
-                                0,
-                                0,
-                                0,
-                                FW_BOLD.0 as i32,
-                                0,
-                                0,
-                                0,
-                                windows::Win32::Graphics::Gdi::DEFAULT_CHARSET,
-                                windows::Win32::Graphics::Gdi::OUT_DEFAULT_PRECIS,
-                                windows::Win32::Graphics::Gdi::CLIP_DEFAULT_PRECIS,
-                                windows::Win32::Graphics::Gdi::CLEARTYPE_QUALITY,
-                                FF_DONTCARE.0 as u32,
-                                face_name(Language::English),
-                            );
-                            SelectObject(dc, HGDIOBJ(latin.0));
-                            fallback_font = Some(latin);
-                            label = ime_session::indicator::language_fallback_label(language)
-                                .to_owned();
-                        }
-                    }
-                    probe_utf16.clear();
-                    SetBkMode(dc, TRANSPARENT);
-                    SetTextColor(dc, colorref(palette.text));
-                    let mut text: Vec<u16> = label.encode_utf16().collect();
-                    if !text.is_empty() {
-                        DrawTextW(
-                            dc,
-                            &mut text,
-                            &mut area,
-                            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                        );
-                    }
-                    SelectObject(dc, previous);
-                    let _ = DeleteObject(HGDIOBJ(font.0));
-                    if let Some(latin) = fallback_font {
-                        let _ = DeleteObject(HGDIOBJ(latin.0));
+                    if let Some(face) = face.borrow().as_ref() {
+                        draw(dc, window, face);
                     }
                 });
                 let _ = EndPaint(window, &paint);
@@ -224,7 +178,6 @@ impl Indicator {
         let corner = (size as f32 * 0.25).round() as i32;
         FACE.with(|face| {
             *face.borrow_mut() = Some(Face {
-                glyph: language_glyph(language).to_string(),
                 language,
                 glyph_height: (size as f32 * 0.52).round() as i32,
                 corner,
@@ -241,11 +194,11 @@ impl Indicator {
                 if palette.high_contrast { 0xFF } else { ALPHA },
                 LWA_ALPHA,
             );
-            let _ = SetWindowRgn(
-                window,
-                Some(CreateRoundRectRgn(0, 0, size + 1, size + 1, corner, corner)),
-                true,
-            );
+            // The region belongs to Windows once the window has it.
+            let region = CreateRoundRectRgn(0, 0, size + 1, size + 1, corner, corner);
+            if SetWindowRgn(window, Some(region), true) == 0 {
+                let _ = DeleteObject(HGDIOBJ(region.0));
+            }
             let _ = SetWindowPos(
                 window,
                 Some(HWND_TOPMOST),
@@ -256,7 +209,7 @@ impl Indicator {
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
             );
             // Repaint with the new glyph even if the box was still showing.
-            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(window), None, true);
+            let _ = InvalidateRect(Some(window), None, true);
             SetTimer(Some(window), TIMER, appearance.indicator_ms.max(100), None);
         }
         Some(Rect {
@@ -292,7 +245,15 @@ impl Indicator {
 
     fn window(&mut self) -> Option<HWND> {
         if self.window.is_none() {
-            self.window = create_window();
+            self.window = CLASS.window(
+                WS_EX_TOPMOST
+                    | WS_EX_NOACTIVATE
+                    | WS_EX_TOOLWINDOW
+                    | WS_EX_LAYERED
+                    | WS_EX_TRANSPARENT,
+                WS_POPUP,
+                None,
+            );
         }
         self.window
     }
@@ -301,72 +262,7 @@ impl Indicator {
 impl Drop for Indicator {
     fn drop(&mut self) {
         self.destroy();
-        // The class points into this DLL, which may be unloaded after the last
-        // service goes: take it away. It fails while another thread's window
-        // still uses it, and that thread's drop takes it then.
-        let class = CLASS_NAME
-            .encode_utf16()
-            .chain(Some(0))
-            .collect::<Vec<u16>>();
-        if let Some(instance) = own_module() {
-            // SAFETY: the class name lives for the call.
-            unsafe {
-                let _ = UnregisterClassW(PCWSTR(class.as_ptr()), Some(instance.into()));
-            }
-        }
-    }
-}
-
-/// This DLL's own module handle (a handle found from an address in it).
-pub(crate) fn own_module() -> Option<HMODULE> {
-    let mut module = HMODULE::default();
-    // SAFETY: an address inside this DLL; the reference count is left alone.
-    unsafe {
-        GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            PCWSTR(procedure as *const () as *const u16),
-            &mut module,
-        )
-    }
-    .ok()?;
-    Some(module)
-}
-
-fn create_window() -> Option<HWND> {
-    let class = CLASS_NAME
-        .encode_utf16()
-        .chain(Some(0))
-        .collect::<Vec<u16>>();
-    // SAFETY: registering and creating a window of our own class; the strings
-    // live for the calls. Registering twice fails harmlessly: the class exists.
-    unsafe {
-        // This DLL's own handle (its file name differs: the installer renames it).
-        let instance = own_module()?;
-        let description = WNDCLASSEXW {
-            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(procedure),
-            hInstance: instance.into(),
-            lpszClassName: PCWSTR(class.as_ptr()),
-            ..WNDCLASSEXW::default()
-        };
-        RegisterClassExW(&description);
-        let window = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT,
-            PCWSTR(class.as_ptr()),
-            w!("easime"),
-            WS_POPUP,
-            0,
-            0,
-            SIZE,
-            SIZE,
-            None,
-            None,
-            Some(instance.into()),
-            None,
-        )
-        .ok()?;
-        let _ = SetLayeredWindowAttributes(window, COLORREF(0), ALPHA, LWA_ALPHA);
-        Some(window)
+        CLASS.unregister();
     }
 }
 
