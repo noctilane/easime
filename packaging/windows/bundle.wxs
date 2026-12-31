@@ -50,22 +50,22 @@
                                               LocalizationFile="$(Root)/packaging/windows/loc/en-US/setup.wxl"
                                               LogoFile="$(Root)/data/icons/easime-64.png"
                                               SuppressOptionsUI="yes" Theme="rtfLicense" />
-      <Payload Name="1033\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/en-US/setup.wxl" />
-      <Payload Name="1033\license.rtf" SourceFile="$(Licenses)/1033.rtf" />
-      <Payload Name="1042\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/ko-KR/setup.wxl" />
-      <Payload Name="1042\license.rtf" SourceFile="$(Licenses)/1042.rtf" />
-      <Payload Name="1041\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/ja-JP/setup.wxl" />
-      <Payload Name="1041\license.rtf" SourceFile="$(Licenses)/1041.rtf" />
-      <Payload Name="1028\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-TW/setup.wxl" />
-      <Payload Name="1028\license.rtf" SourceFile="$(Licenses)/1028.rtf" />
-      <Payload Name="3076\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-TW/setup.wxl" />
-      <Payload Name="3076\license.rtf" SourceFile="$(Licenses)/1028.rtf" />
-      <Payload Name="5124\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-TW/setup.wxl" />
-      <Payload Name="5124\license.rtf" SourceFile="$(Licenses)/1028.rtf" />
-      <Payload Name="2052\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-CN/setup.wxl" />
-      <Payload Name="2052\license.rtf" SourceFile="$(Licenses)/2052.rtf" />
-      <Payload Name="4100\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-CN/setup.wxl" />
-      <Payload Name="4100\license.rtf" SourceFile="$(Licenses)/2052.rtf" />
+      <Payload Id="Texts1033" Name="1033\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/en-US/setup.wxl" />
+      <Payload Id="License1033" Name="1033\license.rtf" SourceFile="$(Licenses)/1033.rtf" />
+      <Payload Id="Texts1042" Name="1042\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/ko-KR/setup.wxl" />
+      <Payload Id="License1042" Name="1042\license.rtf" SourceFile="$(Licenses)/1042.rtf" />
+      <Payload Id="Texts1041" Name="1041\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/ja-JP/setup.wxl" />
+      <Payload Id="License1041" Name="1041\license.rtf" SourceFile="$(Licenses)/1041.rtf" />
+      <Payload Id="Texts1028" Name="1028\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-TW/setup.wxl" />
+      <Payload Id="License1028" Name="1028\license.rtf" SourceFile="$(Licenses)/1028.rtf" />
+      <Payload Id="Texts3076" Name="3076\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-TW/setup.wxl" />
+      <Payload Id="License3076" Name="3076\license.rtf" SourceFile="$(Licenses)/1028.rtf" />
+      <Payload Id="Texts5124" Name="5124\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-TW/setup.wxl" />
+      <Payload Id="License5124" Name="5124\license.rtf" SourceFile="$(Licenses)/1028.rtf" />
+      <Payload Id="Texts2052" Name="2052\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-CN/setup.wxl" />
+      <Payload Id="License2052" Name="2052\license.rtf" SourceFile="$(Licenses)/2052.rtf" />
+      <Payload Id="Texts4100" Name="4100\thm.wxl" SourceFile="$(Root)/packaging/windows/loc/zh-CN/setup.wxl" />
+      <Payload Id="License4100" Name="4100\license.rtf" SourceFile="$(Licenses)/2052.rtf" />
     </BootstrapperApplication>
 
     <!-- Microsoft's 2.4 runtime installer provisions this package for all users. -->
