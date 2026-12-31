@@ -249,6 +249,13 @@ fn lookup(args: &[String]) -> Result<(), String> {
 
 fn info(args: &[String]) -> Result<(), String> {
     let file = args.first().ok_or("info needs FILE")?;
+    if Path::new(file).extension().is_some_and(|e| e == "pinyin") {
+        let dict =
+            engine_chinese::FileDictionary::open(file).map_err(|e| format!("{file}: {e}"))?;
+        println!("readings: {}", dict.len());
+        println!("meta:     {}", dict.meta());
+        return Ok(());
+    }
     let dict = open(file)?;
     println!("readings: {}", dict.len());
     println!("bytes:    {}", dict.byte_len());

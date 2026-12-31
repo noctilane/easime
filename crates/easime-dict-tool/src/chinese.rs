@@ -52,10 +52,14 @@ fn parse(line: &str) -> Option<Line<'_>> {
         .map(|syllable| match syllable {
             // An interjection written with a nasal alone (嗯): typed `en`.
             "ng" => "en",
+            // One spelling of the syllable: the engine takes both typed.
+            "lve" => "lue",
+            "nve" => "nue",
             other => other,
         })
         .collect();
-    let usable = frequency > 0.0
+    let usable = frequency.is_finite()
+        && frequency > 0.0
         && syllables.len() == word.chars().count()
         && syllables.iter().all(|syllable| is_syllable(syllable));
     usable.then(|| Line {
@@ -68,20 +72,68 @@ fn parse(line: &str) -> Option<Line<'_>> {
 
 /// UTF-16 with a byte order mark, as the word list is, or UTF-8.
 pub fn decode(bytes: &[u8]) -> Result<String, String> {
-    let units = |from: fn([u8; 2]) -> u16| -> Vec<u16> {
-        bytes[2..]
-            .as_chunks()
-            .0
-            .iter()
-            .map(|pair| from(*pair))
-            .collect()
+    let utf_16 = |text: &[u8], from: fn([u8; 2]) -> u16| {
+        let (pairs, rest) = text.as_chunks();
+        if !rest.is_empty() {
+            return Err("UTF-16 text that ends in half a character".to_owned());
+        }
+        let units: Vec<u16> = pairs.iter().map(|pair| from(*pair)).collect();
+        String::from_utf16(&units).map_err(|e| e.to_string())
     };
     match bytes {
-        [0xff, 0xfe, ..] => String::from_utf16(&units(u16::from_le_bytes)),
-        [0xfe, 0xff, ..] => String::from_utf16(&units(u16::from_be_bytes)),
-        _ => return String::from_utf8(bytes.to_vec()).map_err(|e| e.to_string()),
+        [0xff, 0xfe, text @ ..] => utf_16(text, u16::from_le_bytes),
+        [0xfe, 0xff, text @ ..] => utf_16(text, u16::from_be_bytes),
+        [0xef, 0xbb, 0xbf, text @ ..] | text => {
+            String::from_utf8(text.to_vec()).map_err(|e| e.to_string())
+        }
     }
-    .map_err(|e| e.to_string())
+}
+
+/// Simplified characters whose traditional form depends on the reading, which
+/// OpenCC's tables do not know: the character, the reading, and the forms that
+/// have it, the usual first. The other readings take the table's forms.
+const BY_READING: &[(char, &str, &str)] = &[
+    ('万', "mo", "万"),
+    ('了', "le", "了"),
+    ('仇', "qiu", "仇"),
+    ('价', "jie", "价"),
+    ('佛', "fo", "佛"),
+    ('卜', "bu", "卜"),
+    ('厂', "an", "厂"),
+    ('参', "can", "參"),
+    ('参', "cen", "參"),
+    ('叶', "xie", "叶"),
+    ('吁', "xu", "吁"),
+    ('呆', "ai", "呆"),
+    ('咽', "ye", "咽"),
+    ('干', "qian", "乾"),
+    ('广', "an", "广"),
+    ('恶', "wu", "惡"),
+    ('折', "she", "折"),
+    ('术', "shu", "術"),
+    ('术', "zhu", "朮"),
+    ('朴', "piao", "朴"),
+    ('朴', "po", "朴"),
+    ('柜', "ju", "柜"),
+    ('沈', "chen", "沈"),
+    ('种', "chong", "种"),
+    ('系', "ji", "繫"),
+    ('纤', "qian", "縴"),
+    ('纤', "xian", "纖"),
+    ('腊', "xi", "腊"),
+    ('腌', "a", "腌"),
+    ('蜡', "zha", "蜡"),
+    ('谷', "yu", "谷"),
+    ('辟', "bi", "辟"),
+    ('适', "kuo", "适"),
+];
+
+/// The forms [`BY_READING`] has for `character` read `syllable`.
+fn by_reading(character: char, syllable: &str) -> Option<&'static str> {
+    BY_READING
+        .iter()
+        .find(|(c, reading, _)| *c == character && *reading == syllable)
+        .map(|(_, _, forms)| *forms)
 }
 
 /// The tables of OpenCC: `key<TAB>value value...`, `#` comments.
@@ -132,16 +184,23 @@ impl OpenCc {
     }
 
     /// A word in traditional characters: the longest phrase known at each
-    /// place, else the character.
-    fn word(&self, word: &str) -> String {
+    /// place, else the character as it is read there (`reading`: syllables
+    /// joined with `'`).
+    fn word(&self, word: &str, reading: &str) -> String {
         let characters: Vec<char> = word.chars().collect();
+        let syllables: Vec<&str> = reading.split('\'').collect();
         let mut out = String::new();
         let mut at = 0;
         while at < characters.len() {
             let most = self.longest.min(characters.len() - at);
             let found = (1..=most).rev().find_map(|length| {
+                if length == 1
+                    && let Some(forms) = by_reading(characters[at], syllables[at])
+                {
+                    return Some((1, &forms[..forms.chars().next()?.len_utf8()]));
+                }
                 let key: String = characters[at..at + length].iter().collect();
-                Some((length, self.to_traditional.get(&key)?.first()?))
+                Some((length, self.to_traditional.get(&key)?.first()?.as_str()))
             });
             match found {
                 Some((length, traditional)) => {
@@ -157,9 +216,19 @@ impl OpenCc {
         self.as_in_taiwan(&out)
     }
 
-    /// Every traditional character a simplified one can be, the usual first
-    /// (发 is 發 or 髮).
-    fn characters(&self, character: &str) -> Vec<String> {
+    /// Every traditional character a simplified one read `syllable` can be, the
+    /// usual first (发 is 發 or 髮).
+    fn characters(&self, character: &str, syllable: &str) -> Vec<String> {
+        if let Some(forms) = character
+            .chars()
+            .next()
+            .and_then(|c| by_reading(c, syllable))
+        {
+            return forms
+                .chars()
+                .map(|c| self.as_in_taiwan(&c.to_string()))
+                .collect();
+        }
         let mut all: Vec<String> = Vec::new();
         for value in self
             .to_traditional
@@ -174,13 +243,18 @@ impl OpenCc {
         all
     }
 
-    /// Characters that are only the traditional form of another one.
-    fn traditional_forms(&self) -> HashSet<&str> {
+    /// Characters that are only the traditional form of another one, also as
+    /// Taiwan writes it (裡 for 裏).
+    fn traditional_forms(&self) -> HashSet<String> {
         self.to_traditional
             .iter()
             .filter(|(key, _)| key.chars().count() == 1)
-            .flat_map(|(key, values)| values.iter().filter(move |value| *value != key))
-            .map(String::as_str)
+            .flat_map(|(key, values)| {
+                values
+                    .iter()
+                    .flat_map(|value| [value.clone(), self.as_in_taiwan(value)])
+                    .filter(move |value| value != key)
+            })
             .collect()
     }
 }
@@ -222,17 +296,22 @@ pub fn convert(word_list: &str, opencc: &OpenCc) -> (Vec<Word>, Vec<Word>, usize
         .map(|line| (line.reading.clone(), line.word.to_owned(), line.frequency));
     let traditional = lines.iter().flat_map(|line| {
         let texts = if line.word.chars().count() == 1 {
-            opencc.characters(line.word)
+            opencc.characters(line.word, &line.reading)
         } else {
-            vec![opencc.word(line.word)]
+            vec![opencc.word(line.word, &line.reading)]
         };
         // Taiwan's standard writes 臺, its people 台: that one first.
-        let texts = texts.into_iter().flat_map(|text| {
+        let mut forms: Vec<String> = Vec::new();
+        for text in texts {
             let usual = text.contains('臺').then(|| text.replace('臺', "台"));
-            usual.into_iter().chain([text])
-        });
+            for form in usual.into_iter().chain([text]) {
+                if !forms.contains(&form) {
+                    forms.push(form);
+                }
+            }
+        }
         let mut frequency = line.frequency;
-        texts.map(move |text| {
+        forms.into_iter().map(move |text| {
             let this = frequency;
             frequency *= NEXT_FORM;
             (line.reading.clone(), text, this)
@@ -250,11 +329,13 @@ mod tests {
     use super::*;
 
     const WORDS: &str = "头发 1000 0 tou fa\n发 5000 0 fa\n中国 9000 0 zhong guo\n國 10 1 guo\n\
-                         镕 1 1 rong\n嗯 50 0 ng\n嗯 50 0 n\n台湾 90 0 tai wan\n里 800 0 li\n裡 1 1 li\nbad line\n";
+                         镕 1 1 rong\n嗯 50 0 ng\n嗯 50 0 n\n台湾 90 0 tai wan\n里 800 0 li\n裡 1 1 li\n\
+                         台 700 0 tai\n抬 100 0 tai\n朴 40 0 pu\n朴 30 0 piao\n朴正 3 0 piao zheng\n\
+                         战略 60 0 zhan lve\n怪 inf 0 guai\nbad line\n";
 
     fn opencc() -> OpenCc {
         OpenCc::new(
-            "# comment\n发\t發 髮\n国\t國\n台\t臺\n湾\t灣\n头\t頭\n里\t裏 里\n",
+            "# comment\n发\t發 髮\n国\t國\n台\t臺 檯 台\n朴\t樸 朴\n战\t戰\n湾\t灣\n头\t頭\n里\t裏 里\n",
             "头发\t頭髮\n",
             "裏\t裡\n",
         )
@@ -274,7 +355,9 @@ mod tests {
         assert!(texts(&simplified, "guo").is_empty(), "國");
         assert_eq!(texts(&simplified, "rong"), ["镕"]);
         assert_eq!(texts(&simplified, "en"), ["嗯"], "typed en");
-        assert_eq!(unusable, 2);
+        assert_eq!(texts(&simplified, "li"), ["里"], "not 裡, a form of Taiwan");
+        assert_eq!(texts(&simplified, "zhan'lue"), ["战略"], "one spelling");
+        assert_eq!(unusable, 3);
     }
 
     #[test]
@@ -286,6 +369,28 @@ mod tests {
         assert_eq!(texts(&traditional, "guo"), ["國"]);
         assert_eq!(texts(&traditional, "tai'wan"), ["台灣", "臺灣"]);
         assert_eq!(texts(&traditional, "li"), ["裡", "里"], "as in Taiwan");
+        assert_eq!(
+            texts(&traditional, "tai"),
+            ["台", "臺", "抬", "檯"],
+            "a form that comes up twice counts once"
+        );
+    }
+
+    #[test]
+    fn the_reading_decides_between_traditional_forms() {
+        let (_, traditional, _) = convert(WORDS, &opencc());
+        assert_eq!(texts(&traditional, "pu"), ["樸", "朴"]);
+        assert_eq!(texts(&traditional, "piao"), ["朴"], "the surname");
+        assert_eq!(texts(&traditional, "piao'zheng"), ["朴正"]);
+        for (at, (character, reading, forms)) in BY_READING.iter().enumerate() {
+            assert!(is_syllable(reading) && !forms.is_empty());
+            assert!(
+                BY_READING[..at]
+                    .iter()
+                    .all(|(c, r, _)| (c, r) != (character, reading)),
+                "{character} {reading} is there twice"
+            );
+        }
     }
 
     #[test]
@@ -301,6 +406,9 @@ mod tests {
         bytes.extend("中 1 0 zhong".encode_utf16().flat_map(u16::to_le_bytes));
         assert_eq!(decode(&bytes).unwrap(), "中 1 0 zhong");
         assert_eq!(decode("中".as_bytes()).unwrap(), "中");
+        assert_eq!(decode("\u{feff}中".as_bytes()).unwrap(), "中");
         assert!(decode(&[0xff]).is_err());
+        bytes.push(0);
+        assert!(decode(&bytes).is_err(), "cut off");
     }
 }

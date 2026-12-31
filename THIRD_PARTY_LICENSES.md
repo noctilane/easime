@@ -289,8 +289,8 @@ THIS SOFTWARE.
   dictionaries made from it with `crates/easime-dict-tool`: `chinese-simplified.pinyin` and
   `chinese-traditional.pinyin`, in `/usr/share/easime/dictionary/` on Linux and in the `dictionary`
   folder next to the text service on Windows (with a copy of the notice).
-- Changes made by easime: word frequencies became costs, the readings `n` and `ng` became `en`,
-  lines whose reading is no pinyin syllable were left out, traditional forms were left out of the
+- Changes made by easime: word frequencies became costs, the reading `ng` became `en`, lines whose
+  reading is no pinyin syllable (`n`, for example) were left out, traditional forms were left out of the
   simplified dictionary, and the words of the traditional one were converted (next section).
 
 ## OpenCC (simplified to traditional Chinese)
@@ -301,7 +301,8 @@ THIS SOFTWARE.
 - License: Apache License 2.0.
 - Not stored in this repository and downloaded with a checksum, like the word list above. Used
   only while `chinese-traditional.pinyin` is made: that file contains words converted with these
-  tables. Changes made by easime: 臺 is offered as 台 first.
+  tables. Changes made by easime: 臺 is offered as 台 first, and a few characters take the form of
+  their reading (朴 stays 朴 as the surname piao).
 
 The Apache License 2.0, under which both are used:
 

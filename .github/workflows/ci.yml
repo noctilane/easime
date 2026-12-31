@@ -156,6 +156,9 @@ jobs:
           found="$(cargo run -q --release --locked -p easime-dict-tool -- pinyin target/dictionary/chinese-simplified.pinyin womenquzhongguo)"
           echo "$found"
           echo "$found" | grep -q '我们去中国'
+          found="$(cargo run -q --release --locked -p easime-dict-tool -- pinyin target/dictionary/chinese-traditional.pinyin toufa)"
+          echo "$found"
+          echo "$found" | grep -q '頭髮'
       - name: Build the installer, an older one for the upgrade test and another of the same version
         run: |
           $version = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object { $_.name -eq "easime-cli" }).version
