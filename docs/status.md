@@ -65,4 +65,4 @@
 
 ## 정리할 것
 
-- **합치지 않는 옛 브랜치**: 사용자의 로컬 브랜치 `settings-gui-kde`와 `candidate-window`(2026-11-07에 멈춘 중간본, 같은 기능이 `main`에 있다), 원격 브랜치 `ccr-99b0eef7-zpumv4`. 지울지는 사용자가 정한다.
+- **옛 브랜치 삭제**(2027-01-01 결정, 사용자가 지운다): 로컬 `settings-gui-kde`와 `candidate-window`(2026-11-07에 멈춘 중간본, 같은 기능이 `main`에 있다), 원격 `ccr-99b0eef7-zpumv4`와 `claude/busy-meitner-uufujn`(둘 다 전부 `main`에 들어 있다).
