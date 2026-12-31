@@ -1023,13 +1023,15 @@ fn an_old_program_gets_the_keyboard_of_the_language() {
         // SAFETY: nothing else reads the environment at the same time.
         unsafe { std::env::set_var("EASIME_DEBUG_TRANSITORY", "1") }
         write_cycle_settings();
-        registration::register_user_languages(&dll().unwrap(), "S-1-5-21-0-0-0-0")
-            .expect("listing easime under Japanese and Chinese");
+        // Listed under Japanese and Chinese by the registration itself, and
+        // switched on under neither.
+        assert!(registration::extra_keyboards().is_empty());
         registration::enable_for_current_user().expect("switching easime on under Korean");
         registration::set_extra_keyboard(keyboard::JAPANESE, true)
             .expect("switching easime on under Japanese");
         assert_eq!(registration::extra_keyboards(), [keyboard::JAPANESE]);
         // As installing a newer easime does: the user's Japanese one stays.
+        assert!(regsvr32(&dll().unwrap(), false), "registering again");
         registration::enable_for_current_user().expect("switching easime on again");
         assert_eq!(registration::extra_keyboards(), [keyboard::JAPANESE]);
         let typed = std::panic::catch_unwind(|| {
@@ -1151,13 +1153,14 @@ fn the_keyboard_follows(app: &Application, context: &ITfContext, _client: u32) {
     assert_eq!(app.text(), "한", "the syllable is finished by the switch");
     pump(500);
     assert_eq!(active_keyboard(), keyboard::JAPANESE);
+    assert!(
+        mode_box().is_some(),
+        "the box is there although the service was stopped and started"
+    );
     app.letters("ni");
     assert_eq!(app.text(), "한に", "the reading is in the document");
     assert_eq!(compositions(context), 1, "as a composition");
     assert!(candidate_box().is_none(), "and not in easime's own window");
-    // A keyboard that changes while something is composed waits.
-    pump(300);
-    assert_eq!(compositions(context), 1);
     assert!(app.press(VK_RETURN, 0x1C, Some("\n")));
     assert_eq!(app.text(), "한に");
 
@@ -1170,13 +1173,26 @@ fn the_keyboard_follows(app: &Application, context: &ITfContext, _client: u32) {
     );
     assert!(!app.press(0x41, 0x1E, Some("a")));
     assert!(app.press(VK_HANGUL, 0x72, None), "English to Korean");
-    pump(500);
-    assert_eq!(active_keyboard(), profiles::KOREAN);
+    // Typed on before Windows could change the keyboard: it waits until
+    // nothing is composed.
     app.letters("gks");
+    pump(500);
+    assert_eq!(
+        active_keyboard(),
+        keyboard::JAPANESE,
+        "not under a syllable"
+    );
     assert_eq!(app.text(), "한にa한");
     assert_eq!(compositions(context), 1);
     assert!(!app.press(VK_SPACE, 0x39, Some(" ")));
     assert_eq!(app.text(), "한にa한 ");
+    pump(500);
+    assert_eq!(active_keyboard(), profiles::KOREAN);
+    app.letters("gks");
+    assert_eq!(app.text(), "한にa한 한");
+    assert_eq!(compositions(context), 1);
+    assert!(!app.press(VK_SPACE, 0x39, Some(" ")));
+    assert_eq!(app.text(), "한にa한 한 ");
 }
 
 /// Run `test` with the DLL registered and everything of the user's (settings,

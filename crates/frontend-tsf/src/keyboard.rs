@@ -72,12 +72,20 @@ pub fn wanted(
     document: Document,
     switched_on: impl Fn(u16) -> bool,
 ) -> Option<u16> {
+    if document != Document::LegacyBridge {
+        return None;
+    }
     let homes = homes(language);
     let at_home = homes
         .iter()
         .any(|&home| crate::mode::primary(home) == crate::mode::primary(keyboard));
-    if document != Document::LegacyBridge || at_home {
-        return None;
+    if at_home {
+        // It composes in place here. Only from the other Chinese keyboard to
+        // the one of the script itself, whose region the program goes by for
+        // what it does with the language (its fonts).
+        let best = *homes.first()?;
+        return (homes.contains(&keyboard) && keyboard != best && switched_on(best))
+            .then_some(best);
     }
     homes.iter().copied().find(|&home| switched_on(home))
 }
@@ -91,8 +99,10 @@ pub type Languages = (Language, Option<Language>);
 pub enum Activation {
     /// The first one in this thread: nothing has been decided here yet.
     First,
-    /// Our own move: go on with these languages.
-    Moved(Languages),
+    /// Our own move: go on with these languages. With `true` the user has just
+    /// chosen the language, and the mode box is still to be shown: the one of
+    /// the service that was stopped went away with it, before Windows drew it.
+    Moved(Languages, bool),
     /// Windows brought its current keyboard to the program that came to the front.
     Arrived,
     /// The user picked this keyboard.
@@ -104,7 +114,9 @@ pub enum Activation {
 #[derive(Debug, Default)]
 pub struct Keyboards {
     started: bool,
-    handoff: Option<(Languages, Instant)>,
+    handoff: Option<(Languages, bool, Instant)>,
+    /// The user has just chosen a language in easime.
+    announce: bool,
     /// When the program last came to the front.
     arrived: Option<Instant>,
     /// The keyboard the user picked by hand, which is left alone.
@@ -120,10 +132,10 @@ impl Keyboards {
     /// says next.
     pub fn activated(&mut self, now: Instant) -> Activation {
         let first = !std::mem::replace(&mut self.started, true);
-        if let Some((languages, since)) = self.handoff.take()
+        if let Some((languages, announce, since)) = self.handoff.take()
             && now.duration_since(since) < HANDOFF_LASTS
         {
-            return Activation::Moved(languages);
+            return Activation::Moved(languages, announce);
         }
         if first {
             return Activation::First;
@@ -145,6 +157,13 @@ impl Keyboards {
         self.chosen = None;
         self.choosing = false;
         self.tries.clear();
+        self.announce = true;
+    }
+
+    /// Whether the user has chosen a language since this was last asked: a
+    /// move made now is part of that choice.
+    pub fn take_announce(&mut self) -> bool {
+        std::mem::take(&mut self.announce)
     }
 
     /// The program came to the front.
@@ -169,10 +188,11 @@ impl Keyboards {
     }
 
     /// The move to `target` is about to be made, with `languages` for the
-    /// service that Windows starts there.
-    pub fn moving(&mut self, target: u16, languages: Languages, now: Instant) {
+    /// service that Windows starts there, which shows the mode box if the user
+    /// has just chosen the language (`announce`).
+    pub fn moving(&mut self, target: u16, languages: Languages, announce: bool, now: Instant) {
         *self.tries.entry(target).or_default() += 1;
-        self.handoff = Some((languages, now));
+        self.handoff = Some((languages, announce, now));
     }
 }
 
@@ -199,7 +219,20 @@ mod tests {
             // There already.
             (Korean, KOREAN, None),
             (Japanese, JAPANESE, None),
-            (ChineseSimplified, CHINESE_TRADITIONAL, None),
+            (ChineseSimplified, CHINESE_SIMPLIFIED, None),
+            // In place either way, but the program goes by the region too.
+            (
+                ChineseSimplified,
+                CHINESE_TRADITIONAL,
+                Some(CHINESE_SIMPLIFIED),
+            ),
+            (
+                ChineseTraditional,
+                CHINESE_SIMPLIFIED,
+                Some(CHINESE_TRADITIONAL),
+            ),
+            // Another region of the language is the user's own choice.
+            (ChineseTraditional, 0x0C04, None),
             // English is typed under any keyboard.
             (English, KOREAN, None),
             (English, JAPANESE, None),
@@ -236,6 +269,16 @@ mod tests {
             Some(CHINESE_TRADITIONAL),
             "the other Chinese keyboard composes in place too"
         );
+        assert_eq!(
+            wanted(
+                Language::ChineseSimplified,
+                CHINESE_TRADITIONAL,
+                BRIDGE,
+                |id| id == CHINESE_TRADITIONAL
+            ),
+            None,
+            "and stays"
+        );
     }
 
     #[test]
@@ -244,12 +287,29 @@ mod tests {
         let languages = (Language::Japanese, Some(Language::Japanese));
         let mut keyboards = Keyboards::default();
         assert_eq!(keyboards.activated(now), Activation::First);
-        keyboards.moving(JAPANESE, languages, now);
-        assert_eq!(keyboards.activated(now), Activation::Moved(languages));
+        keyboards.moving(JAPANESE, languages, false, now);
+        assert_eq!(
+            keyboards.activated(now),
+            Activation::Moved(languages, false)
+        );
         assert_eq!(keyboards.activated(now), Activation::Chosen);
         // A move nothing came of does not decide about a later activation.
-        keyboards.moving(KOREAN, languages, now);
+        keyboards.moving(KOREAN, languages, false, now);
         assert_eq!(keyboards.activated(now + HANDOFF_LASTS), Activation::Chosen);
+    }
+
+    #[test]
+    fn the_mode_box_of_a_choice_is_handed_over_with_the_move_it_leads_to() {
+        let now = Instant::now();
+        let languages = (Language::Japanese, None);
+        let mut keyboards = Keyboards::default();
+        keyboards.activated(now);
+        assert!(!keyboards.take_announce(), "nobody chose anything");
+        keyboards.language_chosen();
+        let announce = keyboards.take_announce();
+        keyboards.moving(JAPANESE, languages, announce, now);
+        assert_eq!(keyboards.activated(now), Activation::Moved(languages, true));
+        assert!(!keyboards.take_announce(), "a later move shows no box");
     }
 
     #[test]
@@ -292,15 +352,15 @@ mod tests {
         let now = Instant::now();
         let languages = (Language::Japanese, None);
         let mut keyboards = Keyboards::default();
-        keyboards.moving(JAPANESE, languages, now);
+        keyboards.moving(JAPANESE, languages, false, now);
         assert!(keyboards.may_move(KOREAN, JAPANESE));
-        keyboards.moving(JAPANESE, languages, now);
+        keyboards.moving(JAPANESE, languages, false, now);
         assert!(!keyboards.may_move(KOREAN, JAPANESE), "given up");
         assert!(keyboards.may_move(JAPANESE, KOREAN), "another is not");
         keyboards.language_chosen();
         assert!(keyboards.may_move(KOREAN, JAPANESE), "a new choice");
-        keyboards.moving(JAPANESE, languages, now);
-        keyboards.moving(JAPANESE, languages, now);
+        keyboards.moving(JAPANESE, languages, false, now);
+        keyboards.moving(JAPANESE, languages, false, now);
         keyboards.seen(JAPANESE);
         assert!(keyboards.may_move(KOREAN, JAPANESE), "it worked after all");
     }

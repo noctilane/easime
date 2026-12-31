@@ -523,6 +523,9 @@ pub struct TextService {
     switcher: RefCell<Switcher>,
     /// The keyboard is to be fitted when what is being composed is finished.
     fit_later: Cell<bool>,
+    /// The mode box is to be shown once the service runs: the user chose this
+    /// language, and the service that showed it was stopped for the keyboard.
+    show_box: Cell<bool>,
     /// Whether the log already says that there is no keyboard to move to.
     told_no_keyboard: Cell<bool>,
     /// Shared with the edit sessions, which start and end compositions.
@@ -565,6 +568,7 @@ impl TextService {
             keyboard: Cell::new(0),
             switcher: RefCell::new(Switcher::default()),
             fit_later: Cell::new(false),
+            show_box: Cell::new(false),
             told_no_keyboard: Cell::new(false),
             composing: Rc::new(RefCell::new(None)),
             atoms: Cell::new(None),
@@ -729,19 +733,21 @@ impl TextService_Impl {
             .ok(),
         });
         *self.self_sink.borrow_mut() = Some(self.to_interface());
-        self.sync_shared_mode(false);
         let activation = KEYBOARDS.with(|k| k.borrow_mut().activated(Instant::now()));
-        if let Activation::Moved((language, last)) = activation
-            && let Some(typist) = self.typist.borrow_mut().as_mut()
-        {
+        if let Activation::Moved((language, last), announce) = activation {
             // Go on in the language the keyboard was changed for, whether or
-            // not applications share their language.
-            typist.sync_shared_mode(SharedMode {
-                seq: 0,
-                language,
-                last,
-            });
+            // not applications share their language. Before the shared one: a
+            // choice made in another program meanwhile is the newer one.
+            if let Some(typist) = self.typist.borrow_mut().as_mut() {
+                typist.sync_shared_mode(SharedMode {
+                    seq: 0,
+                    language,
+                    last,
+                });
+            }
+            self.show_box.set(announce);
         }
+        self.sync_shared_mode(false);
         self.add_langbar(thread_manager);
         let service = self.to_object();
         self.candidates.set_handler(Some(Rc::new(move |action| {
@@ -836,6 +842,22 @@ impl TextService {
         self.switcher.borrow_mut().ask();
     }
 
+    /// The keyboard was to change while something was composed: once that is
+    /// over, it can.
+    fn fit_when_done(&self) {
+        let composing = self
+            .typist
+            .try_borrow()
+            .is_ok_and(|typist| typist.as_ref().is_some_and(Typist::has_composition))
+            || self
+                .composing
+                .try_borrow()
+                .is_ok_and(|composing| composing.is_some());
+        if self.fit_later.get() && !composing {
+            self.ask_for_keyboard();
+        }
+    }
+
     /// In a program on the old input method interface, move to easime's entry
     /// under the language that is typed, if the user has it switched on, so the
     /// program composes the text in place ([`keyboard`]). Windows stops this
@@ -852,17 +874,28 @@ impl TextService {
             let Some((language, last, composing)) = state else {
                 return;
             };
-            let current = self.keyboard_language();
-            KEYBOARDS.with(|k| k.borrow_mut().seen(current));
+            let known = self.active_keyboard();
+            if let Some(current) = known {
+                KEYBOARDS.with(|k| k.borrow_mut().seen(current));
+            }
             // Windows may have named the keyboard before this one while it
             // started the service.
             self.publish_mode("keyboard");
+            let show_box = self.show_box.take();
+            let announce = KEYBOARDS.with(|k| k.borrow_mut().take_announce());
             if composing || self.composing.borrow().is_some() {
                 self.fit_later.set(true);
                 return;
             }
             self.fit_later.set(false);
             let Some(context) = self.focused_context() else {
+                return;
+            };
+            if show_box {
+                self.show_indicator(&context, language);
+            }
+            // Which keyboard to leave is not guessed.
+            let Some(current) = known else {
                 return;
             };
             let manager = self
@@ -893,7 +926,8 @@ impl TextService {
                 let mut keyboards = k.borrow_mut();
                 let may = keyboards.may_move(current, target);
                 if may {
-                    keyboards.moving(target, (language, last), Instant::now());
+                    let announce = announce || show_box;
+                    keyboards.moving(target, (language, last), announce, Instant::now());
                 }
                 may
             });
@@ -1121,24 +1155,29 @@ impl TextService {
         result
     }
 
-    /// The Windows language (LANGID) the active keyboard is listed under:
-    /// easime under Korean, or under another language of the user. Korean if
-    /// Windows does not say. Logged when it changes.
+    /// The Windows language (LANGID) the active keyboard is listed under, if
+    /// Windows says: easime under Korean, or under another language of the user.
+    fn active_keyboard(&self) -> Option<u16> {
+        debug_keyboard().or_else(|| {
+            self.activated
+                .borrow()
+                .as_ref()
+                .and_then(|a| a.profiles.clone())
+                .and_then(|profiles| {
+                    let mut profile = TF_INPUTPROCESSORPROFILE::default();
+                    // SAFETY: the GUID and `profile` live for the call.
+                    unsafe { profiles.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut profile) }
+                        .ok()
+                        .map(|()| profile.langid)
+                })
+                .filter(|&lang_id| lang_id != 0)
+        })
+    }
+
+    /// [`Self::active_keyboard`], Korean if Windows does not say. Logged when it
+    /// changes.
     fn keyboard_language(&self) -> u16 {
-        let found = self
-            .activated
-            .borrow()
-            .as_ref()
-            .and_then(|a| a.profiles.clone())
-            .and_then(|profiles| {
-                let mut profile = TF_INPUTPROCESSORPROFILE::default();
-                // SAFETY: the GUID and `profile` live for the call.
-                unsafe { profiles.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut profile) }
-                    .ok()
-                    .map(|()| profile.langid)
-            })
-            .filter(|&lang_id| lang_id != 0);
-        let found = debug_keyboard().or(found);
+        let found = self.active_keyboard();
         let lang_id = found.unwrap_or(crate::profiles::KOREAN);
         if self.keyboard.replace(lang_id) != lang_id {
             diag::log(&format!(
@@ -1270,15 +1309,19 @@ impl TextService {
                 .borrow()
                 .as_ref()
                 .map(|composing| composing.context.clone())
+                .or_else(|| self.outside.borrow().as_ref().cloned())
                 .or_else(|| self.focused_context());
             match context {
                 Some(context) => {
                     self.perform(&context, &outcome);
+                    // The candidates are over with what was composed.
+                    self.show_candidates(&context);
                 }
                 None => {
                     if let Some(language) = outcome.switched_to {
                         diag::log(&format!("language -> {language:?} (from the language bar)"));
                     }
+                    self.candidates.end(self.elements().as_ref());
                     self.publish_shared_mode();
                     self.update_langbar();
                     self.language_chosen();
@@ -1322,6 +1365,7 @@ impl TextService {
                 }
                 None => self.candidates.end(self.elements().as_ref()),
             }
+            self.fit_when_done();
         });
     }
 
@@ -1693,15 +1737,13 @@ impl TextService {
             // compositions): give the key to the application rather than
             // lose it, and start afresh.
             if let Some(typist) = self.typist.borrow_mut().as_mut() {
-                typist.forget();
+                typist.give_back();
             }
             self.candidates.end(self.elements().as_ref());
             return false;
         }
         self.show_candidates(context);
-        if self.fit_later.get() {
-            self.ask_for_keyboard();
-        }
+        self.fit_when_done();
         outcome.eaten
     }
 
@@ -1828,7 +1870,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             self.sync_shared_mode(true);
             let key = KeyInfo::from_message(wparam.0 as u16, lparam.0);
             let state = keyboard_state();
-            let (wanted, finishes) = match self.typist.borrow_mut().as_mut() {
+            let (wanted, finishes, composing) = match self.typist.borrow_mut().as_mut() {
                 Some(typist) => {
                     // Observe presses here because strict TSF hosts skip
                     // OnKeyDown when OnTestKeyDown returns false (as modifiers must).
@@ -1836,9 +1878,10 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                     (
                         typist.test_key_down(key, &state),
                         typist.finishes_composition(key, &state),
+                        typist.has_composition(),
                     )
                 }
-                None => (false, false),
+                None => (false, false, false),
             };
             diag::log_key(|| format!("test key down {key:?} -> {wanted} (finishes: {finishes})"));
             if finishes && let Some(context) = context.as_ref() {
@@ -1847,9 +1890,11 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 // on in `OnKeyDown`, the key is lost in programs that use the
                 // old input method interface (`Typist::finishes_composition`).
                 // Asked again, there is nothing left to finish.
-                let count = self.finished_asking.get() + 1;
+                // Without a composition the engine only takes note of the key
+                // (a digit, for the point after it).
+                let count = self.finished_asking.get() + u32::from(composing);
                 self.finished_asking.set(count);
-                if count <= 3 {
+                if composing && count <= 3 {
                     diag::log(
                         "keys: a key of the program's finished the composition while easime was asked about it; the key is left to the program",
                     );
