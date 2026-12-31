@@ -1,6 +1,6 @@
 //! The `InputEngine` trait and the types engines return.
 
-use crate::key::KeyEvent;
+use crate::key::{Key, KeyEvent};
 use std::ops::Range;
 
 /// Text being composed but not yet committed (shown underlined by the app).
@@ -43,6 +43,10 @@ pub struct CandidateList {
     pub reading: String,
     /// Candidates per page (`5..=9`). Zero means the default [`Self::PAGE_SIZE`].
     pub page_size: usize,
+    /// Offered while the user is still typing, without being asked for
+    /// (Chinese pinyin): Space takes the selected one and Enter keeps the
+    /// letters. `false`: the user asked for a conversion and Enter takes it.
+    pub while_typing: bool,
 }
 
 impl CandidateList {
@@ -91,7 +95,8 @@ impl CandidateList {
 /// offer dictionary or Hanja candidates, without losing the composition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CandidateNotice {
-    /// No Japanese conversion dictionary is loaded (kana-only conversion).
+    /// The dictionary of the language is not installed (Japanese converts to
+    /// kana only, Chinese pinyin stays letters).
     DictionaryMissing,
     /// No Hanja or symbol candidates exist for the current Hangul composition.
     NoCandidates,
@@ -137,6 +142,13 @@ pub trait InputEngine {
     /// Windows' bridge for the old input method interface loses a key that was
     /// claimed first and passed on afterwards.
     fn takes_key(&self, key: KeyEvent) -> bool;
+
+    /// The candidates of the last output are not on screen, or the application
+    /// closed them: withdraw them so that nothing is chosen that the user
+    /// cannot see. What was typed stays in the composition.
+    fn withdraw_candidates(&mut self) -> EngineOutput {
+        self.process_key(KeyEvent::new(Key::Escape))
+    }
 
     /// Drop the composition state without committing (e.g. on focus loss).
     fn reset(&mut self);

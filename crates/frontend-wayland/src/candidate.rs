@@ -1238,6 +1238,7 @@ mod tests {
             annotations: Vec::new(),
             reading: "こうほ".into(),
             page_size: 5,
+            ..CandidateList::default()
         };
         let dark = Palette::dark();
         let small = painter

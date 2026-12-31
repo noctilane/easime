@@ -194,8 +194,13 @@ impl Session {
     /// Give a key to the active language. `None` means English: nothing is
     /// composed and the application gets the key untouched.
     pub fn process_key(&mut self, event: KeyEvent) -> Option<EngineOutput> {
-        let was_converting = self.candidates.is_some();
         let output = self.engine().map(|engine| engine.process_key(event));
+        self.took(output)
+    }
+
+    /// Keep track of the candidates and the notice of an engine's `output`.
+    fn took(&mut self, output: Option<EngineOutput>) -> Option<EngineOutput> {
+        let was_converting = self.candidates.is_some();
         self.candidates = output.as_ref().and_then(|o| o.candidates.clone());
         self.notice = match output.as_ref() {
             Some(o) if o.notice.is_some() => o.notice,
@@ -283,10 +288,16 @@ impl Session {
         }
     }
 
-    /// Commit the currently selected candidate (as if Enter were pressed).
+    /// Take the currently selected candidate, as its key does: Enter, or Space
+    /// where candidates are offered while typing. (Chinese can go on composing
+    /// after it: the candidate may be for the first letters only.)
     pub fn commit_candidate(&mut self) -> Option<EngineOutput> {
-        self.candidates.as_ref()?;
-        self.process_key(KeyEvent::new(Key::Enter))
+        let key = if self.candidates.as_ref()?.while_typing {
+            Key::Space
+        } else {
+            Key::Enter
+        };
+        self.process_key(KeyEvent::new(key))
     }
 
     /// Jump one candidate page forward (`PageDown`) or backward (`PageUp`).
@@ -333,10 +344,12 @@ impl Session {
     }
 
     /// The candidate list could not be shown, and a selection the user cannot
-    /// see must never be made: take the conversion back as if Escape had been
-    /// pressed. The result replaces the output that carried the candidates.
+    /// see must never be made: take the conversion back and keep what was
+    /// typed ([`InputEngine::withdraw_candidates`]). The result replaces the
+    /// output that carried the candidates.
     pub fn cancel_conversion(&mut self) -> Option<EngineOutput> {
-        self.process_key(KeyEvent::new(Key::Escape))
+        let output = self.engine().map(InputEngine::withdraw_candidates);
+        self.took(output)
     }
 }
 

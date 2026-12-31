@@ -53,5 +53,6 @@ pub(crate) fn lookup(
         // The Hangul preedit stays visible while converting and is the reading.
         reading: String::new(),
         page_size,
+        ..CandidateList::default()
     })
 }

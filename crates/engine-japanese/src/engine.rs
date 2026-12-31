@@ -2,11 +2,12 @@
 
 use crate::dictionary::{Dictionary, EmptyDictionary};
 use crate::kana::to_katakana;
-use crate::learning::LearningHistory;
 use crate::romaji::Romaji;
-use ime_core::{CandidateList, CandidateNotice, EngineOutput, InputEngine, Key, KeyEvent, Preedit};
+use ime_core::{
+    CandidateList, CandidateNotice, EngineOutput, InputEngine, Key, KeyEvent, LearningStore,
+    Preedit,
+};
 use std::path::PathBuf;
-use std::time::SystemTime;
 
 /// Which script the engine writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -107,10 +108,7 @@ pub struct JapaneseEngine {
     dictionary: Box<dyn Dictionary>,
     conversion: Option<Conversion>,
     warned_missing_dict: bool,
-    learning_enabled: bool,
-    learning_path: Option<PathBuf>,
-    learning: LearningHistory,
-    learning_stamp: Option<(SystemTime, u64)>,
+    learning: LearningStore,
 }
 
 impl Default for JapaneseEngine {
@@ -127,10 +125,7 @@ impl Default for JapaneseEngine {
             dictionary: Box::new(EmptyDictionary),
             conversion: None,
             warned_missing_dict: false,
-            learning_enabled: true,
-            learning_path: None,
-            learning: LearningHistory::new(),
-            learning_stamp: None,
+            learning: LearningStore::default(),
         }
     }
 }
@@ -183,10 +178,7 @@ impl JapaneseEngine {
     /// Configure local candidate learning (enabled by default). When `path` is
     /// `None`, learning stays purely in memory (tests).
     pub fn with_learning(mut self, enabled: bool, path: Option<PathBuf>) -> Self {
-        self.learning_enabled = enabled;
-        self.learning_path = path;
-        self.learning_stamp = None;
-        self.sync_learning();
+        self.learning = LearningStore::new(enabled, path);
         self
     }
 
@@ -195,24 +187,7 @@ impl JapaneseEngine {
     }
 
     pub fn set_learning(&mut self, enabled: bool) {
-        self.learning_enabled = enabled;
-    }
-
-    fn sync_learning(&mut self) {
-        let Some(path) = &self.learning_path else {
-            return;
-        };
-        let Ok(meta) = std::fs::metadata(path) else {
-            // Deleted (for example via "Clear history" in Settings) or absent.
-            self.learning.clear();
-            self.learning_stamp = None;
-            return;
-        };
-        let stamp = meta.modified().ok().map(|modified| (modified, meta.len()));
-        if stamp.is_none() || stamp != self.learning_stamp {
-            self.learning = LearningHistory::load_from(path);
-            self.learning_stamp = stamp;
-        }
+        self.learning.set_enabled(enabled);
     }
 
     fn commit_conversion(&mut self) -> String {
@@ -220,16 +195,7 @@ impl JapaneseEngine {
         self.raw_input.clear();
         self.quick_mode = None;
         let chosen = conv.current().to_string();
-        if self.learning_enabled {
-            self.sync_learning();
-            if self.learning.record(&conv.reading, &chosen)
-                && let Some(path) = &self.learning_path
-                && self.learning.save_to(path).is_ok()
-                && let Ok(meta) = std::fs::metadata(path)
-            {
-                self.learning_stamp = meta.modified().ok().map(|modified| (modified, meta.len()));
-            }
-        }
+        self.learning.record(&conv.reading, &chosen);
         chosen
     }
 
@@ -325,9 +291,9 @@ impl JapaneseEngine {
                 candidates: Some(CandidateList {
                     items: conv.candidates.clone(),
                     selected: conv.selected,
-                    annotations: Vec::new(),
                     reading: conv.reading.clone(),
                     page_size: self.page_size,
+                    ..CandidateList::default()
                 }),
                 notice: None,
                 handled,
@@ -397,9 +363,8 @@ impl JapaneseEngine {
                 candidates.push(fallback);
             }
         }
-        if self.learning_enabled {
-            self.sync_learning();
-            self.learning.promote(&reading, &mut candidates);
+        if let Some(history) = self.learning.history() {
+            history.promote(&reading, &mut candidates);
         }
         self.conversion = Some(Conversion {
             reading,
