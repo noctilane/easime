@@ -17,6 +17,7 @@ use easime_config::{
 };
 use easime_settings_model::dictionary::{self, DictionaryState};
 use easime_settings_model::model::{Failure, FailureKind, Model, SELECTABLE};
+use frontend_tsf::{keyboard, registration};
 use ime_core::Language;
 use ime_core::SwitchMode;
 use std::path::PathBuf;
@@ -155,6 +156,14 @@ const UI_SCALES: [(UiScale, &str); 3] = [
     (UiScale::Large, "크게"),
 ];
 
+/// The Windows keyboards easime can also be switched on under, for programs on
+/// the old input method interface (Languages page, advanced).
+const EXTRA_KEYBOARDS: [(u16, Language); 3] = [
+    (keyboard::JAPANESE, Language::Japanese),
+    (keyboard::CHINESE_SIMPLIFIED, Language::ChineseSimplified),
+    (keyboard::CHINESE_TRADITIONAL, Language::ChineseTraditional),
+];
+
 /// What a language is called in the list: in its own script, like the KDE window.
 fn language_name(words: &Words, language: Language) -> String {
     match language {
@@ -200,6 +209,7 @@ pub enum Message {
     Move(Language, bool),
     InitialLanguage(Option<usize>),
     WindowsShareMode(bool),
+    ExtraKeyboard(u16, bool),
     ToggleKey(Option<usize>),
     RightCtrlHanja(bool),
     ShiftSpaceToggle(bool),
@@ -245,6 +255,8 @@ pub struct Settings {
     advanced_open: [bool; 6],
     notice: Option<Notice>,
     dictionary: DictionaryState,
+    /// The Windows languages besides Korean easime is switched on under.
+    extra_keyboards: Vec<u16>,
     backup_path: String,
     shortcut_test_text: String,
     confirming_reset: bool,
@@ -328,6 +340,7 @@ impl Component for Settings {
             advanced_open: [false; 6],
             notice,
             dictionary: dictionary::inspect(&dictionary_dirs()),
+            extra_keyboards: registration::extra_keyboards(),
             backup_path,
             shortcut_test_text: String::new(),
             confirming_reset: false,
@@ -436,6 +449,25 @@ impl Component for Settings {
                     return;
                 }
                 self.model.set_share_mode(on)
+            }
+            Message::ExtraKeyboard(lang_id, on) => {
+                if on == self.extra_keyboards.contains(&lang_id) {
+                    return;
+                }
+                let done = registration::set_extra_keyboard(lang_id, on);
+                self.extra_keyboards = registration::extra_keyboards();
+                self.notice = Some(match done {
+                    Ok(()) if on => self.done("Windows 언어 목록에 추가했습니다. 열려 있는 프로그램은 다시 열어 주세요."),
+                    Ok(()) => self.done("Windows 언어 목록에서 easime를 뺐습니다."),
+                    Err(why) => Notice {
+                        text: format!(
+                            "{}\n{why}",
+                            self.words.t("Windows 언어 목록을 바꾸지 못했습니다. easime를 다시 설치한 뒤 해 보세요.")
+                        ),
+                        severity: InfoBarSeverity::Error,
+                    },
+                });
+                return;
             }
             Message::ToggleKey(index) => {
                 let Some(&(key, _)) = index.and_then(|i| TOGGLE_KEYS.get(i)) else {
@@ -1004,7 +1036,7 @@ impl Settings {
         }
 
         let initial = self.model.config().languages.initial;
-        let advanced = vec![
+        let mut advanced = vec![
             ComboBox::new()
                 .items_source(INITIAL_LANGUAGES.iter().map(|(_, text)| w.t(text)))
                 .selected_index(INITIAL_LANGUAGES.iter().position(|(l, _)| *l == initial))
@@ -1023,6 +1055,31 @@ impl Settings {
                 "끄면 앱이나 창마다 다른 입력 언어를 유지할 수 있습니다.",
             )),
         ];
+        let extra: Vec<(u16, Language)> = EXTRA_KEYBOARDS
+            .into_iter()
+            .filter(|(lang_id, language)| {
+                enabled.contains(language) || self.extra_keyboards.contains(lang_id)
+            })
+            .collect();
+        if !extra.is_empty() {
+            advanced.push(label(w.t("Excel 같은 오래된 방식의 프로그램:")));
+            for (lang_id, language) in extra {
+                let name = language_name(w, language);
+                advanced.push(
+                    ToggleSwitch::new()
+                        .is_on(self.extra_keyboards.contains(&lang_id))
+                        .on_toggled(context.callback(move |on| Message::ExtraKeyboard(lang_id, on)))
+                        .automation_name(w.t1("%1: 문서 안에 바로 입력하기", &name))
+                        .slot(
+                            ToggleSwitchSlot::Header,
+                            w.t1("%1: 문서 안에 바로 입력하기", &name),
+                        ),
+                );
+            }
+            advanced.push(paragraph(w.t(
+                "켜면 Windows의 언어 목록에 그 언어와 easime를 추가하고, 이런 프로그램에서만 Windows 키보드를 입력 언어에 맞춰 자동으로 바꿉니다. 끄면 추가한 easime를 빼고, 조합 중인 글자를 커서 옆 창에 보여 줍니다. 추가된 언어는 Windows 설정에서 지울 수 있습니다.",
+            )));
+        }
         views.push(self.advanced_section(Page::Languages, context, advanced));
         views
     }

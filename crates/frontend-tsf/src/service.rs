@@ -46,6 +46,7 @@ use crate::display;
 use crate::element::{CandidateAction, Candidates};
 use crate::indicator::{self, Indicator};
 use crate::install;
+use crate::keyboard::{self, Activation, Keyboards};
 use crate::keys::{self, KeyInfo, KeyboardState};
 use crate::langbar::{self, LangBar, Request};
 use crate::marks::Mark;
@@ -53,7 +54,9 @@ use crate::mode;
 use crate::page;
 use crate::placement::Rect;
 use crate::profiles;
-use crate::shared_mode::{self, SharedMemory};
+use crate::registration;
+use crate::shared_mode::{self, SharedMemory, SharedMode};
+use crate::switcher::Switcher;
 use crate::typing::{Edit, Outcome, Step, Typist, plan, plan_outside};
 use easime_config::{Appearance, Config};
 use engine_japanese::loader::Access;
@@ -124,6 +127,12 @@ impl Drop for Alive {
     fn drop(&mut self) {
         IN_USE.fetch_sub(1, Ordering::SeqCst);
     }
+}
+
+thread_local! {
+    /// What this thread remembers about its Windows keyboard. Not in the
+    /// service: Windows stops it and starts another when the keyboard changes.
+    static KEYBOARDS: RefCell<Keyboards> = RefCell::new(Keyboards::default());
 }
 
 /// How often the settings file is looked at for changes.
@@ -302,6 +311,14 @@ pub fn document_kind(context: &ITfContext) -> Option<mode::Document> {
         has_full_parent,
         cuas_emulated,
     ))
+}
+
+/// The kind of document for the rules of [`mode`] and [`keyboard`]: what the
+/// tests say, what Windows says, or else the program's own.
+fn document_of(context: &ITfContext) -> mode::Document {
+    debug_document()
+        .or_else(|| document_kind(context))
+        .unwrap_or(mode::Document::Native)
 }
 
 /// Query the cursor's insertion range without passing Rust's non-null empty
@@ -501,6 +518,13 @@ pub struct TextService {
     told_reading: Cell<bool>,
     /// The Windows language of the active keyboard, last seen (0: not yet).
     keyboard: Cell<u16>,
+    /// Runs [`TextService::fit_keyboard`] once the thread is done with what it
+    /// is doing.
+    switcher: RefCell<Switcher>,
+    /// The keyboard is to be fitted when what is being composed is finished.
+    fit_later: Cell<bool>,
+    /// Whether the log already says that there is no keyboard to move to.
+    told_no_keyboard: Cell<bool>,
     /// Shared with the edit sessions, which start and end compositions.
     composing: Rc<RefCell<Option<Composing>>>,
     /// TSF's numbers for the underlines, once asked for (`None` if TSF would
@@ -539,6 +563,9 @@ impl TextService {
             told_outside: Cell::new(false),
             told_reading: Cell::new(false),
             keyboard: Cell::new(0),
+            switcher: RefCell::new(Switcher::default()),
+            fit_later: Cell::new(false),
+            told_no_keyboard: Cell::new(false),
             composing: Rc::new(RefCell::new(None)),
             atoms: Cell::new(None),
             langbar: RefCell::new(None),
@@ -703,6 +730,18 @@ impl TextService_Impl {
         });
         *self.self_sink.borrow_mut() = Some(self.to_interface());
         self.sync_shared_mode(false);
+        let activation = KEYBOARDS.with(|k| k.borrow_mut().activated(Instant::now()));
+        if let Activation::Moved((language, last)) = activation
+            && let Some(typist) = self.typist.borrow_mut().as_mut()
+        {
+            // Go on in the language the keyboard was changed for, whether or
+            // not applications share their language.
+            typist.sync_shared_mode(SharedMode {
+                seq: 0,
+                language,
+                last,
+            });
+        }
         self.add_langbar(thread_manager);
         let service = self.to_object();
         self.candidates.set_handler(Some(Rc::new(move |action| {
@@ -710,6 +749,11 @@ impl TextService_Impl {
         })));
         self.release_kana_lock();
         self.publish_mode("start");
+        let service = self.to_object();
+        self.switcher
+            .borrow_mut()
+            .set_handler(Rc::new(move || service.get().fit_keyboard()));
+        self.ask_for_keyboard();
         Ok(())
     }
 
@@ -775,8 +819,94 @@ impl TextService {
             self.publish_shared_mode();
             self.show_indicator(context, language);
             self.update_langbar();
+            self.language_chosen();
         }
         edited
+    }
+
+    /// The user chose a language: the keyboard follows, where it has to.
+    fn language_chosen(&self) {
+        KEYBOARDS.with(|k| k.borrow_mut().language_chosen());
+        self.ask_for_keyboard();
+    }
+
+    /// Have [`Self::fit_keyboard`] run when the thread is done with the key or
+    /// the focus change it is in the middle of.
+    fn ask_for_keyboard(&self) {
+        self.switcher.borrow_mut().ask();
+    }
+
+    /// In a program on the old input method interface, move to easime's entry
+    /// under the language that is typed, if the user has it switched on, so the
+    /// program composes the text in place ([`keyboard`]). Windows stops this
+    /// service on the way and starts it again under the other keyboard.
+    fn fit_keyboard(&self) {
+        guarded("fit_keyboard", (), || {
+            let state = self.typist.borrow().as_ref().map(|typist| {
+                (
+                    typist.language(),
+                    typist.last_language(),
+                    typist.has_composition(),
+                )
+            });
+            let Some((language, last, composing)) = state else {
+                return;
+            };
+            let current = self.keyboard_language();
+            KEYBOARDS.with(|k| k.borrow_mut().seen(current));
+            // Windows may have named the keyboard before this one while it
+            // started the service.
+            self.publish_mode("keyboard");
+            if composing || self.composing.borrow().is_some() {
+                self.fit_later.set(true);
+                return;
+            }
+            self.fit_later.set(false);
+            let Some(context) = self.focused_context() else {
+                return;
+            };
+            let manager = self
+                .activated
+                .borrow()
+                .as_ref()
+                .and_then(|a| a.profiles.clone());
+            let Some(manager) = manager else {
+                return;
+            };
+            if keys_not_ours(Some(&context)) {
+                return;
+            }
+            let document = document_of(&context);
+            let Some(target) = keyboard::wanted(language, current, document, |lang_id| {
+                registration::switched_on(&manager, lang_id)
+            }) else {
+                if mode::composes_outside(language, current, document)
+                    && !self.told_no_keyboard.replace(true)
+                {
+                    diag::log(&format!(
+                        "keyboard: easime is not switched on under the Windows language of {language:?}; staying under {current:04X}"
+                    ));
+                }
+                return;
+            };
+            let move_it = KEYBOARDS.with(|k| {
+                let mut keyboards = k.borrow_mut();
+                let may = keyboards.may_move(current, target);
+                if may {
+                    keyboards.moving(target, (language, last), Instant::now());
+                }
+                may
+            });
+            if !move_it {
+                return;
+            }
+            diag::log(&format!(
+                "keyboard: {current:04X} -> {target:04X} for {language:?}"
+            ));
+            // This service may be stopped from here on: only the manager is used.
+            let said = registration::move_to(&manager, target);
+            diag::log(&format!("keyboard: {said}"));
+        });
     }
 
     /// Whether what is typed in `context` now is composed outside the document
@@ -790,10 +920,7 @@ impl TextService {
         else {
             return false;
         };
-        let document = debug_document()
-            .or_else(|| document_kind(context))
-            .unwrap_or(mode::Document::Native);
-        mode::composes_outside(language, self.keyboard_language(), document)
+        mode::composes_outside(language, self.keyboard_language(), document_of(context))
     }
 
     /// The operations that make `edit` in the document of `context`, with the
@@ -871,6 +998,7 @@ impl TextService {
             if refresh_bar {
                 self.update_langbar();
             }
+            self.ask_for_keyboard();
         }
     }
 
@@ -1153,6 +1281,7 @@ impl TextService {
                     }
                     self.publish_shared_mode();
                     self.update_langbar();
+                    self.language_chosen();
                 }
             }
         });
@@ -1570,6 +1699,9 @@ impl TextService {
             return false;
         }
         self.show_candidates(context);
+        if self.fit_later.get() {
+            self.ask_for_keyboard();
+        }
         outcome.eaten
     }
 
@@ -1621,6 +1753,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
 
     fn Deactivate(&self) -> Result<()> {
         guarded("Deactivate", Ok(()), || {
+            self.switcher.borrow_mut().destroy();
             self.end_composition();
             self.indicator.borrow_mut().destroy();
             self.candidates.destroy(self.elements().as_ref());
@@ -1664,8 +1797,14 @@ impl ITfTextInputProcessorEx_Impl for TextService_Impl {
 }
 
 impl ITfKeyEventSink_Impl for TextService_Impl {
-    fn OnSetFocus(&self, _foreground: BOOL) -> Result<()> {
-        Ok(())
+    fn OnSetFocus(&self, foreground: BOOL) -> Result<()> {
+        guarded("OnSetFocus(keys)", Ok(()), || {
+            if foreground.as_bool() {
+                KEYBOARDS.with(|k| k.borrow_mut().arrived(Instant::now()));
+                self.ask_for_keyboard();
+            }
+            Ok(())
+        })
     }
 
     fn OnTestKeyDown(
@@ -1934,6 +2073,7 @@ impl ITfThreadMgrEventSink_Impl for TextService_Impl {
             self.end_composition();
             self.reload_settings(None);
             self.sync_shared_mode(true);
+            self.ask_for_keyboard();
             Ok(())
         })
     }

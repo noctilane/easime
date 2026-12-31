@@ -59,6 +59,14 @@ jobs:
         run: |
           cmd /c ver
           cargo test -p frontend-tsf --test languages -- --ignored --nocapture
+      # Programs on the old input method interface (Excel): easime moves to the
+      # Windows keyboard of the language that is typed. It needs Korean and
+      # Japanese among the user's languages, which the test adds.
+      - name: The Windows keyboard follows the language in old programs
+        if: runner.os == 'Windows'
+        run: cargo test -p frontend-tsf --test typing -- --ignored --nocapture
+        env:
+          EASIME_REQUIRE_DLL: "1"
 
   # The Windows text service as a 32-bit DLL, for the 32-bit programs of a PC
   # (an older messenger, a 32-bit Office, game launchers: a 32-bit program cannot

@@ -64,7 +64,7 @@ pub const FULLSHAPE: u32 = 0x0008;
 pub const ROMAN: u32 = 0x0010;
 
 /// The primary language of a Windows language id (`PRIMARYLANGID`).
-fn primary(lang_id: u16) -> u16 {
+pub(crate) fn primary(lang_id: u16) -> u16 {
     lang_id & 0x03FF
 }
 const LANG_JAPANESE: u16 = 0x11;

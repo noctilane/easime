@@ -32,6 +32,7 @@
 //! `docs/implementation/windows.md` and `docs/platforms.md`.
 
 pub mod install;
+pub mod keyboard;
 pub mod keys;
 pub mod marks;
 pub mod mode;
@@ -59,6 +60,8 @@ pub mod registration;
 pub mod service;
 #[cfg(windows)]
 pub mod setup;
+#[cfg(windows)]
+mod switcher;
 #[cfg(windows)]
 pub mod theme;
 

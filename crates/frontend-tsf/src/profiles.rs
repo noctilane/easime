@@ -107,6 +107,17 @@ pub fn is_ours(entry: &str) -> bool {
     entry.to_ascii_uppercase().contains(CLSID)
 }
 
+/// The Windows language of an entry easime moves to in programs on the old
+/// input method interface ([`crate::keyboard`]), if `entry` is one of those:
+/// this build's profile under Japanese or Chinese. The user switched it on
+/// (in the settings app or in Windows' own settings), so installing a newer
+/// easime keeps it.
+pub fn extra_keyboard(entry: &str) -> Option<u16> {
+    crate::keyboard::EXTRA
+        .into_iter()
+        .find(|&lang_id| entry.eq_ignore_ascii_case(&tip_spec(lang_id, &REGISTERED)))
+}
+
 /// The language the cycle falls back to (see [`effective_config`]).
 pub const HOME: Language = Language::Korean;
 
@@ -247,6 +258,21 @@ mod tests {
         assert!(!is_ours(
             "0412:{A028AE76-01B1-46C2-99C4-ACD9858AE02F}{B5FE1F02-D5F2-4445-9C03-C568F23C99A1}"
         ));
+    }
+
+    #[test]
+    fn an_upgrade_keeps_the_keyboards_the_user_added_and_no_others() {
+        assert_eq!(extra_keyboard(&tip_spec(0x0411, &REGISTERED)), Some(0x0411));
+        assert_eq!(
+            extra_keyboard(&tip_spec(0x0804, &REGISTERED).to_ascii_lowercase()),
+            Some(0x0804)
+        );
+        // Korean is switched on anyway; under English easime is an earlier build's.
+        assert_eq!(extra_keyboard(&tip_spec(KOREAN, &REGISTERED)), None);
+        assert_eq!(extra_keyboard(&tip_spec(0x0409, &REGISTERED)), None);
+        for earlier in &EARLIER {
+            assert_eq!(extra_keyboard(&tip_spec(earlier.lang_id, earlier)), None);
+        }
     }
 
     fn chosen(languages: Option<Vec<Language>>) -> Config {

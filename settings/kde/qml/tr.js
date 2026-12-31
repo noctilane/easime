@@ -1018,6 +1018,42 @@ var table = {
     "ja": "文字を入力し始めたら状態表示ボックスをすぐ隠す",
     "zh-Hant": "開始輸入文字時立即隱藏狀態顯示方塊",
     "zh-Hans": "开始输入文字时立即隐藏状态显示框"
+  },
+  "Windows 언어 목록에 추가했습니다. 열려 있는 프로그램은 다시 열어 주세요.": {
+    "en": "Added to your Windows languages. Reopen programs that are already open.",
+    "ja": "Windows の言語一覧に追加しました。開いているプログラムは開き直してください。",
+    "zh-Hant": "已加入 Windows 語言清單。請重新開啟已開啟的程式。",
+    "zh-Hans": "已添加到 Windows 语言列表。请重新打开已打开的程序。"
+  },
+  "Windows 언어 목록에서 easime를 뺐습니다.": {
+    "en": "Removed easime from that Windows language.",
+    "ja": "Windows の言語一覧から easime を外しました。",
+    "zh-Hant": "已從 Windows 語言清單移除 easime。",
+    "zh-Hans": "已从 Windows 语言列表中移除 easime。"
+  },
+  "Windows 언어 목록을 바꾸지 못했습니다. easime를 다시 설치한 뒤 해 보세요.": {
+    "en": "Could not change your Windows languages. Reinstall easime and try again.",
+    "ja": "Windows の言語一覧を変更できませんでした。easime を再インストールしてからお試しください。",
+    "zh-Hant": "無法變更 Windows 語言清單。請重新安裝 easime 後再試。",
+    "zh-Hans": "无法更改 Windows 语言列表。请重新安装 easime 后再试。"
+  },
+  "Excel 같은 오래된 방식의 프로그램:": {
+    "en": "Programs that use the older input method, such as Excel:",
+    "ja": "Excel など古い方式のプログラム:",
+    "zh-Hant": "Excel 等使用舊式輸入法介面的程式：",
+    "zh-Hans": "Excel 等使用旧式输入法接口的程序："
+  },
+  "%1: 문서 안에 바로 입력하기": {
+    "en": "%1: type directly in the document",
+    "ja": "%1: 文書の中に直接入力する",
+    "zh-Hant": "%1：直接在文件中輸入",
+    "zh-Hans": "%1：直接在文档中输入"
+  },
+  "켜면 Windows의 언어 목록에 그 언어와 easime를 추가하고, 이런 프로그램에서만 Windows 키보드를 입력 언어에 맞춰 자동으로 바꿉니다. 끄면 추가한 easime를 빼고, 조합 중인 글자를 커서 옆 창에 보여 줍니다. 추가된 언어는 Windows 설정에서 지울 수 있습니다.": {
+    "en": "When on, that language is added to your Windows languages with easime under it, and only in such programs the Windows keyboard follows the language you type. When off, that easime is removed and the text being composed is shown in a window next to the cursor. The added language can be removed in Windows Settings.",
+    "ja": "オンにすると、その言語と easime を Windows の言語一覧に追加し、こうしたプログラムでだけ Windows のキーボードを入力言語に合わせて自動で切り替えます。オフにすると追加した easime を外し、入力中の文字をカーソル横のウィンドウに表示します。追加された言語は Windows の設定で削除できます。",
+    "zh-Hant": "開啟後，會將該語言與 easime 加入 Windows 語言清單，並只在這類程式中依輸入語言自動切換 Windows 鍵盤。關閉後會移除所加入的 easime，並在游標旁的視窗顯示組字中的文字。加入的語言可在 Windows 設定中刪除。",
+    "zh-Hans": "开启后，会将该语言和 easime 添加到 Windows 语言列表，并仅在这类程序中按输入语言自动切换 Windows 键盘。关闭后会移除所添加的 easime，并在光标旁的窗口显示正在组字的内容。添加的语言可在 Windows 设置中删除。"
   }
 };
 // END TABLE
