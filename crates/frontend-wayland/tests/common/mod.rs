@@ -523,15 +523,7 @@ impl Fake {
     /// Like [`Fake::activate`], with the given `repeat_info` (rate per second,
     /// delay in ms). A rate of 0 means the compositor repeats keys itself.
     pub fn activate_with(&mut self, rate: i32, delay: i32) {
-        let input_method = self.state.input_method.clone().expect("input method bound");
-        let handle = self.display.handle();
-        let client = input_method.client().expect("client alive");
-        let context = client
-            .create_resource::<ZwpInputMethodContextV1, (), State>(&handle, 10, ())
-            .expect("create context");
-        input_method.activate(&context);
-        self.commit_serial += 1;
-        context.commit_state(self.commit_serial);
+        let context = self.queue_activation();
         self.state.context = Some(context);
         self.wait_until("grab_keyboard", |s| s.keyboard.is_some());
         let _ = self.take_requests();
@@ -543,6 +535,32 @@ impl Fake {
         keyboard.repeat_info(rate, delay);
         self.mods = [0; 4];
         self.barrier();
+    }
+
+    fn queue_activation(&mut self) -> ZwpInputMethodContextV1 {
+        let input_method = self.state.input_method.clone().expect("input method bound");
+        let handle = self.display.handle();
+        let client = input_method.client().expect("client alive");
+        let context = client
+            .create_resource::<ZwpInputMethodContextV1, (), State>(&handle, 10, ())
+            .expect("create context");
+        input_method.activate(&context);
+        self.commit_serial += 1;
+        context.commit_state(self.commit_serial);
+        context
+    }
+
+    /// Deliver a context that loses focus before the client dispatches its activation.
+    pub fn activate_and_deactivate_together(&mut self) {
+        let context = self.queue_activation();
+        self.state
+            .input_method
+            .as_ref()
+            .expect("input method")
+            .deactivate(&context);
+        self.wait_until("the transient context to be destroyed", |s| {
+            s.log.contains(&Req::ContextDestroy)
+        });
     }
 
     fn keyboard(&self) -> &WlKeyboard {

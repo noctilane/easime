@@ -522,16 +522,26 @@ impl App {
         }
     }
 
-    fn activate(&mut self, context: ZwpInputMethodContextV1, qh: &QueueHandle<App>) {
+    fn activate(&mut self, context: ZwpInputMethodContextV1) {
         log!("activate");
         self.release_focus();
-        self.keyboard = Some(context.grab_keyboard(qh, ()));
         self.context = Some(context);
         self.session.reset();
         self.swallowed.clear();
         self.toggle.clear();
         self.hanja_tap = None;
         self.stop_repeat();
+    }
+
+    fn grab_active_keyboard(&mut self) {
+        // KWin can activate and deactivate a context in the same batch. It
+        // ignores a grab on the inactive context, leaving no keyboard object
+        // for `release_focus` to release.
+        if self.keyboard.is_none()
+            && let Some(context) = &self.context
+        {
+            self.keyboard = Some(context.grab_keyboard(&self.qh, ()));
+        }
     }
 
     fn deactivate(&mut self) {
@@ -1325,10 +1335,10 @@ impl Dispatch<ZwpInputMethodV1, ()> for App {
         event: zwp_input_method_v1::Event,
         _: &(),
         _: &Connection,
-        qh: &QueueHandle<Self>,
+        _: &QueueHandle<Self>,
     ) {
         match event {
-            zwp_input_method_v1::Event::Activate { id } => app.activate(id, qh),
+            zwp_input_method_v1::Event::Activate { id } => app.activate(id),
             zwp_input_method_v1::Event::Deactivate { .. } => app.deactivate(),
         }
     }
@@ -1592,6 +1602,7 @@ fn event_loop(
     let runtime = |e: &dyn std::fmt::Display| RunError::Runtime(e.to_string());
     loop {
         queue.dispatch_pending(app).map_err(|e| runtime(&e))?;
+        app.grab_active_keyboard();
 
         // Push our requests out; if the socket is full, also wait for POLLOUT.
         let want_write = match queue.flush() {

@@ -388,6 +388,18 @@ fn repeated_state_is_forwarded_for_a_passed_key_in_korean_mode_too() {
 // ---- Deactivation --------------------------------------------------------
 
 #[test]
+fn a_context_deactivated_in_the_same_batch_does_not_grab_the_keyboard() {
+    let mut fake = Fake::start();
+    fake.activate_and_deactivate_together();
+    assert_eq!(fake.take_requests(), [Req::ContextDestroy]);
+
+    fake.activate();
+    fake.press(KEY_K);
+    let requests = fake.settle();
+    assert_eq!(last_preedit(&requests), Some("ㅏ"), "{requests:#?}");
+}
+
+#[test]
 fn deactivate_releases_the_keyboard_and_destroys_the_context() {
     let mut fake = Fake::start();
     fake.activate();
