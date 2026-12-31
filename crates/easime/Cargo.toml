@@ -44,10 +44,10 @@ qml6-module-qtquick-templates, qml6-module-qtquick-window, \
 qml6-module-org-kde-kirigami, qml6-module-org-kde-desktop"""
 recommends = "breeze-icon-theme, fonts-noto-cjk"
 extended-description = """\
-Easy Eastern Asian IME: a Korean and Japanese (and soon Chinese) input \
+Easy Eastern Asian IME: a Korean, Japanese and Chinese input \
 method for KDE Plasma 6 on Wayland, written in Rust, with its settings \
-window ("easime Settings" in the application menu) and the Japanese \
-dictionary. After installing, activate easime in "easime Settings" or select \
+window ("easime Settings" in the application menu) and the Japanese and \
+Chinese dictionaries. After installing, activate easime in "easime Settings" or select \
 easime in System Settings > Keyboard > Virtual Keyboard."""
 assets = [
     ["target/release/easime", "usr/bin/", "755"],

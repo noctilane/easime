@@ -153,7 +153,7 @@ const CHINESE_PUNCTUATION_STYLES: [(ChinesePunctuationStyle, &str); 2] = [
         ChinesePunctuationStyle::Chinese,
         "중국어 문장부호 (，。？！, 기본값)",
     ),
-    (ChinesePunctuationStyle::Ascii, "영문 문장부호 (, . /)"),
+    (ChinesePunctuationStyle::Ascii, "영문 문장부호 (, . ? !)"),
 ];
 
 /// Theme choices on the Appearance page.

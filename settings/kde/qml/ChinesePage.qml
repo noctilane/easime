@@ -64,7 +64,7 @@ Kirigami.ScrollablePage {
                     readonly property var codes: ["chinese", "ascii"]
                     model: [
                         Tr.t("중국어 문장부호 (，。？！, 기본값)"),
-                        Tr.t("영문 문장부호 (, . /)")
+                        Tr.t("영문 문장부호 (, . ? !)")
                     ]
                     currentIndex: Math.max(0, codes.indexOf(EasimeSettings.chinesePunctuationStyle))
                     onActivated: index => {

@@ -572,7 +572,7 @@ var table = {
   "이 기기에 저장된 일본어 후보 학습 기록을 삭제합니다. 설정 파일과 사전은 바뀌지 않습니다.": {
     "en": "This deletes the Japanese candidate learning history stored on this device. Your settings file and dictionary are unchanged.",
     "ja": "この端末に保存されている日本語の候補学習履歴を削除します。設定ファイルと辞書は変更されません。",
-    "zh-Hant": "將刪除此裝置上儲存的日語候選學習記錄。設定檔與辭典不會變更。",
+    "zh-Hant": "將刪除此裝置上儲存的日語候選學習記錄。設定檔與詞典不會變更。",
     "zh-Hans": "将删除此设备上保存的日语候选学习记录。配置文件与词典不会更改。"
   },
   "일본어 학습 기록을 지웠습니다.": {
@@ -899,6 +899,12 @@ var table = {
     "zh-Hant": "英文標點（, . /）",
     "zh-Hans": "英文标点（, . /）"
   },
+  "영문 문장부호 (, . ? !)": {
+    "en": "ASCII punctuation (, . ? !)",
+    "ja": "半角句読点（, . /）",
+    "zh-Hant": "英文標點（, . /）",
+    "zh-Hans": "英文标点（, . /）"
+  },
   "문장부호 자동 확정:": {
     "en": "Commit on punctuation:",
     "ja": "句読点で自動確定:",
@@ -1064,7 +1070,7 @@ var table = {
   "중국어 사전:": {
     "en": "Chinese dictionary:",
     "ja": "中国語辞書:",
-    "zh-Hant": "中文辭典：",
+    "zh-Hant": "中文詞典：",
     "zh-Hans": "中文词典："
   },
   "있음 (파일 %1개). 병음을 한자로 바꿉니다.": {
@@ -1076,13 +1082,13 @@ var table = {
   "찾지 못했습니다. 중국어를 켜도 병음이 글자 그대로 입력됩니다. easime 패키지를 다시 설치하거나 사전 파일을 아래 폴더 중 한 곳에 두세요:\n%1": {
     "en": "Not found. Even with Chinese on, pinyin stays letters. Reinstall the easime package, or put the dictionary files in one of these folders:\n%1",
     "ja": "見つかりません。中国語をオンにしてもピンインは文字のまま入力されます。easime パッケージを再インストールするか、辞書ファイルを次のいずれかのフォルダーに置いてください:\n%1",
-    "zh-Hant": "找不到。即使開啟中文，拼音也只會以字母輸入。請重新安裝 easime 套件，或將辭典檔放到下列任一資料夾：\n%1",
+    "zh-Hant": "找不到。即使開啟中文，拼音也只會以字母輸入。請重新安裝 easime 套件，或將詞典檔放到下列任一資料夾：\n%1",
     "zh-Hans": "找不到。即使开启中文，拼音也只会以字母输入。请重新安装 easime 软件包，或将词典文件放到下列任一文件夹：\n%1"
   },
   "사전 파일 %1개를 모두 읽지 못해 중국어를 켜도 병음이 글자 그대로 입력됩니다. 로그 파일에서 이유를 확인하고 easime 패키지를 다시 설치해 주세요.": {
     "en": "None of the %1 dictionary files could be read, so even with Chinese on, pinyin stays letters. See the log file for the reason and reinstall the easime package.",
     "ja": "辞書ファイル %1 個をすべて読み込めなかったため、中国語をオンにしてもピンインは文字のまま入力されます。ログファイルで理由を確認し、easime パッケージを再インストールしてください。",
-    "zh-Hant": "%1 個辭典檔全部無法讀取，即使開啟中文，拼音也只會以字母輸入。請在記錄檔中查看原因，並重新安裝 easime 套件。",
+    "zh-Hant": "%1 個詞典檔全部無法讀取，即使開啟中文，拼音也只會以字母輸入。請在記錄檔中查看原因，並重新安裝 easime 套件。",
     "zh-Hans": "%1 个词典文件全部无法读取，即使开启中文，拼音也只会以字母输入。请在日志文件中查看原因，并重新安装 easime 软件包。"
   },
   "간체 글꼴이 없어 후보의 일부 글자가 보이지 않을 수 있습니다. 간체 글꼴(예: Noto Sans CJK SC)을 설치해 주세요.": {
@@ -1100,7 +1106,7 @@ var table = {
   "사전 파일 %1개를 읽지 못해 그 문자(간체 또는 번체)로는 병음이 글자 그대로 입력됩니다. 로그 파일에서 이유를 확인하고 easime 패키지를 다시 설치해 주세요.": {
     "en": "%1 dictionary file(s) could not be read, so in that script (simplified or traditional) pinyin stays letters. See the log file for the reason and reinstall the easime package.",
     "ja": "辞書ファイル %1 個を読み込めなかったため、その字体（簡体字または繁体字）ではピンインが文字のまま入力されます。ログファイルで理由を確認し、easime パッケージを再インストールしてください。",
-    "zh-Hant": "有 %1 個辭典檔無法讀取，因此該字體（簡體或繁體）的拼音只會以字母輸入。請在記錄檔中查看原因，並重新安裝 easime 套件。",
+    "zh-Hant": "有 %1 個詞典檔無法讀取，因此該字體（簡體或繁體）的拼音只會以字母輸入。請在記錄檔中查看原因，並重新安裝 easime 套件。",
     "zh-Hans": "有 %1 个词典文件无法读取，因此该字体（简体或繁体）的拼音只会以字母输入。请在日志文件中查看原因，并重新安装 easime 软件包。"
   },
   "Windows 언어 목록에 추가할까요?": {
@@ -1142,7 +1148,7 @@ var table = {
   "이 기기에 저장된 중국어 후보 학습 기록(간체와 번체)을 삭제합니다. 설정 파일과 사전은 바뀌지 않습니다.": {
     "en": "This deletes the Chinese candidate history (simplified and traditional) stored on this device. The settings file and the dictionaries stay as they are.",
     "ja": "この端末に保存された中国語候補の学習履歴（簡体字と繁体字）を削除します。設定ファイルと辞書は変わりません。",
-    "zh-Hant": "將刪除此裝置上儲存的中文候選字學習記錄（簡體與繁體）。設定檔與辭典不會變更。",
+    "zh-Hant": "將刪除此裝置上儲存的中文候選字學習記錄（簡體與繁體）。設定檔與詞典不會變更。",
     "zh-Hans": "将删除此设备上保存的中文候选词学习记录（简体与繁体）。设置文件与词典不会更改。"
   },
   "중국어 학습 기록을 지웠습니다.": {

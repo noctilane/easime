@@ -20,8 +20,8 @@
       hand in Windows' settings. The features are the confirmation (the setup
       window shows them; a silent install takes the defaults) and uninstalling
       is the undo: it takes easime away again;
-    - the Japanese dictionary (Mozc) with its license files, in "dictionary"
-      next to the DLL (a feature that can be left out);
+    - the Japanese dictionary (Mozc) and the Chinese ones with their license
+      files, in "dictionary" next to the DLL (features that can be left out);
     - the settings app (WinUI 3, settings\easime-settings.exe) with a Start menu
       entry "easime". It needs Microsoft's Windows App Runtime, which easime does
       not redistribute (docs/decisions.md, "설정 GUI"): without it the app asks
@@ -60,7 +60,7 @@
     <SummaryInformation Description="easime: Easy Eastern Asian IME (early test build of the Windows input method)" />
     <Icon Id="EasimeIcon" SourceFile="$(Root)/data/icons/easime.ico" />
     <Property Id="ARPPRODUCTICON" Value="EasimeIcon" />
-    <Property Id="ARPCOMMENTS" Value="Early test build of the Windows input method (Korean). Switched on for the user who installed it, under Korean." />
+    <Property Id="ARPCOMMENTS" Value="Early test build of the Windows input method (Korean, Japanese, Chinese). Switched on for the user who installed it, under Korean." />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/noctilane/easime" />
 
     <!-- A newer version replaces an older one (the old one is removed first,
