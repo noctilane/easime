@@ -901,9 +901,9 @@ var table = {
   },
   "영문 문장부호 (, . ? !)": {
     "en": "ASCII punctuation (, . ? !)",
-    "ja": "半角句読点（, . /）",
-    "zh-Hant": "英文標點（, . /）",
-    "zh-Hans": "英文标点（, . /）"
+    "ja": "半角句読点（, . ? !）",
+    "zh-Hant": "英文標點（, . ? !）",
+    "zh-Hans": "英文标点（, . ? !）"
   },
   "문장부호 자동 확정:": {
     "en": "Commit on punctuation:",
@@ -1115,11 +1115,11 @@ var table = {
     "zh-Hant": "要加入 Windows 語言清單嗎？",
     "zh-Hans": "要添加到 Windows 语言列表吗？"
   },
-  "Windows 설정의 언어 목록에 %1와(과) 그 아래의 easime를 추가합니다. 이 스위치를 끄면 추가한 easime를 다시 뺍니다.": {
-    "en": "%1, with easime under it, is added to the languages in Windows Settings. Turning this switch off removes that easime again.",
-    "ja": "Windows の設定の言語一覧に、%1 とその下の easime を追加します。このスイッチをオフにすると、追加した easime を外します。",
-    "zh-Hant": "會在 Windows 設定的語言清單中加入 %1 及其下的 easime。關閉此開關會移除所加入的 easime。",
-    "zh-Hans": "会在 Windows 设置的语言列表中添加 %1 及其下的 easime。关闭此开关会移除所添加的 easime。"
+  "Windows 설정의 언어 목록에 %1와(과) 그 아래의 easime를 추가합니다. 열려 있는 프로그램은 다시 열어야 합니다. 이 스위치를 끄면 추가한 easime를 다시 뺍니다. 추가된 언어 자체는 Windows 설정에서 지울 수 있습니다.": {
+    "en": "%1, with easime under it, is added to the languages in Windows Settings. Programs that are open have to be opened again. Turning this switch off removes that easime again; the language itself can be removed in Windows Settings.",
+    "ja": "Windows の設定の言語一覧に、%1 とその下の easime を追加します。開いているプログラムは開き直す必要があります。このスイッチをオフにすると、追加した easime を外します。追加された言語自体は Windows の設定で削除できます。",
+    "zh-Hant": "會在 Windows 設定的語言清單中加入 %1 及其下的 easime。已開啟的程式需要重新開啟。關閉此開關會移除所加入的 easime，加入的語言本身可在 Windows 設定中移除。",
+    "zh-Hans": "会在 Windows 设置的语言列表中添加 %1 及其下的 easime。已打开的程序需要重新打开。关闭此开关会移除所添加的 easime，添加的语言本身可在 Windows 设置中移除。"
   },
   "병음을 치면 후보가 바로 나옵니다. Space는 강조된 후보를, 숫자 키는 그 번호의 후보를 고르고, Enter는 친 글자를 그대로 넣습니다. 성조는 치지 않으며 ü는 v로 칩니다.": {
     "en": "Candidates appear as you type pinyin. Space takes the highlighted candidate, a number key takes the one with that number, and Enter keeps the letters you typed. Type no tones, and v for ü.",

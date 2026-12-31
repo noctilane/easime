@@ -289,7 +289,8 @@ pub struct Settings {
     shortcut_test_text: String,
     confirming_reset: bool,
     confirming_import: bool,
-    confirming_clear_learning: bool,
+    /// The page whose history is about to be cleared.
+    confirming_clear_learning: Option<Page>,
     /// The Windows language that is about to get easime.
     confirming_keyboard: Option<u16>,
 }
@@ -409,7 +410,7 @@ impl Component for Settings {
             shortcut_test_text: String::new(),
             confirming_reset: false,
             confirming_import: false,
-            confirming_clear_learning: false,
+            confirming_clear_learning: None,
             confirming_keyboard: None,
         }
     }
@@ -491,6 +492,8 @@ impl Component for Settings {
                     }
                     Err(failure) => self.failed(&failure),
                 });
+                // Other languages may be on now.
+                self.dictionaries = dictionaries(&self.model);
                 return;
             }
             Message::Language(language, on) => {
@@ -614,16 +617,16 @@ impl Component for Settings {
                 Model::set_chinese_punctuation_style,
             ),
             Message::AskClearLearning => {
-                self.confirming_clear_learning = true;
+                self.confirming_clear_learning = Some(self.page);
                 return;
             }
             Message::ClearLearning(answer) => {
-                self.confirming_clear_learning = false;
+                let asked = self.confirming_clear_learning.take();
                 if answer != ContentDialogResult::Primary {
                     return;
                 }
                 let path = easime_config::learning_path();
-                let (cleared, done, nothing) = if self.page == Page::Chinese {
+                let (cleared, done, nothing) = if asked == Some(Page::Chinese) {
                     (
                         Model::clear_chinese_learning(path.as_deref()),
                         "중국어 학습 기록을 지웠습니다.",
@@ -725,6 +728,8 @@ impl Component for Settings {
                     }
                     Err(failure) => self.failed(&failure),
                 });
+                // Other languages may be on now.
+                self.dictionaries = dictionaries(&self.model);
                 return;
             }
             Message::Dismiss => {
@@ -1125,7 +1130,11 @@ impl Settings {
                 let name = language_name(w, language);
                 advanced.push(
                     ToggleSwitch::new()
-                        .is_on(self.extra_keyboards.contains(&lang_id))
+                        // On while asked about, so that "Cancel" turns it off again.
+                        .is_on(
+                            self.extra_keyboards.contains(&lang_id)
+                                || self.confirming_keyboard == Some(lang_id),
+                        )
                         .on_toggled(context.callback(move |on| Message::ExtraKeyboard(lang_id, on)))
                         .automation_name(w.t1("%1: 문서 안에 바로 입력하기", &name))
                         .slot(
@@ -1151,7 +1160,7 @@ impl Settings {
                 .close_button_text(w.t("취소"))
                 .on_closed(context.callback(Message::AddKeyboard))
                 .content(paragraph(w.t1(
-                    "Windows 설정의 언어 목록에 %1와(과) 그 아래의 easime를 추가합니다. 이 스위치를 끄면 추가한 easime를 다시 뺍니다.",
+                    "Windows 설정의 언어 목록에 %1와(과) 그 아래의 easime를 추가합니다. 열려 있는 프로그램은 다시 열어야 합니다. 이 스위치를 끄면 추가한 easime를 다시 뺍니다. 추가된 언어 자체는 Windows 설정에서 지울 수 있습니다.",
                     &adding,
                 ))),
         );
@@ -1311,7 +1320,7 @@ impl Settings {
 
         views.push(
             ContentDialog::new()
-                .is_open(self.confirming_clear_learning)
+                .is_open(self.confirming_clear_learning == Some(Page::Japanese))
                 .title(w.t("일본어 학습 기록을 지울까요?"))
                 .primary_button_text(w.t("확인"))
                 .close_button_text(w.t("취소"))
@@ -1358,7 +1367,7 @@ impl Settings {
         views.push(self.advanced_section(Page::Chinese, context, advanced));
         views.push(
             ContentDialog::new()
-                .is_open(self.confirming_clear_learning)
+                .is_open(self.confirming_clear_learning == Some(Page::Chinese))
                 .title(w.t("중국어 학습 기록을 지울까요?"))
                 .primary_button_text(w.t("확인"))
                 .close_button_text(w.t("취소"))

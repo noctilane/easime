@@ -689,15 +689,17 @@ impl qobject::EasimeSettings {
         });
     }
 
-    fn import_settings(self: Pin<&mut Self>, path: &QString) {
+    fn import_settings(mut self: Pin<&mut Self>, path: &QString) {
         let source = PathBuf::from(path.to_string().trim());
-        self.run(|model| {
+        self.as_mut().run(|model| {
             let backup = model.import_from(&source)?;
             let detail = backup
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default();
             Ok(Outcome::Done("imported", detail))
         });
+        // Other languages may be on now.
+        self.refresh_dictionary();
     }
 
     /// Show the state of the input method selection again.
@@ -795,14 +797,15 @@ impl qobject::EasimeSettings {
         self.refresh_dictionary();
     }
 
-    fn reset_to_defaults(self: Pin<&mut Self>) {
-        self.run(|model| {
+    fn reset_to_defaults(mut self: Pin<&mut Self>) {
+        self.as_mut().run(|model| {
             let backup = model.reset_to_defaults()?;
             let detail = backup
                 .map(|path| path.to_string_lossy().into_owned())
                 .unwrap_or_default();
             Ok(Outcome::Done("reset", detail))
         });
+        self.refresh_dictionary();
     }
 }
 
