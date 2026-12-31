@@ -29,13 +29,14 @@ use std::sync::mpsc::{self, Sender};
 /// default system tray cell is 22 px, or 44/64 px on HiDPI).
 const ICON_SIZES: [u32; 6] = [16, 22, 24, 32, 48, 64];
 
-/// Every glyph the tray can show, drawn at every size.
-/// (Both Chinese scripts show the same one.)
-const GLYPHS: [Language; 4] = [
+/// Every language the tray can show, drawn at every size. The two Chinese
+/// scripts show the same letter in their own shape, or `SC` and `TC`.
+const LANGUAGES: [Language; 5] = [
     Language::English,
     Language::Korean,
     Language::Japanese,
     Language::ChineseSimplified,
+    Language::ChineseTraditional,
 ];
 
 /// A drawn box as the StatusNotifierItem specification wants it: ARGB32 in
@@ -65,7 +66,7 @@ pub fn icon_from_bitmap(bitmap: &Bitmap) -> Icon {
 
 /// The icons of every language the tray can show.
 pub struct Icons {
-    by_glyph: HashMap<char, Vec<Icon>>,
+    by_language: HashMap<Language, Vec<Icon>>,
 }
 
 impl Icons {
@@ -78,11 +79,11 @@ impl Icons {
     /// Draw the boxes with a font that has each glyph and colors from `palette`;
     /// when a CJK glyph font is missing, draw its Latin fallback label instead.
     pub fn draw_with_palette(fonts: &Fonts, palette: &Palette) -> Self {
-        let mut by_glyph = HashMap::new();
-        let latin = fonts.font_for_tray('A');
-        for language in GLYPHS {
+        let mut by_language = HashMap::new();
+        let latin = fonts.font_for_tray(Language::English, 'A');
+        for language in LANGUAGES {
             let glyph = language_glyph(language);
-            let font = fonts.font_for_tray(glyph);
+            let font = fonts.font_for_tray(language, glyph);
             let fallback = language_fallback_label(language);
             let icons = ICON_SIZES
                 .iter()
@@ -97,16 +98,13 @@ impl Icons {
                     icon_from_bitmap(&bitmap)
                 })
                 .collect();
-            by_glyph.insert(glyph, icons);
+            by_language.insert(language, icons);
         }
-        Self { by_glyph }
+        Self { by_language }
     }
 
     fn of(&self, language: Language) -> Vec<Icon> {
-        self.by_glyph
-            .get(&language_glyph(language))
-            .cloned()
-            .unwrap_or_default()
+        self.by_language.get(&language).cloned().unwrap_or_default()
     }
 }
 
@@ -541,7 +539,7 @@ mod tests {
     #[test]
     fn every_language_has_an_icon_in_every_size() {
         let (mut tray, _) = tray(Language::Korean);
-        for language in GLYPHS {
+        for language in LANGUAGES {
             tray.language = language;
             let icons = tray.icon_pixmap();
             let sizes: Vec<i32> = icons.iter().map(|icon| icon.width).collect();

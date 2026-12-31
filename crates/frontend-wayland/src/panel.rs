@@ -155,9 +155,9 @@ fn indicator_bitmap(
             crate::log!("no font has {glyph:?}; {what}");
         }
     };
-    let bitmap = if let Some(font) = Fonts::system().font_for(glyph) {
+    let bitmap = if let Some(font) = Fonts::system().font_for(language, glyph) {
         render_with_palette(glyph, Some(&font), size, palette)
-    } else if let Some(latin) = Fonts::system().font_for('A') {
+    } else if let Some(latin) = Fonts::system().font_for(Language::English, 'A') {
         let fallback = language_fallback_label(language);
         say_once(format_args!("showing fallback label {fallback:?}"));
         render_label_with_palette(fallback, &latin, size, palette)
@@ -198,6 +198,7 @@ fn make_buffer(
     Ok(buffer)
 }
 
+#[derive(Clone)]
 enum PanelContent {
     None,
     Indicator(Language),
@@ -384,9 +385,11 @@ impl Panel {
 
     /// What is on the screen again, in the scale, theme and size of now.
     fn redraw_shown(&mut self) {
-        match std::mem::replace(&mut self.shown, PanelContent::None) {
+        match self.shown.clone() {
             PanelContent::None => {}
             PanelContent::Indicator(language) => self.show(language),
+            // If it cannot be drawn now, it stays what is on the screen and
+            // is tried again the next time.
             content => {
                 let _ = self.show_window(content);
             }

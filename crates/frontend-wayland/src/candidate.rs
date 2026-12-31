@@ -5,11 +5,12 @@
 //! frontend's. The painter itself needs nothing from Wayland and another frontend
 //! could reuse it, but none does yet (`docs/platforms.md`).
 
-use crate::font::{Fonts, SystemFont};
+use crate::font::{Fonts, SystemFont, font_order};
 use crate::indicator::Bitmap;
 use ab_glyph::{Font, GlyphId, OutlinedGlyph, PxScale, ScaleFont, point};
 use ime_core::{CandidateList, Language};
 use ime_session::Palette;
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -36,24 +37,11 @@ const BACKGROUND: [u8; 3] = [0x20, 0x22, 0x26];
 #[cfg(test)]
 const SELECTED: [u8; 3] = [0x35, 0x55, 0x75];
 
-/// The languages whose fonts are tried for a character, best first: the
-/// language's own, then those whose shapes are nearest.
-fn font_order(language: Language) -> [Language; 5] {
-    use Language::{
-        ChineseSimplified as Simplified, ChineseTraditional as Traditional, English, Japanese,
-        Korean,
-    };
-    match language {
-        Korean | English => [Korean, Japanese, Traditional, Simplified, English],
-        Japanese => [Japanese, Korean, Traditional, Simplified, English],
-        Simplified => [Simplified, Traditional, Japanese, Korean, English],
-        Traditional => [Traditional, Simplified, Japanese, Korean, English],
-    }
-}
-
 /// Draws the windows with the system's fonts.
 pub struct Painter {
-    fonts: HashMap<Language, SystemFont>,
+    /// Looked up when a window first needs them: most people never need the
+    /// fonts of all languages, and a search can go through every font.
+    fonts: HashMap<Language, OnceCell<Option<SystemFont>>>,
 }
 
 impl Painter {
@@ -61,7 +49,7 @@ impl Painter {
         Self {
             fonts: font_order(Language::English)
                 .into_iter()
-                .filter_map(|language| Some((language, Fonts::system().font_of(language)?)))
+                .map(|language| (language, OnceCell::new()))
                 .collect(),
         }
     }
@@ -70,14 +58,11 @@ impl Painter {
         self.ruler(Language::Korean, 1, 1.0).is_some()
     }
 
-    /// The fonts to try for a character, best first. The same Han character
-    /// has a different shape in each language, so the font of the language
-    /// being converted comes first.
-    fn chain(&self, language: Language) -> Vec<&SystemFont> {
-        font_order(language)
-            .iter()
-            .filter_map(|language| self.fonts.get(language))
-            .collect()
+    fn font(&self, language: Language) -> Option<&SystemFont> {
+        self.fonts
+            .get(&language)?
+            .get_or_init(|| Fonts::system().font_of(language))
+            .as_ref()
     }
 
     #[cfg(test)]
@@ -334,7 +319,8 @@ impl Painter {
         let ui = ui_scale.clamp(0.5, 2.0);
         let s = su as f32 * ui;
         let ruler = Ruler {
-            fonts: self.chain(language),
+            painter: self,
+            order: font_order(language),
             su,
             ui,
             s,
@@ -346,8 +332,11 @@ impl Painter {
 
 /// How text is measured in one window: its fonts and its scale.
 struct Ruler<'a> {
-    /// Best first.
-    fonts: Vec<&'a SystemFont>,
+    painter: &'a Painter,
+    /// The languages whose fonts to try for a character, best first. The same
+    /// Han character has a different shape in each, so the language being
+    /// converted comes first.
+    order: [Language; 5],
     /// The output's scale: every size of the window is a multiple of it.
     su: u32,
     /// The size the user chose.
@@ -365,7 +354,8 @@ impl Ruler<'_> {
 
     /// `ch` in the first font that has it.
     fn glyph(&self, ch: char) -> Option<(&SystemFont, GlyphId)> {
-        self.fonts.iter().find_map(|&font| {
+        self.order.iter().find_map(|&language| {
+            let font = self.painter.font(language)?;
             let id = font.glyph_id(ch);
             (id.0 != 0).then_some((font, id))
         })
@@ -400,17 +390,21 @@ impl Ruler<'_> {
     }
 
     /// The part of `text` that is drawn in `room`, and whether an ellipsis
-    /// follows it. Without any room nothing is drawn, not even the ellipsis.
+    /// follows it. Without room for the ellipsis nothing is drawn: it would
+    /// end up on the frame.
     fn fit<'t>(&self, text: &'t str, room: f32, size: f32) -> (&'t str, bool) {
         if self.measure(text, size) <= room {
             return (text, false);
         }
-        let ellipsis = room >= 0.0 && self.glyph('…').is_some();
+        let ellipsis = self.glyph('…').is_some();
         let room = if ellipsis {
             room - self.advance('…', size)
         } else {
             room
         };
+        if room < 0.0 {
+            return ("", false);
+        }
         let mut width = 0.0;
         let cut = text.char_indices().find_map(|(at, ch)| {
             width += self.advance(ch, size);
@@ -773,7 +767,9 @@ mod tests {
         }
         let room = ruler.measure("WW…", BODY) + 0.5;
         assert_eq!(ruler.fit("WWWW", room, BODY), ("WW", true));
-        assert_eq!(ruler.fit("WWWW", 0.0, BODY), ("", true));
+        let dots = ruler.measure("…", BODY);
+        assert_eq!(ruler.fit("WWWW", dots, BODY), ("", true));
+        assert_eq!(ruler.fit("WWWW", dots - 0.1, BODY), ("", false));
     }
 
     #[test]
@@ -862,18 +858,17 @@ mod tests {
     #[test]
     fn the_language_picks_which_font_comes_first() {
         let painter = Painter::new();
-        for (&language, own) in &painter.fonts {
-            if language == Language::English {
-                continue;
+        for (language, ch) in [(Language::Korean, '한'), (Language::Japanese, 'あ')] {
+            let ruler = painter.ruler(language, 1, 1.0).unwrap();
+            if let Some(own) = painter.font(language) {
+                let (font, _) = ruler.glyph(ch).unwrap();
+                assert!(std::ptr::eq(font, own), "{language:?}");
             }
-            let chain = painter.chain(language);
-            assert!(std::ptr::eq(chain[0], own), "{language:?}");
-            assert_eq!(chain.len(), painter.fonts.len(), "every other one follows");
         }
         // 骨 is written differently in the two Chinese scripts, and the
         // window of each shows its own (DESIGN.md).
         let regional = |language| {
-            let font = painter.fonts.get(&language)?;
+            let font = painter.font(language)?;
             Some(font.glyph_id('骨'))
         };
         let shapes = [Language::ChineseSimplified, Language::ChineseTraditional].map(regional);

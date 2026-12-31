@@ -279,7 +279,9 @@ fn the_icon_registers_shows_the_language_and_follows_it() {
     // The letters differ only if this machine has fonts for both (a CI runner
     // may have no CJK font; the box is then drawn empty for every language).
     let fonts = frontend_wayland::font::Fonts::load_system();
-    if fonts.font_for('한').is_some() && fonts.font_for('あ').is_some() {
+    if fonts.font_for(Language::Korean, '한').is_some()
+        && fonts.font_for(Language::Japanese, 'あ').is_some()
+    {
         assert_ne!(
             japanese.last().unwrap().2,
             korean.last().unwrap().2,
