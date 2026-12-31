@@ -52,9 +52,10 @@ pub fn language_for_tag(tag: &str) -> Option<Language> {
             let rest: Vec<String> = parts.collect();
             let has = |part: &str| rest.iter().any(|p| p == part);
             // The script decides; the region only when there is no script.
-            if has("hant") {
+            // `CHT` and `CHS` are Windows' own old names for the two.
+            if has("hant") || has("cht") {
                 Some(Language::ChineseTraditional)
-            } else if has("hans") {
+            } else if has("hans") || has("chs") {
                 Some(Language::ChineseSimplified)
             } else if has("tw") || has("hk") || has("mo") {
                 Some(Language::ChineseTraditional)
@@ -273,6 +274,7 @@ mod tests {
             "zh_MO",
             "zh-Hant",
             "zh_Hant_CN",
+            "zh-CHT",
             "zh-TW",
         ] {
             assert_eq!(language_for_tag(tag), Some(ChineseTraditional), "{tag}");
@@ -283,6 +285,7 @@ mod tests {
             "zh_SG",
             "zh-Hans",
             "zh_Hans_TW",
+            "zh-CHS",
             "zh_CN@pinyin",
         ] {
             assert_eq!(language_for_tag(tag), Some(ChineseSimplified), "{tag}");

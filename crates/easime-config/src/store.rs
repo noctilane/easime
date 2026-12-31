@@ -386,6 +386,28 @@ mod tests {
     }
 
     #[test]
+    fn each_chinese_script_has_its_history_next_to_the_japanese_one() {
+        let japanese = abs_path("/data")
+            .join("easime")
+            .join("japanese-learning.tsv");
+        for (script, name) in [
+            (
+                Language::ChineseSimplified,
+                "chinese-simplified-learning.tsv",
+            ),
+            (
+                Language::ChineseTraditional,
+                "chinese-traditional-learning.tsv",
+            ),
+        ] {
+            assert_eq!(
+                chinese_learning_path(&japanese, script),
+                abs_path("/data").join("easime").join(name)
+            );
+        }
+    }
+
+    #[test]
     fn learning_path_follows_each_os_data_dir() {
         let linux_env = env_of(&[("XDG_DATA_HOME", &abs("/data")), ("HOME", &abs("/home/u"))]);
         assert_eq!(
