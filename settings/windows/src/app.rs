@@ -12,7 +12,7 @@
 use crate::install;
 use crate::tr::{self, Words};
 use easime_config::{
-    BackspaceUnit, ChinesePunctuationStyle, InitialLanguage, JapaneseKanaMode,
+    BackspaceUnit, ChinesePunctuationStyle, Config, InitialLanguage, JapaneseKanaMode,
     JapanesePunctuationStyle, ThemeMode, ToggleKey, UiLanguage, UiScale,
 };
 use easime_settings_model::dictionary::{self, DictionaryState, Script};
@@ -333,6 +333,19 @@ impl Settings {
         }
     }
 
+    /// Save `value` with `set`, unless it is what the settings say already:
+    /// controls also report the values the window gives them. `None` when there
+    /// is nothing to save.
+    fn change<T: PartialEq>(
+        &mut self,
+        value: Option<T>,
+        current: impl Fn(&Config) -> T,
+        set: impl FnOnce(&mut Model, T) -> Result<(), Failure>,
+    ) -> Option<Result<(), Failure>> {
+        let value = value.filter(|value| *value != current(self.model.config()))?;
+        Some(set(&mut self.model, value))
+    }
+
     fn done(&self, source: &str) -> Notice {
         Notice {
             text: self.words.t(source),
@@ -391,24 +404,19 @@ impl Component for Settings {
                 return;
             }
             Message::UiLanguage(index) => {
-                let Some(&(language, _)) = index.and_then(|i| UI_LANGUAGES.get(i)) else {
-                    return;
-                };
-                if language == self.model.config().general.ui_language {
-                    return;
-                }
-                let saved = self.model.set_ui_language(language);
-                if saved.is_ok() {
+                let language = picked(&UI_LANGUAGES, index);
+                let saved =
+                    self.change(language, |c| c.general.ui_language, Model::set_ui_language);
+                if matches!(saved, Some(Ok(()))) {
                     self.refresh_words();
                 }
                 saved
             }
-            Message::DebugKeyLog(on) => {
-                if on == self.model.config().general.debug_key_log {
-                    return;
-                }
-                self.model.set_debug_key_log(on)
-            }
+            Message::DebugKeyLog(on) => self.change(
+                Some(on),
+                |c| c.general.debug_key_log,
+                Model::set_debug_key_log,
+            ),
             Message::OpenFolder(dir) => {
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
@@ -460,22 +468,15 @@ impl Component for Settings {
                 });
                 return;
             }
-            Message::Language(language, on) => self.model.set_language_enabled(language, on),
-            Message::Move(language, up) => self.model.move_language(language, up),
-            Message::InitialLanguage(index) => {
-                let Some(&(initial, _)) = index.and_then(|i| INITIAL_LANGUAGES.get(i)) else {
-                    return;
-                };
-                if initial == self.model.config().languages.initial {
-                    return;
-                }
-                self.model.set_initial_language(initial)
-            }
+            Message::Language(language, on) => Some(self.model.set_language_enabled(language, on)),
+            Message::Move(language, up) => Some(self.model.move_language(language, up)),
+            Message::InitialLanguage(index) => self.change(
+                picked(&INITIAL_LANGUAGES, index),
+                |c| c.languages.initial,
+                Model::set_initial_language,
+            ),
             Message::WindowsShareMode(on) => {
-                if on == self.model.config().languages.share_mode {
-                    return;
-                }
-                self.model.set_share_mode(on)
+                self.change(Some(on), |c| c.languages.share_mode, Model::set_share_mode)
             }
             Message::ExtraKeyboard(lang_id, on) => {
                 if on == self.extra_keyboards.contains(&lang_id) {
@@ -496,126 +497,88 @@ impl Component for Settings {
                 });
                 return;
             }
-            Message::ToggleKey(index) => {
-                let Some(&(key, _)) = index.and_then(|i| TOGGLE_KEYS.get(i)) else {
-                    return;
-                };
-                if key == self.model.config().shortcuts.toggle_key {
-                    return;
-                }
-                self.model.set_toggle_key(key)
-            }
-            Message::RightCtrlHanja(on) => {
-                if on == self.model.config().shortcuts.right_ctrl_hanja {
-                    return;
-                }
-                self.model.set_right_ctrl_hanja(on)
-            }
-            Message::ShiftSpaceToggle(on) => {
-                if on == self.model.config().shortcuts.shift_space_toggle {
-                    return;
-                }
-                self.model.set_shift_space_toggle(on)
-            }
-            Message::CtrlSpaceToggle(on) => {
-                if on == self.model.config().shortcuts.ctrl_space_toggle {
-                    return;
-                }
-                self.model.set_ctrl_space_toggle(on)
-            }
-            Message::CapsLockToggle(on) => {
-                if on == self.model.config().shortcuts.caps_lock_toggle {
-                    return;
-                }
-                self.model.set_caps_lock_toggle(on)
-            }
+            Message::ToggleKey(index) => self.change(
+                picked(&TOGGLE_KEYS, index),
+                |c| c.shortcuts.toggle_key,
+                Model::set_toggle_key,
+            ),
+            Message::RightCtrlHanja(on) => self.change(
+                Some(on),
+                |c| c.shortcuts.right_ctrl_hanja,
+                Model::set_right_ctrl_hanja,
+            ),
+            Message::ShiftSpaceToggle(on) => self.change(
+                Some(on),
+                |c| c.shortcuts.shift_space_toggle,
+                Model::set_shift_space_toggle,
+            ),
+            Message::CtrlSpaceToggle(on) => self.change(
+                Some(on),
+                |c| c.shortcuts.ctrl_space_toggle,
+                Model::set_ctrl_space_toggle,
+            ),
+            Message::CapsLockToggle(on) => self.change(
+                Some(on),
+                |c| c.shortcuts.caps_lock_toggle,
+                Model::set_caps_lock_toggle,
+            ),
             Message::F9Hanja(on) => {
-                if on == self.model.config().shortcuts.f9_hanja {
-                    return;
-                }
-                self.model.set_f9_hanja(on)
+                self.change(Some(on), |c| c.shortcuts.f9_hanja, Model::set_f9_hanja)
             }
             Message::ShortcutTestText(text) => {
                 self.shortcut_test_text = text;
                 return;
             }
-            Message::SwitchMode(index) => {
-                let Some(&(mode, _)) = index.and_then(|i| SWITCH_MODES.get(i)) else {
-                    return;
-                };
-                if mode == self.model.config().languages.switch {
-                    return;
-                }
-                self.model.set_switch_mode(mode)
-            }
-            Message::Backspace(index) => {
-                let Some(&(unit, _)) = index.and_then(|i| BACKSPACE.get(i)) else {
-                    return;
-                };
-                if unit == self.model.config().korean.backspace {
-                    return;
-                }
-                self.model.set_backspace(unit)
-            }
-            Message::KoreanConsonantSymbols(on) => {
-                if on == self.model.config().korean.consonant_symbols {
-                    return;
-                }
-                self.model.set_korean_consonant_symbols(on)
-            }
-            Message::JapaneseLearning(on) => {
-                if on == self.model.config().japanese.learning {
-                    return;
-                }
-                self.model.set_japanese_learning(on)
-            }
-            Message::JapaneseKanaMode(index) => {
-                let Some(&(mode, _)) = index.and_then(|i| JAPANESE_KANA_MODES.get(i)) else {
-                    return;
-                };
-                if mode == self.model.config().japanese.kana_mode {
-                    return;
-                }
-                self.model.set_japanese_kana_mode(mode)
-            }
-            Message::JapanesePunctuationStyle(index) => {
-                let Some(&(style, _)) = index.and_then(|i| JAPANESE_PUNCTUATION_STYLES.get(i))
-                else {
-                    return;
-                };
-                if style == self.model.config().japanese.punctuation_style {
-                    return;
-                }
-                self.model.set_japanese_punctuation_style(style)
-            }
-            Message::JapaneseCommitPunctuation(on) => {
-                if on == self.model.config().japanese.commit_punctuation {
-                    return;
-                }
-                self.model.set_japanese_commit_punctuation(on)
-            }
-            Message::JapaneseQuickConversionKeys(on) => {
-                if on == self.model.config().japanese.quick_conversion_keys {
-                    return;
-                }
-                self.model.set_japanese_quick_conversion_keys(on)
-            }
-            Message::ChineseLearning(on) => {
-                if on == self.model.config().chinese.learning {
-                    return;
-                }
-                self.model.set_chinese_learning(on)
-            }
-            Message::ChinesePunctuationStyle(index) => {
-                let Some(&(style, _)) = index.and_then(|i| CHINESE_PUNCTUATION_STYLES.get(i))
-                else {
-                    return;
-                };
-                if style == self.model.config().chinese.punctuation_style {
-                    return;
-                }
-                self.model.set_chinese_punctuation_style(style)
-            }
+            Message::SwitchMode(index) => self.change(
+                picked(&SWITCH_MODES, index),
+                |c| c.languages.switch,
+                Model::set_switch_mode,
+            ),
+            Message::Backspace(index) => self.change(
+                picked(&BACKSPACE, index),
+                |c| c.korean.backspace,
+                Model::set_backspace,
+            ),
+            Message::KoreanConsonantSymbols(on) => self.change(
+                Some(on),
+                |c| c.korean.consonant_symbols,
+                Model::set_korean_consonant_symbols,
+            ),
+            Message::JapaneseLearning(on) => self.change(
+                Some(on),
+                |c| c.japanese.learning,
+                Model::set_japanese_learning,
+            ),
+            Message::JapaneseKanaMode(index) => self.change(
+                picked(&JAPANESE_KANA_MODES, index),
+                |c| c.japanese.kana_mode,
+                Model::set_japanese_kana_mode,
+            ),
+            Message::JapanesePunctuationStyle(index) => self.change(
+                picked(&JAPANESE_PUNCTUATION_STYLES, index),
+                |c| c.japanese.punctuation_style,
+                Model::set_japanese_punctuation_style,
+            ),
+            Message::JapaneseCommitPunctuation(on) => self.change(
+                Some(on),
+                |c| c.japanese.commit_punctuation,
+                Model::set_japanese_commit_punctuation,
+            ),
+            Message::JapaneseQuickConversionKeys(on) => self.change(
+                Some(on),
+                |c| c.japanese.quick_conversion_keys,
+                Model::set_japanese_quick_conversion_keys,
+            ),
+            Message::ChineseLearning(on) => self.change(
+                Some(on),
+                |c| c.chinese.learning,
+                Model::set_chinese_learning,
+            ),
+            Message::ChinesePunctuationStyle(index) => self.change(
+                picked(&CHINESE_PUNCTUATION_STYLES, index),
+                |c| c.chinese.punctuation_style,
+                Model::set_chinese_punctuation_style,
+            ),
             Message::AskClearLearning => {
                 self.confirming_clear_learning = true;
                 return;
@@ -646,65 +609,51 @@ impl Component for Settings {
                 });
                 return;
             }
-            Message::IndicatorBox(on) => {
-                if on == self.model.config().appearance.indicator_box {
-                    return;
-                }
-                self.model.set_indicator_box(on)
-            }
+            Message::IndicatorBox(on) => self.change(
+                Some(on),
+                |c| c.appearance.indicator_box,
+                Model::set_indicator_box,
+            ),
             Message::IndicatorSeconds(seconds) => {
-                let Some(seconds) = seconds.filter(|s| s.is_finite()) else {
-                    return;
-                };
-                let milliseconds = (seconds.clamp(0.1, 10.0) * 1000.0).round() as u32;
-                if milliseconds == self.model.config().appearance.indicator_ms {
-                    return;
-                }
-                self.model.set_indicator_ms(milliseconds)
+                let milliseconds = seconds
+                    .filter(|seconds| seconds.is_finite())
+                    .map(|seconds| (seconds.clamp(0.1, 10.0) * 1000.0).round() as u32);
+                self.change(
+                    milliseconds,
+                    |c| c.appearance.indicator_ms,
+                    Model::set_indicator_ms,
+                )
             }
-            Message::ThemeMode(index) => {
-                let Some(&(mode, _)) = index.and_then(|i| THEME_MODES.get(i)) else {
-                    return;
-                };
-                if mode == self.model.config().appearance.theme {
-                    return;
-                }
-                self.model.set_theme(mode)
-            }
+            Message::ThemeMode(index) => self.change(
+                picked(&THEME_MODES, index),
+                |c| c.appearance.theme,
+                Model::set_theme,
+            ),
             Message::CandidatePageSize(value) => {
-                let Some(value) = value.filter(|v| v.is_finite()) else {
-                    return;
-                };
-                let size = (value.clamp(5.0, 9.0).round()) as u8;
-                if usize::from(size) == self.model.config().appearance.clamped_page_size() {
-                    return;
-                }
-                self.model.set_candidate_page_size(size)
+                let size = value
+                    .filter(|value| value.is_finite())
+                    .map(|value| value.clamp(5.0, 9.0).round() as u8);
+                self.change(
+                    size,
+                    |c| c.appearance.clamped_page_size() as u8,
+                    Model::set_candidate_page_size,
+                )
             }
-            Message::CandidateScale(index) => {
-                let Some(&(scale, _)) = index.and_then(|i| UI_SCALES.get(i)) else {
-                    return;
-                };
-                if scale == self.model.config().appearance.candidate_scale {
-                    return;
-                }
-                self.model.set_candidate_scale(scale)
-            }
-            Message::IndicatorSize(index) => {
-                let Some(&(scale, _)) = index.and_then(|i| UI_SCALES.get(i)) else {
-                    return;
-                };
-                if scale == self.model.config().appearance.indicator_size {
-                    return;
-                }
-                self.model.set_indicator_size(scale)
-            }
-            Message::HideIndicatorOnType(on) => {
-                if on == self.model.config().appearance.hide_indicator_on_type {
-                    return;
-                }
-                self.model.set_hide_indicator_on_type(on)
-            }
+            Message::CandidateScale(index) => self.change(
+                picked(&UI_SCALES, index),
+                |c| c.appearance.candidate_scale,
+                Model::set_candidate_scale,
+            ),
+            Message::IndicatorSize(index) => self.change(
+                picked(&UI_SCALES, index),
+                |c| c.appearance.indicator_size,
+                Model::set_indicator_size,
+            ),
+            Message::HideIndicatorOnType(on) => self.change(
+                Some(on),
+                |c| c.appearance.hide_indicator_on_type,
+                Model::set_hide_indicator_on_type,
+            ),
             Message::Reload => {
                 self.model.reload();
                 self.refresh_words();
@@ -748,6 +697,9 @@ impl Component for Settings {
                 return;
             }
         };
+        let Some(result) = result else {
+            return;
+        };
         self.notice = Some(match result {
             Ok(()) => self.done("저장했습니다. 실행 중인 easime에 곧 반영됩니다."),
             Err(failure) => self.failed(&failure),
@@ -787,6 +739,11 @@ impl Component for Settings {
                 SlotView::new(NavigationViewSlot::Content, self.page_view(context)),
             ])
     }
+}
+
+/// What a list shows at `index`: its value in the settings.
+fn picked<T: Copy>(choices: &[(T, &str)], index: Option<usize>) -> Option<T> {
+    Some(choices.get(index?)?.0)
 }
 
 /// Views side by side, keyed by position.
