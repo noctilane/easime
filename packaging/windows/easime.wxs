@@ -35,7 +35,7 @@
       files, in "dictionary" next to the DLL (features that can be left out);
     - the settings app (WinUI 3, settings\easime-settings.exe) with a Start menu
       entry "easime". It needs Microsoft's Windows App Runtime, which easime does
-      not redistribute (docs/decisions.md, "설정 GUI"): without it the app asks
+      not redistribute (docs/decisions.md, "Windows 설치 파일 형태"): without it the app asks
       the user to install it;
     - the terminal demo (easime-cli.exe) and the licenses.
 

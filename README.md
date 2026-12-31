@@ -4,18 +4,18 @@
 It does not sit on top of ibus, fcitx or any other input method framework.
 
 > **Early development.** The first release is [0.1.0](https://github.com/noctilane/easime/releases).
-> Everything below is built and tested by CI. People have tried only part of it: basic Korean/English typing on Fedora KDE,
-> and typing, Hanja and Japanese conversion on a real Windows PC (no problems reported, details not recorded).
+> Everything below is built and tested by CI. People have tried only part of it: Korean/English typing and Japanese conversion on Fedora KDE,
+> and Korean, Hanja and Japanese typing and the settings app on a real Windows PC (reported as working, details not recorded).
 
 ## What works
 
 | Platform | State |
 |---|---|
-| **Linux, KDE Plasma 6 (Wayland)** | Korean (Dubeolsik), Japanese (romaji to kana, word-by-word Mozc dictionary conversion), Chinese (pinyin, simplified and traditional), single-syllable Korean Hanja, a candidate popup, a language indicator, a tray icon, an expert settings window (Kirigami), `.deb` and `.rpm` packages. Korean/English typing was user-tested; the rest is tested against a fake compositor and in clean containers. |
-| **Windows** | A TSF text service for Korean, Japanese and Chinese (underlined compositions, candidate window), an installer (`setup.exe` with an MSI inside) and a WinUI 3 settings app. Tested in CI against a simulated TSF application, and the typing, Hanja and Japanese conversion tests were run on a real PC (no problems reported). The settings app, `setup.exe` on a PC without the runtime, and uninstalling have not been tried by a person. |
+| **Linux, KDE Plasma 6 (Wayland)** | Korean (Dubeolsik), Japanese (romaji to kana, word-by-word Mozc dictionary conversion), Chinese (pinyin, simplified and traditional), single-syllable Korean Hanja, a candidate popup, a language indicator, a tray icon, clipboard history (off by default), a settings window (Kirigami), `.deb` and `.rpm` packages. Tested against a fake compositor and in clean containers. |
+| **Windows** | A TSF text service for Korean, Japanese and Chinese (underlined compositions, candidate window), an installer in five languages (`setup.exe` with an MSI inside) and a WinUI 3 settings app. Tested on real Windows in CI, against a simulated application. |
 | GNOME, macOS, XWayland apps | Planned. |
 
-Japanese conversion is word by word (no clause or context conversion yet). Chinese is new and has only been tested by CI: nobody has typed it on a real desktop, and no native speaker has reviewed it. Settings-window translations other than Korean are unreviewed drafts.
+Japanese conversion is word by word (no clause or context conversion yet). Chinese is new and has only been tested by CI: nobody has typed it on a real desktop, and no native speaker has reviewed it. Translations of the settings apps and the Windows installer other than Korean are unreviewed drafts.
 See [docs/status.md](docs/status.md) for what is verified and what is not.
 
 ## Try it

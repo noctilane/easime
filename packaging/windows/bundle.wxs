@@ -10,7 +10,7 @@
 
   WHY A BUNDLE. The settings app (WinUI 3) needs Microsoft's Windows App
   Runtime. easime does not redistribute it: Microsoft's license puts duties on
-  whoever does (docs/decisions.md, "설정 GUI"). So setup.exe holds only easime's
+  whoever does (docs/decisions.md, "Windows 설치 파일 형태"). So setup.exe holds only easime's
   MSI, and when the runtime is missing it downloads Microsoft's own runtime
   installer from Microsoft (download.microsoft.com, the exact file pinned by
   size and SHA-512 below: anything else is refused) and runs it before the MSI.

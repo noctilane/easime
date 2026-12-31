@@ -31,7 +31,7 @@ serde_json = "1"
 # WinUI 3. The Windows App Runtime is not shipped with the app (its license
 # puts duties on whoever redistributes it): the app uses the runtime installed
 # from Microsoft, and windows-reactor asks the user to install it if missing
-# (docs/decisions.md, "설정 GUI").
+# (docs/decisions.md, "Windows 설치 파일 형태").
 [target.'cfg(windows)'.dependencies]
 windows-reactor = "0.100"
 # Switching easime on under another Windows language (its registration code).
