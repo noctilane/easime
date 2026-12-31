@@ -1,128 +1,223 @@
 # Windows 구현 현황
 
-기준: 2026-12-31. 한눈에 보는 현황은 [status.md](../status.md), 코어와 OS 어댑터의 경계는 [platforms.md](../platforms.md), 시험 절차는 [Windows 시험 절차서](../testing/windows.md)다.
+기준: 2026-12-31. 한눈에 보는 현황은 [status.md](../status.md), 코어와 OS 어댑터의 경계는 [platforms.md](../platforms.md), 실제 PC의 시험 절차와 결과는 [Windows 시험 절차서](../testing/windows.md)에 있다.
 
-**실제 Windows PC에서는 형님이 W1–W14를 실제 PC에서 시험해 문제가 없다고 보고했다(2026-11-09; 앱·Windows 버전·배율·사용한 설치 파일은 기록하지 않았다).** 확인한 것은 [Windows 시험 절차서](../testing/windows.md)의 입력 시험(타자, Space·Enter·숫자, 삭제, 한/영 전환과 모드 상자, 창 이동, 복사·붙여넣기, 오른쪽 Alt, 비밀번호 칸, 스토어 앱, 한자 후보창, 일본어 변환)이다. 설정 앱(W16)도 문제 없다고 보고되었다. 후보를 직접 그리는 게임(W15)과 런타임 없는 PC의 `setup.exe`(W17)는 시험하지 않았고(W17은 그런 PC를 만들기가 어렵다), 사용 중 업그레이드(W18)는 설치 중 "Files in Use" 창이 뜨고 [Ignore]를 누르면 메모장을 비롯한 타자 앱이 닫히지 않았다고 보고되었다(재시작 뒤의 상태와 제거 경로는 기록이 없다). 아래의 "CI 확인"은 GitHub Actions의 실제 Windows(빌드 26100)에서 실제 TSF와 Windows Installer를 쓰되, 응용 프로그램은 TSF 규칙을 지키는 가짜(창과 문서)로 흉내 낸 것이다. 메모장·브라우저·메신저·게임의 결과가 아니다.
+아래에서 "CI"는 GitHub Actions의 실제 Windows에서 실제 TSF와 Windows Installer를 쓰되, 응용 프로그램은 TSF 규칙을 지키는 가짜(창과 문서)로 흉내 낸 시험이다. 메모장·브라우저·메신저·게임의 결과가 아니다. "보고"는 형님이 실제 PC에서 써 보고 알려 준 것이고, 대부분 앱과 Windows 버전 같은 상세는 기록이 없다.
 
 ## 구성 요소와 상태
 
-| 구성 요소 | 구현 | CI 확인 | 실제 PC |
-|---|---|---|---|
-| 키 입력 해석(`keys`), 키 처리 파이프라인(`typing`) | 완료 | 모든 OS의 CI가 단위 시험 | W2–W5, W7–W9 문제 없음 보고 |
-| 텍스트 서비스: 한글 타자(조합·확정·삭제·전환) | 완료 | 실제 TSF + 가짜 응용 프로그램 | W1–W11 문제 없음 보고 |
-| 텍스트 서비스: 일본어(가나, Space로 사전 변환) | 완료 | 같음 | W14 문제 없음 보고(변환 품질의 세부는 기록 없음) |
-| 텍스트 서비스: 중국어 병음(간체·번체, 치는 동안 후보창) | 완료(2026-12-31) | 실제 TSF + 가짜 응용 프로그램 | 미확인([W27](../testing/windows.md)) |
-| 모드 상자(전환 때 커서 옆 `A`/`한`) | 완료 | 위치·정해진 시간 뒤 사라짐·**타자를 시작하면 즉시 사라짐**·시스템 색 | W6 문제 없음 보고. 크기는 따로 지적되어 줄였고 "축소는 정상"으로 확인됨(2026-11-09). 상자가 시간을 다 채워 남는 것은 거슬린다는 의견(2026-11-10)에 즉시 사라지게 고쳤고 잘 사라진다(W6 보강, 2026-11-11). 시스템 색은 실제 화면 미확인 |
-| 조합 밑줄(한국어 실선, 일본어 읽기 점선, 변환 대상 굵은 실선) | 완료 | 한국어 밑줄을 응용 프로그램 경로로 읽음 | W1·W14 문제 없음 보고 |
-| 후보창(한국어 한자, 일본어 변환) | 완료 | 위치·변환 밑줄·숫자 선택·마우스 클릭 확정 | W13·W14 문제 없음 보고. 크기는 따로 지적되어 줄였음(위와 같음). 마우스 클릭은 2026-12-18 [W25](../testing/windows.md) 해결 보고 |
-| 후보를 직접 그리는 앱에 넘기는 TSF UI 요소 | 완료 | 직접 그리겠다고 답하는 가짜 앱(목록 읽기·`SetSelection`/`Finalize`/`Abort`) | 미시험(W15) |
-| TSF 등록(COM 클래스, 프로필 하나, 스토어 앱 범주) | 완료 | 등록 → 레지스트리·TSF 기록 → 제거 | 켜서 쳤다(W1). 스토어 앱(W12) 문제 없음 보고. Windows 설정 화면의 표시와 작업 표시줄의 언어 표시는 기록 없음 |
-| MSI(WiX 5): 설치·사용자 켜기·제거·업그레이드·사용 중 프로그램 | 완료 | 전 과정 무인 시험 | 설치해서 입력까지 했다. 쓰는 중인 프로그램이 있으면 설치 중 "Files in Use" 창이 뜨고, [Ignore]를 누르면 프로그램이 닫히지 않는다(W18 보고). 창의 문구는 Windows Installer 기본값이라 닫기를 권한다 |
-| `setup.exe`(번들): 런타임이 없을 때 Microsoft에서 받기 | 완료 | 런타임이 없는 새 러너 | 미시험(W17, 런타임 없는 PC를 만들기 어려움) |
-| WinUI 3 설정 앱(Rust + windows-reactor) | 완료 | 5개 언어로 열고 UI 자동화로 읽고 저장 | W16 문제 없음 보고(상세 미기록). 창 왼쪽의 메뉴(햄버거) 버튼을 누르면 화면이 깨진다는 보고(2026-11-10)에 버튼을 숨겼다(목록은 늘 펼쳐져 있어 쓸모가 없었다). 의도대로 없어졌다(W16, 2026-11-11) |
-| 사용자 언어 아래에도 보이게 하는 등록(켜는 것은 한국어 아래뿐) | 완료(2026-11-09) | 설치 시험: 사용자 언어 아래 등록, 한국어만 켜짐, 어떤 프로그램도 서비스를 시작하지 않음, 제거하면 모두 사라짐 | **일본어 언어 아래에서도 easime가 보인다**(2026-11-10 회사 PC 보고) |
-| 일본어 사전(Mozc) 설치와 찾기 | 완료 | 설치된 앱이 사전을 찾음 | 변환이 되었다(W14) |
-| 상시 모드 확인 경로: 작업 표시줄 알림 영역의 입력 모드 단추(`langbar`) | 완료(2026-11-09, 2026-11-10에 글자 크기와 오른쪽 클릭 메뉴를 고침) | 실제 TSF의 언어 바 관리자에서 항목·스타일·아이콘·글자·툴팁·클릭·메뉴·전환 따라가기, 글자 잉크의 크기·중심 측정(A·한·あ, 16~32px), 오른쪽 클릭으로 팝업 메뉴가 열렸다 닫힘(러너의 화면에 메뉴 창이 실제로 떴다는 것을 로그로 확인했다. 팝업이 열리면 포커스를 가져가 쓰던 글자가 확정되므로 시험은 글자를 잃지 않았는지만 본다) | 단추는 **보인다**(2026-11-10). 처음 만든 것은 글자가 작았고 오른쪽 클릭으로 설정에 들어갈 수 없었다. 둘 다 고쳤고 문제 없다고 보고되었다(W19, 2026-11-11) |
-| 옵션 진입: 시스템 설정 화면·옛 입력 언어 창이 부르는 `ITfFnConfigure`(서비스가 이름에 답하고 `Show`가 설정 앱을 연다) | 완료(2026-11-10) | 등록된 DLL을 Windows가 하는 방식(클래스 ID로 만들어 인터페이스를 물음)으로 만들어 이름 `easime`에 답하고, 설정 앱이 없으면 `Show`가 실패를 알림 | 2026-11-10 "설정 화면으로는 들어갈 수 없다" 보고에 만들었다. Windows 설정 화면은 옵션 단추를 보여 주지 않았다(W21, 2026-11-11). 구현은 남겨 두고(옛 입력 언어 창이 쓸 수 있다), 설정 앱은 트레이 메뉴와 시작 메뉴로 연다 |
-| 32비트 프로그램용 DLL(`easime_tsf32.dll`, 같은 crate를 `i686-pc-windows-msvc`로 빌드) | 완료(2026-11-11) | 32비트 프로세스로 돌린 crate 시험 전부(등록, COM, 한글·일본어 타자, 조합을 끝내는 앱)와 설치 시험(32비트 뷰에 등록·제거, 32비트 PowerShell이 `easime_tsf32.dll`에서 서비스를 얻음) | 회사 메신저에서 입력된다고 보고([W23](../testing/windows.md)) |
-| 응용 프로그램 사이 모드 공유 | 완료(2026-12-22) | 포터블 패킹·`Typist` 동기화 단위 시험 | 미확인 |
-| 옛 인터페이스 프로그램(Excel)에서 Windows 키보드 자동 전환(`keyboard`) | 완료(2026-12-31) | 규칙은 단위 시험, 옮기기는 실제 TSF의 프로필 관리자 | 미확인([W26](../testing/windows.md)) |
-| 후보창 마우스 선택(`ITfCandidateListUIElementBehavior`) | 완료(2026-12-18) | 자체 창 클릭 확정 + TSF UI 요소 `SetSelection`/`Finalize`/`Abort` | 2026-12-18 [W25](../testing/windows.md) 해결 보고 |
-| 시스템 색·강조색·고대비 연동(모드 상자·후보창) | 완료(2026-12-18) | Windows `system_palette()` 대비 4.5:1 검증 + TSF 렌더 컴파일 | 미확인 |
+모두 구현되어 있다. W 번호는 시험 번호다.
+
+| 구성 요소 | CI | 실제 PC |
+|---|---|---|
+| 키 입력 해석(`keys`), 키 처리(`typing`) | 모든 OS에서 단위 시험 | W2–W5, W7–W9 문제 없음 보고 |
+| 한국어 타자(조합·확정·삭제·전환) | 가짜 응용 프로그램 | W1–W11 문제 없음 보고 |
+| 일본어(가나, Space로 사전 변환) | 가짜 응용 프로그램 | W14 문제 없음 보고 |
+| 중국어 병음(간체·번체, 치는 동안 후보창) | 가짜 응용 프로그램 | W27 대기 |
+| 한국어 한자 후보창 | 위치·밑줄·숫자 선택 | W13 문제 없음 보고 |
+| 한국어 자음 기호(자음 뒤 한자 키) | 가짜 응용 프로그램(오른쪽 Ctrl 탭으로 열어 고르기) | W13 실패 보고 뒤 고침, 재확인 대기 |
+| 오른쪽 Ctrl 단독 탭으로 한자·기호 열기 | 가짜 응용 프로그램 | 미확인 |
+| 후보창 마우스 클릭 | 자체 창 클릭 | W25 해결 보고 |
+| 후보를 직접 그리는 앱에 넘기는 TSF UI 요소 | 직접 그리겠다고 답하는 가짜 앱 | 시험하지 않음(W15) |
+| 조합 밑줄 | 응용 프로그램 쪽에서 밑줄을 읽음 | W1·W14 문제 없음 보고 |
+| 모드 상자 | 위치, 시간이 지나거나 타자를 시작하면 사라짐 | W6 문제 없음 보고 |
+| 모드 상자·후보창의 시스템 색·강조색·고대비 | 색 대비 4.5:1 이상 | 미확인 |
+| 작업 표시줄의 입력 모드 단추 | 항목·글자·툴팁·클릭·메뉴·전환 따라가기 | W19 문제 없음 보고 |
+| Windows 설정의 옵션 진입(`ITfFnConfigure`) | 서비스가 답하는지 | Windows가 옵션 단추를 보이지 않는다(W21) |
+| 옛 인터페이스 프로그램(Excel): 한국어 | 가짜 응용 프로그램 | W22 정상 보고 |
+| 옛 인터페이스 프로그램: 일본어 읽기를 easime 창에 표시 | 가짜 응용 프로그램 | W24 해결 보고 |
+| 옛 인터페이스 프로그램: Windows 키보드 자동 전환 | 규칙 단위 시험, 실제 TSF의 프로필 관리자로 한국어 ↔ 일본어 | W26 대기 |
+| 응용 프로그램 사이 입력 언어 공유 | 단위 시험, 가짜 응용 프로그램 | 미확인(W10) |
+| 32비트 프로그램용 DLL | crate 시험을 32비트로 실행, 설치 시험 | W23 정상 보고(메신저가 32비트인지는 미확인) |
+| TSF 등록, 스토어 앱 범주 | 등록 → 레지스트리·TSF 기록 → 제거 | W1·W12 문제 없음 보고 |
+| MSI | 설치·업그레이드·제거 전 과정(무인) | 설치해서 입력까지 함, W18은 일부만 확인 |
+| `setup.exe` | 런타임이 없는 새 러너 | 런타임 없는 PC는 시험하지 않음(W17) |
+| 설정 앱 | 5개 언어로 열고 UI 자동화로 읽고 저장 | W16 문제 없음 보고. 그 뒤에 넣은 고급 설정은 미확인 |
 
 ## 어떻게 동작하는가
 
-- **프로세스 구조**: 텍스트 서비스 DLL(`easime_tsf.dll`, `frontend-tsf`의 cdylib, 64비트)이 응용 프로그램마다 로드되고, 코어(`ime-session` 등)는 그 DLL에 정적으로 링크된다. 프로세스마다 `Session`이 하나지만 세션 내 공유 메모리(`shared_mode`, `Local\easime-input-mode-v1`)로 현재 언어와 마지막 언어를 공유한다(실제 PC 확인 전; AppContainer 등에서 접근이 거부되면 앱별 모드로 동작).
-- **프로필 하나**(사용자 결정, [decisions.md](../decisions.md)): 한국어 아래 `easime` 하나만 등록하고, 그 안에서 한/영 키가 Linux와 같은 방식으로 언어를 바꾼다(기본은 영어와 마지막 언어 사이, 설정에서 순환, Shift와 함께면 순환의 다음 언어). 순환은 `profiles::effective_config`가 설정에서 만들고, 타자가 되는 언어(`profiles::TYPEABLE`: 한국어, 일본어, 중국어 간체·번체)만 넣는다. 비면 한국어, 사용자가 일부러 하나도 고르지 않았으면 영어만이다. 작업 표시줄의 Windows 언어 표시는 일본어를 쳐도 한국어로 남는다.
-- **키 처리**: TSF는 키를 가져갈지 먼저 묻는다(`OnTestKeyDown`). `typing::Typist`(Windows API 없음)가 `OnTestKeyDown`과 `OnKeyDown`에 답하며, 물었을 때 "가져간다"고 한 키만 먹는다는 것(정확히 일치)을 모든 키 종류·상태로 시험한다. 이를 위해 엔진에 부작용 없이 답하는 `InputEngine::wants_key`(이 키가 내 일인가)와 `takes_key`(이 키를 먹는가, 정확함)를 두었다(`ime_core::contract`가 모든 엔진을 시험). **조합을 끝내고 응용 프로그램에 넘길 키**(음절 뒤의 Space·Enter·숫자·단축키)는 묻는 단계(`OnTestKeyDown`)에서 조합을 확정하고 "안 가져간다"고 답한다(2026-12-04, `Typist::finishes_composition`). 가져간다고 답한 뒤 `OnKeyDown`에서 넘기면 옛 입력기 인터페이스를 쓰는 프로그램에서 그 키가 사라지기 때문이다(아래 "Excel과 Windows 키보드 언어"). TSF 쪽(`service.rs`)은 `Typist`의 계획(`Step`)을 편집 세션 안에서 TSF 조합으로 문서에 쓴다. 조합은 커서에서 시작해 글자를 바꿔 쓰고, 확정할 글자는 조합에 쓴 뒤 조합을 끝낸다. 포커스가 옮겨 가거나 응용 프로그램이 조합을 끝내면 거기서 끝내고 엔진의 사본만 버린다.
-- **전환 키**: 한/영 키(누르고 있어도 한 번), 오른쪽 Alt 단독 탭. Shift를 누른 채면 순환의 다음 언어(Shift와 오른쪽 Alt 탭도 되며, Windows 자체의 Alt+Shift 입력 언어 전환 단축키와 겹칠 수 있는지는 실제 PC에서 확인하지 않았다). TSF는 먹은 키를 나중에 다시 보낼 수 없으므로, 오른쪽 Alt 누름은 응용 프로그램에 그대로 가고 탭의 뗌에서만 전환하며 그 뗌을 먹는다. Ctrl 또는 Win이 함께 눌린 오른쪽 Alt(AltGr)는 전환으로 보지 않는다. 오른쪽 Ctrl 단독 탭은 설정(`[shortcuts] right_ctrl_hanja`, 기본 켬)에 따라 한자/기호 후보를 열며, Ctrl 누름과 뗌은 먹지 않아 조합키 단축키가 그대로 동작한다(실제 PC 확인 전).
-- **응용 프로그램이 정한 것을 따른다**: 문맥에 "키보드 비활성"(비밀번호 칸)이나 "빈 문맥"(웹 페이지 본문)이 걸려 있으면 전환 키를 포함해 모든 키를 응용 프로그램에 넘긴다. `VK_PACKET`(유니코드 글자로 보내는 키: 원격 데스크톱, 비밀번호 관리자 등)은 키 위치로 읽지 않고, 스캔 코드 없이 온 글자·숫자 키는 가상 키로 읽는다. 문서가 편집을 거부하면 먹으려던 키를 돌려준다.
-- **설정**: 설정 파일은 실행 중에도 따른다(`ConfigReloader`, 키·포커스 같은 일이 있을 때 파일 시각을 한 번 본다). 설정·로그·사전 경로는 `Os`를 인자로 받는 하나의 코드다.
-- **오류 처리**: 항목마다 패닉을 잡아 키를 통과시키고 `%LOCALAPPDATA%\easime\easime.log`에 남긴다(`dll` 빌드 프로필은 abort가 아니라 unwind). `EASIME_LOG_KEYS=1`이면 모든 키를 기록한다. 로그는 1MB를 넘으면 `easime.log.old`로 옮긴다.
+- **프로세스 구조**: 텍스트 서비스 DLL(`frontend-tsf`의 cdylib. 64비트 `easime_tsf.dll`, 32비트 프로그램용 `easime_tsf32.dll`)이 응용 프로그램마다 로드되고, 코어(`ime-session` 등)는 그 DLL에 정적으로 링크된다. 그래서 `Session`은 프로세스마다 하나다.
+- **앱 사이 입력 언어 공유**(2026-12-22 결정, 기본 켬): 현재 언어와 마지막 언어를 세션 내 공유 메모리(`shared_mode`, `Local\easime-input-mode-v1`)에 둔다. 다른 앱에서 바꾼 언어는 포커스가 옮겨 오거나 다음 키를 칠 때 따르며, 조합 중에는 바꾸지 않고 모드 상자도 띄우지 않는다. 공유 메모리를 열 수 없는 앱(예: AppContainer가 막는 경우)이나 설정에서 끈 경우에는 앱마다 따로다.
+- **프로필 하나**(사용자 결정, [decisions.md](../decisions.md)): Windows에는 `easime` 하나로 보이고, 그 안에서 전환 키가 Linux와 같은 방식으로 언어를 바꾼다. 순환은 `profiles::effective_config`가 설정에서 만들고, 타자가 되는 언어(`profiles::TYPEABLE`: 한국어, 일본어, 중국어 간체·번체)만 넣는다. 비면 한국어, 사용자가 일부러 하나도 고르지 않았으면 영어만이다. 작업 표시줄의 Windows 언어 표시는 일본어를 쳐도 한국어로 남는다(키보드 자동 전환이 일어난 프로그램은 예외).
+- **키 처리**: TSF는 키를 가져갈지 먼저 묻는다(`OnTestKeyDown`). `typing::Typist`(Windows API 없음)가 `OnTestKeyDown`과 `OnKeyDown`에 답하며, "가져간다"고 한 키만 정확히 먹는다. 엔진은 부작용 없이 답하는 `InputEngine::wants_key`(이 키가 내 일인가)와 `takes_key`(이 키를 먹는가)를 갖고, `ime_core::contract`가 모든 엔진을 시험한다. TSF 쪽(`service.rs`)은 `Typist`의 계획(`Step`)을 편집 세션 안에서 문서에 쓴다.
+- **조합을 끝내고 응용 프로그램에 넘길 키**(음절 뒤의 Space·Enter·숫자·단축키): 묻는 단계에서 조합을 확정하고 "안 가져간다"고 답한다(`Typist::finishes_composition`). 가져간다고 답한 뒤 `OnKeyDown`에서 넘기면 옛 입력기 인터페이스를 쓰는 프로그램에서 그 키가 사라진다(W22, 2026-12-04).
+- **조합이 바깥에서 끝날 때**: 포커스가 옮겨 가거나 응용 프로그램이 조합을 끝내면 문서의 글자는 그대로 두고 엔진의 사본만 버린다. 커서는 글자 뒤로 옮겨 다음 입력이 덮어쓰지 않게 한다. 문서가 편집을 거부하면 먹으려던 키를 응용 프로그램에 돌려준다.
+- **전환 키**: 한/영 키(누르고 있어도 한 번)와 오른쪽 Alt 단독 탭. Shift를 누른 채면 순환의 다음 언어다. TSF는 먹은 키를 나중에 다시 보낼 수 없으므로 오른쪽 Alt의 누름은 응용 프로그램에 그대로 가고 탭의 뗌만 먹는다. Ctrl 또는 Win이 함께 눌린 오른쪽 Alt(AltGr)는 전환이 아니다. 설정에서 Shift+Space, Ctrl+Space, Caps Lock도 켤 수 있다.
+- **오른쪽 Ctrl 단독 탭**(`[shortcuts] right_ctrl_hanja`, 기본 켬): 한자·기호 후보를 연다. Ctrl의 누름과 뗌은 먹지 않으므로 Ctrl 단축키는 그대로다.
+- **응용 프로그램이 정한 것을 따른다**: 문맥에 "키보드 비활성"(비밀번호 칸)이나 "빈 문맥"(웹 페이지 본문)이 걸려 있으면 전환 키를 포함해 모든 키를 넘긴다. `VK_PACKET`(유니코드 글자로 보내는 키: 원격 데스크톱, 비밀번호 관리자 등)은 키 위치로 읽지 않고, 스캔 코드 없이 온 글자·숫자 키는 가상 키로 읽는다.
+- **설정**: 설정 파일은 실행 중에도 따른다(`ConfigReloader`, 키·포커스 같은 일이 있을 때 최대 2초에 한 번 파일 시각을 본다). 설정·로그·사전 경로는 `Os`를 인자로 받는 하나의 코드다.
+- **사전**: DLL 옆 `dictionary` 폴더(그 앞에 사용자 폴더)를 첫 변환 때 읽기 전용 메모리 매핑으로 연다.
+- **패닉**: 항목마다 잡아 키를 통과시키고 로그에 남긴다. 그래서 `dll` 빌드 프로필은 abort가 아니라 unwind다.
 
 ## 화면에 나오는 것
 
-- **모드 상자**(`indicator`, 위치 규칙은 포터블 `placement`): 한/영 전환(사용자 조작) 직후 커서 바로 아래에 `A`/`한` 상자가 설정한 시간(기본 1초) 동안 나타났다 사라지고, 그 전에 전환 키·보조 키가 아닌 키로 타자를 시작하면 바로 사라진다(2026-11-10 사용자 요청). `GetGlyphIndicesW`로 글꼴에 글자가 없으면 `Segoe UI`로 `KO`/`JA`/`SC`/`TC`를 대신 그린다. `appearance.indicator_box`·`indicator_ms`를 Linux와 같이 따르고, 포커스만으로는 뜨지 않으며 포커스를 가져가지 않는다. 위치는 TSF `GetTextExt`, 없으면 시스템 캐럿이다. 둘 다 모르는 프로그램(자체 캐럿을 그리는 앱)에서는 엉뚱한 곳에 띄우지 않고 표시하지 않는다(로그에 한 번 남김). UI 요소만 허용하는 응용 프로그램(`TF_TMF_UIELEMENTENABLEDONLY`)에서도 띄우지 않는다. 시스템 밝기·강조색·고대비(`theme`)를 따르도록 구현했고(고대비에서는 불투명, 일반에서는 기존 반투명 유지, 4.5:1 대비 보장), 실제 화면 확인이 남았다. 크기는 96dpi 기준 32px에 화면 배율(per-monitor DPI 스레드에서는 커서가 있는 모니터의 `GetDpiForMonitor`, `dpi_at`)을 곱한다(실제 PC 피드백으로 48px에서 줄임, 2026-11-09: 150% 배율에서 72px는 과했다).
-- **조합 밑줄**(`marks`가 구간을, `display`가 TSF 표시 속성을 맡는다): 색은 응용 프로그램이 정한다. 확정된 글자에는 남지 않는다.
-- **후보창**(`candidate`, 내용은 포터블 `page`): 변환 중에 커서 바로 아래(자리가 없으면 위)에 Linux와 같은 구성(읽기, 1–9 번호와 선택 표시 `>`·배경, 쪽과 키 안내)으로 뜬다. 한국어는 Malgun Gothic, 일본어는 Yu Gothic UI, 중국어는 간체 Microsoft YaHei UI·번체 Microsoft JhengHei UI. 글꼴은 언어나 배율이 바뀔 때만 새로 만들고, 화면 밖에서 다 그린 뒤 옮긴다(중국어는 키마다 다시 그리므로 깜박이지 않게, 2026-12-31). 커서 위치를 모르면 앞 창의 왼쪽 위에 띄우고, 그래도 띄울 수 없으면 변환을 되돌린다. 쪽은 어느 OS에서나 9개씩이다. 크기는 96dpi 기준 폭 260px 이상(긴 후보는 720px까지)·행 28px·후보 글자 18px에 커서 모니터의 배율(`dpi_at`)을 곱한다. Linux 후보창(폭 400px 이상, 행 34px, 후보 글자 23px)보다 작게 한 것은 실제 PC 피드백(2026-11-09, 배율 125~150%에서 과하게 큼)에 따른 것이다. 폭을 넘어 잘린 선택 후보 전체와 1회 알림(`CandidateNotice`)은 안내 줄 위에 줄바꿈으로 보이며, 후보 없는 알림(`NoCandidates`)은 빈 TSF UI 요소를 등록하지 않고 자체 창으로만 띄운다(실제 화면 확인 전). 시스템 밝기·강조색·고대비(`theme`)를 따르며(`WS_BORDER`를 빼고 테마 테두리만 그려 이중 테두리 없음, 실제 화면 확인 전), 마우스 휠(`WM_MOUSEWHEEL`)로 쪽을 넘기고 후보 줄을 마우스로 누르면(`WM_LBUTTONUP`, `WM_MOUSEACTIVATE`로 포커스 유지) Enter와 같이 즉시 확정한다(2026-12-18 [W25](../testing/windows.md) 해결 보고).
-- **TSF UI 요소**(`element`): 전체 화면 게임처럼 후보를 직접 그리는 응용 프로그램에는 `ITfCandidateListUIElement`와 `ITfCandidateListUIElementBehavior`로 목록을 넘기고 easime 창은 띄우지 않는다. 후보가 생길 때 TSF에 알리고, 선택·쪽이 바뀔 때마다 알리며, 응용 프로그램이 부르는 `SetSelection`·`Finalize`·`Abort`에 따라 선택 이동·확정·취소로 답한다. 응용 프로그램이 쪽을 바꾸는 것(`SetPageIndex`)은 지원하지 않는다(쪽은 1–9 숫자 키와 같다).
-- **입력 모드 알리기와 중간 글자**(`mode`, `service`의 `publish_mode`·`settle_selection`, 2026-11-11): 언어를 조합하는 동안 스레드의 키보드 열림 상태(`GUID_COMPARTMENT_KEYBOARD_OPENCLOSE`)를 1, 변환 모드(`GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION`)를 native로, 영어에서는 닫힘·영숫자로 알린다(시작할 때, 언어가 바뀔 때, 누가 닫아 놓았으면 키를 조합하기 직전에 다시). 조합 중인 한글 한 음절은 선택 영역이 그 글자를 덮는 **중간 글자**(`fInterimChar`)로 둔다. Microsoft 한국어 입력기와 공개 한글 입력기(NavilIME)가 쓰는 방식이다. 이유: Excel의 셀처럼 옛 입력기 인터페이스(IMM32)를 쓰는 프로그램은 Windows의 통역 계층을 거쳐 easime를 만나는데, 그 계층은 키보드가 닫힌 상태의 조합을 끝내 버린다(공개된 재구현인 ReactOS `msctfime`의 `OnSetOpenStatus`). easime는 열림을 알린 적이 없어 키마다 조합이 끝났고 자모가 낱개로 남았다. 응용 프로그램이 조합을 끝내면 그 글자는 확정된 글자이고(다른 한글 입력기와 같다) 커서를 글자 뒤로 옮겨 다음 입력이 그 글자를 덮어쓰지 않게 한다. 2026-11-11에 먼저 시도한 "끝난 음절을 다음 키에서 이어 받기"는 실제 Excel에서 통하지 않아 뺐다(그런 문서는 조합이 끝나면 글자를 들고 있지 않다). 변환 모드는 native 한 가지만 쓴다(전각·가타카나 플래그는 한국어 키보드 아래에서 다른 뜻이다). 프로그램이 이 값을 바꿔 easime의 언어를 바꾸는 것(Excel의 데이터 유효성 IME 모드)은 따르지 않는다. 실제 Excel 결과는 [W22](../testing/windows.md). **일본어 키보드 아래(2026-12-03)**: 같은 숫자가 일본어 키보드에서는 다른 뜻이다(native만 있으면 가나 키로 치는 반각 가타카나). 그래서 활성 키보드가 어느 언어 아래의 easime인지(`GetActiveProfile`)를 보고, 일본어 아래이면 일본어 입력기와 같은 값(Mozc: 영어는 roman, 그 밖은 native·full shape·roman)을 알린다. 중간 글자는 한국어 키보드 아래에서만 쓴다. 한국어 아래의 easime로는 Excel 같은 IMM32 프로그램에서 일본어 읽기가 키마다 끝나는 것으로 보인다(여러 글자 읽기는 중간 글자가 될 수 없다).
-- **Excel과 Windows 키보드 언어**(2026-12-04, 2026-12-18 [W24](../testing/windows.md) 해결 보고). Excel의 셀은 옛 입력기 인터페이스(IMM32)를 쓰고 Windows의 다리(transitory 문서)를 거쳐 easime에 닿는다. 그 다리는 easime가 Windows의 어느 언어 아래에서 선택되었는지에 따라 다르게 움직인다. 근거는 Microsoft 문서, 공개 입력기(Mozc, Microsoft SampleIME, saenaru, NavilIME, Weasel)의 소스, 다리를 다시 구현한 ReactOS이며, ReactOS는 실제 Windows의 동작을 보증하지 않는다. 코드는 가져오지 않았다(NavilIME·Weasel·ReactOS는 GPL 계열).
-  - **일본어 키보드에서 영어가 반각 가타카나로**: 일본어 자판은 가상 키 0x15(`VK_KANA`)의 토글이 켜져 있으면 글자 키를 반각 가타카나로 만든다(가나 잠금). 같은 번호가 `VK_HANGUL`이고, 한국어 키보드에서는 Windows가 한글 모드(native)일 때 이 토글을 켠다(ReactOS의 `UserSetImeConversionKeyState`에서 확인, 실제 Windows는 추정). 토글은 스레드의 것이라 키보드를 일본어로 바꿔도 남고, easime가 영어에서 그대로 넘긴 키가 가타카나가 된다. 한국어·일본어 모드는 easime가 스캔 코드로 읽으므로 영향이 없다. **고침**: 일본어 키보드에서는 키를 응용 프로그램에 맡기기 전에 스레드의 가나 잠금을 끈다(`mode::kana_locked`, `service`의 `release_kana_lock`). Mozc가 키마다 하는 일이다. 시스템 설정은 바꾸지 않는다.
-  - **일본어 키보드에서 한글 뒤 첫 Space가 사라짐**: 위 "키 처리"의 고침. saenaru·NavilIME·Microsoft SampleIME가 같은 방식이고, 가져간다고 답한 뒤 넘기는 구현은 찾지 못했다. 한국어 키보드에서 되던 이유는 확인하지 못했다.
-  - **한국어 키보드에서 일본어가 `nいhおn`으로**: 중간 글자가 아닌 조합이 키마다 끝난다(중간 글자로 두는 한글은 된다). 다리가 끝내는지 Excel이 끝내는지는 모른다(W24의 로그와 실행 창 시험으로 가린다). 조합이 끝나면 그 글자는 문서에 확정된 글자로 남고 transitory 문서에서는 되읽을 수 없어 이어 받을 수 없다(`224efc0`의 실패). **고침**(2026-12-04 결정, [decisions.md](../decisions.md)): 옛 IMM32 다리(CUAS) 문서(`mode::Document::LegacyBridge`) + 한국어 키보드에서 한국어가 아닌 언어는 **조합을 문서에 쓰지 않는다**(`mode::composes_outside`, `typing::plan_outside`). Chrome·Edge·VS Code·Windows Terminal·Edit/RichEdit 같은 TSF 프로그램도 `TF_SS_TRANSITORY`를 켜므로(`2026-12-18` 보고, [W24](../testing/windows.md)), `TF_SS_TRANSITORY` 하나만 보지 않고 `GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT`와 `ITfDocumentMgr`의 CUAS 플래그(`{A94C5FD2-C471-4031-9546-709C17300CB9}`)로 실제 CUAS 문서만 골라낸다. 읽기는 후보창과 같은 easime 창에 보이고(후보가 없을 때는 읽기 한 줄), 확정할 때는 임시 조합을 열어 글자를 쓴 뒤 `ITfComposition::ShiftStart`로 확정 문자를 조합 밖으로 밀어내고 `EndComposition`으로 닫는다(`StartComposition`이 실패하거나 즉시 끝나면 `InsertTextAtSelection`으로 직접 넣는다; `EditSession`의 단계별 오류와 종료된 조합 복구도 함께 처리한다). 포커스가 옮겨 가면 창에 보이던 것을 그 문서에 쓴다. 한계: CUAS 프로그램에서는 조합 글자가 셀 안에 밑줄로 보이지 않는다. 커서 위치를 알 수 없으면 창은 앞 창의 왼쪽 위에 뜬다. 마우스로 다른 셀을 눌러도 포커스가 바뀌었다고 알려 오지 않으면 읽기는 남아 다음 키에 이어진다. 2026-12-18 실제 PC 시험에서 [W24](../testing/windows.md) 해결과 Excel 외 프로그램의 네이티브 입력이 보고되었다.
-  - **Windows 키보드 자동 전환**(2026-12-31, `keyboard`가 규칙, `switcher`·`service::fit_keyboard`가 호출; 실제 Excel은 [W26](../testing/windows.md) 대기). 다리 문서에서 언어를 고르거나 그런 문서로 들어가면, 그 언어의 Windows 키보드 아래에 있는 easime로 옮겨(일본어 → 0411, 간체 → 0804, 번체 → 0404, 한국어 → 0412; 켠 중국어가 하나면 간체·번체 모두 그것) 프로그램이 셀 안에서 조합하게 한다. 위의 창 표시는 폴백으로 남는다.
-    - **사용자가 켠 것만 쓴다**: 설정 앱의 언어 → 고급 설정 "문서 안에 바로 입력하기"가 그 언어 아래의 easime를 켜고 끈다(`registration::set_extra_keyboard`). 켜져 있지 않으면 아무것도 바꾸지 않고 창을 쓴다. 켜면 Windows 언어 목록에 그 언어가 더해질 수 있다. 새 빌드를 설치해도 켠 것은 남는다.
-    - **사용자를 거스르지 않는다**: 사용자가 Win+Space로 직접 고른 키보드는 easime에서 다른 언어를 고르거나 프로그램에 다시 들어올 때까지 그대로 둔다. Windows가 옮겨 주지 않으면 두 번만 해 보고 그만둔다. TSF 프로그램(메모장, 브라우저, Word)에서는 옮기지 않는다.
-    - **글자를 잃지 않는다**: 조합 중에는 옮기지 않고 조합이 끝난 뒤에 옮긴다. 옮기는 동안 서비스가 멈췄다 다시 시작하므로 지금 언어와 마지막 언어, 그리고 모드 상자를 띄울 일을 넘겨준다(3초 안의 시작에만). 상자는 새로 시작한 서비스가 띄운다.
-    - 옮기면 작업 표시줄의 Windows 언어 표시도 그 언어로 바뀐다. 한국어 키보드의 하드웨어 배열과 日本語 키보드의 배열이 다를 수 있는데 easime는 글자 키를 스캔 코드로 읽는다. 영어에서 응용 프로그램에 그대로 넘긴 기호 키가 Windows 배열을 따르는지는 W26에서 본다.
-- **진단 줄**(2026-12-04, 키와 글자는 적지 않는다): `keyboard: 0412 -> 0411 for Japanese`(자동 전환과 그 다음 줄의 Windows 답), `keyboard: easime is not switched on under the Windows language of …; staying under …`(켜지 않아 창 표시로 남음, 한 번만), `input mode (언제, #n): open 이전 -> 요청, conversion 이전 -> 요청 (Windows now says …); keyboard LANGID, typing 언어`(값은 16진수, 읽지 못하면 `unread`, 바뀔 때만), `input mode: the kana lock was on under the Japanese keyboard; turned off (#n)`, `the application ended the composition (#n: 언제; document: 종류; keyboard …; typing …; n units composed)`(언제는 easime가 문서를 고치는 중·키를 처리하는 중·키 사이), `keys: a key of the program's finished the composition while easime was asked about it`. 같은 종류의 줄은 처음 10번과 그 뒤 횟수가 두 배가 될 때만 적는다. 이전의 `the keyboard had been closed under easime; opened again`은 닫힘이 아닌 변화에도 나와서 없앴다.
-- **입력 모드 단추**(`langbar`, 2026-11-09): 작업 표시줄의 알림 영역에 지금 언어의 글자(`A`, `한`, `あ`, `中`)가 둥근 배지 위에 보이고(배경·테두리·글자는 `SystemUsesLightTheme`·고대비를 따름, GDI로 그린 알파 아이콘, 실제 테마 화면 확인 전), 가리키면 `easime: 한국어` 같은 설명이 뜬다. TSF의 언어 바 항목(`GUID_LBI_INPUTMODE`, 스타일 `TF_LBI_STYLE_SHOWNINTRAY`)이고, 텍스트 서비스가 `GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT` 범주를 등록해 Windows가 트레이에 보일 수 있게 한다. **왼쪽 클릭은 전환 키와 같은 동작**(기본은 영어와 마지막 언어 사이)이고, **오른쪽 클릭 메뉴**에는 켠 언어(지금 언어에 표시)와 "easime 설정…"(설치 폴더의 `settings\easime-settings.exe`를 연다)이 있다. 푸시 단추(`TF_LBI_STYLE_BTN_BUTTON`)에는 Windows가 메뉴를 띄워 주지 않고 오른쪽 클릭을 `OnClick(TF_LBI_CLK_RIGHT)`로만 넘기므로 메뉴는 단추가 직접 띄운다(`TrackPopupMenu`, 같은 줄들을 `InitMenu`에도 준다). 처음에는 `InitMenu`만 만들어 두어 메뉴를 열 수 없었다(2026-11-10 회사 PC 보고). 모든 클릭은 로그에 `language bar: click …`로 남는다. 글자는 그려 본 잉크의 범위를 재서 칸의 0.8(가로는 0.88)까지 키우고 가운데로 옮긴다(처음에는 고정 비율이라 작았다, 2026-11-10 보고). 클릭은 키가 아니므로 서비스가 조합 중인 글자를 문서에서 먼저 확정한 뒤 언어를 바꾼다. 키로 바꾸거나 설정이 바뀌거나 다른 앱에서 공유 모드가 바뀌면(포커스 이동·유휴 키 확인 시) 따라간다. **실제 Windows 작업 표시줄이 이 항목을 보이는지는 CI로 알 수 없다**(Windows가 서드파티 입력 모드 항목을 숨기거나 위치를 바꿀 수 있다): W19.
+크기는 96dpi 기준이며 화면 배율(per-monitor DPI 스레드에서는 커서가 있는 모니터의 값)과 설정의 크기(작게 0.85, 보통 1, 크게 1.25)를 곱한다. Linux보다 작게 잡은 것은 배율이 곱해져 125–150%에서 과하게 크다는 실제 PC 보고 때문이다(2026-11-09, 줄인 뒤 정상 보고). 테마는 시스템의 밝기·강조색·고대비를 따르거나 설정에서 고른다.
+
+- **모드 상자**(`indicator`, 32px): 사용자가 언어를 바꾸면 커서 바로 아래에 `A`/`한`/`あ`/`中`이 설정한 시간(기본 1초) 동안 뜬다. 전환 키·보조 키가 아닌 키로 타자를 시작하면 바로 사라진다(설정에서 끌 수 있다).
+  - 포커스만으로는 뜨지 않고 포커스를 가져가지 않는다.
+  - 커서 위치는 TSF `GetTextExt`, 없으면 시스템 캐럿이다. 둘 다 모르는 프로그램(자체 캐럿을 그리는 앱)과 UI 요소만 허용하는 프로그램(`TF_TMF_UIELEMENTENABLEDONLY`)에서는 띄우지 않는다.
+  - 글꼴에 글자가 없으면 `KO`/`JA`/`SC`/`TC`를 대신 그린다.
+- **조합 밑줄**(`marks`, `display`): 한국어는 가는 실선, 일본어 읽기와 병음은 점선, 변환 중인 부분은 굵은 실선이다. 색은 응용 프로그램이 정한다.
+- **후보창**(`candidate`, 내용은 `page`): 커서 바로 아래(자리가 없으면 위)에 Linux와 같은 구성(읽기, 번호와 선택 표시 `>`·배경, 쪽과 키 안내)으로 뜬다. 폭 260–720px, 행 28px, 후보 글자 18px. 한 쪽은 9개이고 설정에서 5–9개로 바꾼다.
+  - 글꼴: 한국어 Malgun Gothic, 일본어 Yu Gothic UI, 간체 Microsoft YaHei UI, 번체 Microsoft JhengHei UI.
+  - 화면 밖에서 다 그린 뒤 옮긴다. 중국어는 키마다 다시 그리므로 그러지 않으면 깜박인다.
+  - 커서 위치를 모르면 앞 창의 왼쪽 위에 띄우고, 그래도 띄울 수 없으면 변환을 되돌린다. 보이지 않는 후보를 확정하지 않기 위해서다.
+  - 폭을 넘어 잘린 선택 후보의 전체와 1회 알림(사전·후보 없음)은 안내 줄 위에 줄바꿈으로 보인다. 후보 없이 알림만 있을 때는 TSF UI 요소를 등록하지 않고 자체 창만 띄운다.
+  - 후보 줄을 누르면 포커스를 뺏지 않고 바로 확정하고, 휠로 쪽을 넘긴다.
+- **TSF UI 요소**(`element`): 전체 화면 게임처럼 후보를 직접 그리는 응용 프로그램에는 목록을 넘기고 easime 창은 띄우지 않는다. 응용 프로그램의 `SetSelection`·`Finalize`·`Abort`는 선택 이동·확정·취소가 된다. 쪽을 바꾸는 `SetPageIndex`는 지원하지 않는다(쪽은 숫자 키가 고르는 범위와 같아야 한다).
+- **입력 모드 단추**(`langbar`): 작업 표시줄 알림 영역의 둥근 배지에 `A`/`한`/`あ`/`中`이 보이고, 가리키면 `easime: 한국어` 같은 설명이 뜬다. 왼쪽 클릭은 전환 키와 같고(조합 중인 글자는 먼저 확정), 오른쪽 클릭 메뉴에는 켠 언어와 "easime 설정…"이 있다.
+  - TSF의 언어 바 항목(`GUID_LBI_INPUTMODE`, `TF_LBI_STYLE_SHOWNINTRAY`)이고, 트레이에 보이려면 `GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT` 범주 등록이 필요하다.
+  - 푸시 단추에는 Windows가 메뉴를 띄워 주지 않고 오른쪽 클릭을 `OnClick`으로만 넘긴다. 그래서 메뉴를 직접 띄운다(`TrackPopupMenu`).
+  - 글자는 잉크의 실제 범위를 재서 칸의 0.8(가로 0.88)까지 키운다. 고정 비율로는 작았다(2026-11-10 보고).
+- **옵션 진입**(`ITfFnConfigure`): Windows가 텍스트 서비스의 옵션을 열면 설정 앱을 연다. 지금의 Windows 설정 화면은 이 단추를 보여 주지 않지만(W21) 옛 입력 언어 창이 쓸 수 있어 남겨 두었다. 설정 앱은 단추의 메뉴와 시작 메뉴로 연다.
 - 스크린 리더 지원과 시스템 글꼴 크기 연동은 없다.
+
+## Excel과 Windows 키보드 언어
+
+Excel의 셀은 옛 입력기 인터페이스(IMM32)를 쓰고, Windows의 다리(CUAS)를 거쳐 easime를 만난다. 이 다리는 **키보드의 열림 상태**와 **easime가 Windows의 어느 언어 아래에서 선택되었는지**에 따라 다르게 움직인다. Word, 메모장, 브라우저처럼 TSF를 쓰는 프로그램에는 아래 문제가 없다.
+
+근거는 Microsoft 문서, 공개 입력기(Mozc, Microsoft SampleIME, saenaru, NavilIME, Weasel)의 소스, 다리를 다시 구현한 ReactOS다. ReactOS는 실제 Windows의 동작을 보증하지 않는다. 코드는 가져오지 않았다(NavilIME·Weasel·ReactOS는 GPL 계열). 시험 결과는 W22, W24, W26에 있다.
+
+### 다섯 가지 문제와 지금의 동작
+
+| 증상 | 이유 | 지금의 동작 |
+|---|---|---|
+| 한글이 자모 낱개로 들어간다 | 키보드가 닫혀 있으면 다리가 조합을 키마다 끝낸다 | 조합하는 언어에서는 열림·native를 알리고 한글 음절을 중간 글자로 둔다 |
+| 日本語 키보드에서 영어·한국어가 반각 가타카나가 된다 | 같은 변환 모드 값의 뜻이 언어마다 다르다 | 日本語 아래에서는 일본어 입력기와 같은 값을 알린다 |
+| 日本語 키보드에서 영어만 반각 가타카나가 된다 | 한국어 키보드에서 켜진 가나 잠금이 스레드에 남는다(추정) | 키를 넘기기 전에 가나 잠금을 끈다 |
+| 한글 뒤의 첫 Space가 사라진다 | 가져간다고 답한 키를 나중에 넘겼다 | 묻는 단계에서 확정하고 넘긴다(위 "키 처리") |
+| 한국어 키보드에서 일본어가 `nいhおn`이 된다 | 한글 한 음절이 아닌 조합은 키마다 끝난다 | 읽기를 easime 창에 보이고 확정된 글자만 쓴다 |
+
+- **입력 모드 알리기**(`mode`, `service`의 `publish_mode`): `GUID_COMPARTMENT_KEYBOARD_OPENCLOSE`와 `GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION`을 시작할 때, 언어가 바뀔 때, 키를 조합하기 직전에 맞춘다. 영어는 닫힘·영숫자(日本語 아래에서는 roman), 나머지는 열림·native(日本語 아래에서는 native·full shape·roman)다.
+- **중간 글자**(`fInterimChar`): 조합 중인 한글 한 음절을 선택 영역이 덮게 한다. Microsoft 한국어 입력기와 NavilIME의 방식이며 한국어 키보드 아래에서만 쓴다.
+- **가나 잠금**(`mode::kana_locked`, `release_kana_lock`): `VK_KANA`와 `VK_HANGUL`은 같은 번호(0x15)이고 토글은 키보드가 아니라 스레드의 것이다. Mozc도 키마다 끈다. 시스템 설정은 바꾸지 않는다.
+- **이어 받기는 통하지 않는다**: 다리가 끝낸 음절을 다음 키에서 이어 받는 방법은 실제 Excel에서 실패했다(W22, 2026-11-11). 그런 문서는 끝난 글자를 되읽을 수 없다.
+- **빈 문자열을 GDI 글자 함수에 넘기지 않는다**(`window`): Rust의 빈 문자열은 실제 주소가 아닌 포인터라서 Excel이 죽었다(W24, 2026-12-04).
+- **확인하지 못한 것**: 한국어 키보드에서는 왜 첫 Space가 사라지지 않았는지, `nいhおn`에서 조합을 끝내는 것이 다리인지 Excel인지.
+- Excel이 셀마다 한/영을 정하는 기능(데이터 유효성의 IME 모드)은 따르지 않는다.
+
+### 읽기를 easime 창에 보이기
+
+다리 문서 + 한국어 키보드 + 한국어·영어가 아닌 언어일 때만이다(`mode::composes_outside`, `typing::plan_outside`; 2026-12-04 결정).
+
+- **다리 문서 판별**(`mode::classify_document`): Chrome·Edge·VS Code·Windows Terminal·Edit/RichEdit 같은 TSF 프로그램도 `TF_SS_TRANSITORY`를 켠다. 이것만 보면 모든 앱이 창 표시로 빠진다(W24의 실패, 2026-12-18). 그래서 `GUID_COMPARTMENT_TRANSITORYEXTENSION_PARENT`와 `ITfDocumentMgr`의 CUAS 플래그(`{A94C5FD2-C471-4031-9546-709C17300CB9}`, 문서에 없는 값)까지 본다.
+- **확정**: 임시 조합을 열어 글자를 쓰고 `ShiftStart`로 조합 밖으로 밀어낸 뒤 닫는다. 조합을 열 수 없거나 바로 끝나면 `InsertTextAtSelection`으로 넣는다. 포커스가 옮겨 가면 창에 보이던 읽기를 원래 문서에 쓴다.
+- **한계**: 조합 글자가 셀 안에 보이지 않는다. 커서 위치를 모르면 창은 앞 창의 왼쪽 위에 뜬다. 다른 셀을 눌러도 포커스가 바뀌었다고 알려 오지 않으면 읽기가 남아 다음 키에 이어진다.
+
+### Windows 키보드 자동 전환
+
+2026-12-31에 넣었다(`keyboard`가 규칙, `switcher`·`service::fit_keyboard`가 호출). 다리 문서에서 언어를 고르거나 그런 문서로 들어가면, 그 언어의 Windows 키보드 아래에 있는 easime로 옮겨 프로그램이 셀 안에서 조합하게 한다(한국어 0412, 일본어 0411, 간체 0804, 번체 0404. 중국어는 켠 것이 하나면 둘 다 그것). 옮길 수 없으면 위의 창 표시가 폴백이다.
+
+- **사용자가 켠 것만 쓴다**: 설정 앱의 언어 → 고급 설정 "문서 안에 바로 입력하기"가 그 언어 아래의 easime를 켜고 끈다(`registration::set_extra_keyboard`). 기본은 꺼짐이다. 켜면 Windows 언어 목록에 그 언어가 더해질 수 있어 먼저 확인을 받는다. 새 빌드를 설치해도 켠 것은 남는다.
+- **사용자를 거스르지 않는다**: Win+Space로 직접 고른 키보드는 easime에서 다른 언어를 고르거나 프로그램에 다시 들어올 때까지 둔다. Windows가 옮겨 주지 않으면 두 번만 해 보고 그만둔다. TSF 프로그램에서는 옮기지 않는다.
+- **글자를 잃지 않는다**: 조합이 끝난 뒤에 옮긴다. 옮기는 동안 서비스가 멈췄다 다시 시작하므로 지금 언어, 마지막 언어, 띄울 모드 상자를 새 서비스에 넘겨준다(3초 안의 시작에만).
+- 옮기면 작업 표시줄의 Windows 언어 표시도 바뀐다. 영어에서 응용 프로그램에 그대로 넘긴 기호 키가 그 언어의 자판 배열을 따르는지는 W26에서 본다.
+
+## 진단 로그
+
+`%LOCALAPPDATA%\easime\easime.log`에 남고, 1MB를 넘으면 `easime.log.old`로 옮긴다. 평소에는 키와 글자를 적지 않는다. 환경 변수 `EASIME_LOG_KEYS=1`(프로그램을 다시 시작)이나 설정 앱의 일반 → 고급 설정 "키 이벤트 로그"를 켜면 모든 키를 적는다. 되풀이되는 줄(`#n`)은 처음 10번과 그 뒤 횟수가 두 배가 될 때만 적는다.
+
+| 줄 | 뜻 |
+|---|---|
+| `start in EXCEL.EXE (build …)` | 이 프로그램에서 서비스가 켜졌다. 괄호 안은 빌드의 커밋 |
+| `keys: the first key reached easime in this program (document: …)` | 키가 easime에 온다. 다리 문서는 `a legacy IMM32 bridge (CUAS)` |
+| `keys: the application asks easime to stay out of the way here (…)` | 비밀번호 칸처럼 응용 프로그램이 입력기를 막았다 |
+| `keys: a key of the program's finished the composition while easime was asked about it…` | 묻는 단계에서 확정하고 키를 넘겼다(처음 3번만) |
+| `the application ended the composition (#n: 언제; document: …; keyboard …; typing …; n units composed)` | 응용 프로그램이 조합을 끝냈다. 키마다 나오면 낱자로 들어가는 증상이다 |
+| `input mode (언제, #n): open 이전 -> 요청, conversion 이전 -> 요청; keyboard …, typing …` | Windows에 알린 입력 모드(16진수, 읽지 못하면 `unread`) |
+| `input mode: the kana lock was on under the Japanese keyboard; turned off (#n)` | 가나 잠금을 껐다 |
+| `composition: this program uses the old input method interface under a Korean keyboard…` | 읽기를 easime 창에 보인다 |
+| `keyboard: 0412 -> 0411 for Japanese` | 키보드 자동 전환. 다음 줄이 Windows의 답 |
+| `keyboard: easime is not switched on under the Windows language of …` | 자동 전환이 꺼져 있어 창 표시로 남는다(한 번만) |
+| `could not edit the document: …` | 문서가 편집을 거부했다. 단계와 오류 코드가 붙는다 |
+| `language bar: click left/right/other …` | Windows가 단추의 클릭을 넘겼다 |
+| `options asked for by Windows: opening the settings app` | Windows의 옵션 단추가 눌렸다 |
 
 ## 등록
 
-- 클래스와 프로필은 `DllRegisterServer`/`DllUnregisterServer`(`registration`)가 등록한다: COM 클래스, 한국어(`0x0412`) 아래 고정 GUID의 프로필 하나(이름 `easime`), 범주는 키보드와 스토어 앱 지원(`GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT`). 로그인 화면·UAC용 `SECUREMODE`는 보안상 등록하지 않는다. 스토어 앱 안에서는 사용자 폴더의 설정·로그를 쓰지 못할 수 있어 기본값으로 조용히 동작한다.
-- 사용자별 켜기는 DLL의 `rundll32` 내보내기 `EnableForCurrentUser`/`DisableForCurrentUser`(`setup`)가 한국어 아래에 `InstallLayoutOrTip`으로 한다. 한국어가 사용자 언어 목록에 없으면 Windows가 더한다. 예전 시험판이 등록·켠 프로필은 지우고, 사용자가 다른 언어 아래에 직접 더한 easime는 둔다. easime를 제거하면 키보드 기능을 고르지 않고 설치했더라도 모두 지운다.
-- **사용자 언어 아래에도 보이게**(사용자 결정 2026-11-09): 설치할 때 설치한 사용자의 언어 목록(레지스트리의 `Control Panel\International\User Profile`의 언어 태그, 지역 없는 `en`은 Windows가 `en-US`로 읽는다)에 있는 언어 아래에도 같은 프로필을 등록해, 그 언어의 "키보드 추가" 목록에 easime가 보이게 한다. 새 `rundll32` 내보내기 `ListUnderUserLanguages <UserSID>`가 시스템 권한으로 등록 뒤에 돈다. **보이게만 하고 켜지 않는다**: 이 등록은 "기본으로 켬"을 끄고 하며, 켜는 것은 지금처럼 한국어 아래뿐이다. 제거는 클래스에 등록된 모든 언어를 지운다. CI가 확인한 것은 위 표와 같다. 실제 Windows 설정의 언어 화면에서 어떻게 보이는지는 W-시험의 기록이 없다.
-- **日本語·中文 아래에도 목록에 보이게**(2026-12-31): 사용자 언어와 상관없이 0411·0804·0404에도 같은 방식(보이게만)으로 DLL을 등록할 때 함께 등록한다. 설정 앱이 "문서 안에 바로 입력하기"를 켤 수 있으려면 먼저 등록되어 있어야 하기 때문이다. 제거하면 함께 지워진다.
-- 모든 언어 아래 등록(`RegisterProfile`의 `0xFFFF`)은 2026-11-08에 적용했다가 되돌렸다. 켜자마자 사용자가 고르지 않은 프로그램들에서도 서비스가 켜졌고, 제거 때 Windows Installer가 그 프로그램들을 닫아 CI 러너까지 멈췄기 때문이다. 경위와 실험 결과는 [Windows 계획](../records/2026-11-08-windows-plan.md), 사용자 언어 아래에서 찾게 하는 다른 방법은 **실제 PC 시험(W1–W15) 뒤에 다시 정한다**.
+- `DllRegisterServer`/`DllUnregisterServer`(`registration`)가 COM 클래스, 한국어(`0x0412`) 아래의 프로필(고정 GUID, 이름 `easime`), 범주(키보드, 스토어 앱, 표시 속성, 트레이)를 등록한다. 로그인 화면·UAC용 `SECUREMODE`는 보안상 등록하지 않는다. 스토어 앱 안에서는 사용자 폴더의 설정·로그를 쓰지 못할 수 있어 기본값으로 조용히 동작한다.
+- **켜는 것은 한국어 아래뿐이다**: DLL의 `rundll32` 내보내기 `EnableForCurrentUser`/`DisableForCurrentUser`(`setup`)가 `InstallLayoutOrTip`으로 한다. 한국어가 사용자 언어 목록에 없으면 Windows가 더한다. 켤 때 예전 시험판의 프로필은 지우고, 사용자가 다른 언어 아래에 켠 easime는 둔다. 끌 때는 모든 언어 아래의 easime를 끄며 언어 자체는 목록에 남긴다.
+- **다른 언어 아래에는 보이게만 한다**: "키보드 추가" 목록에서 찾을 수 있게 같은 프로필을 "기본으로 켬"을 끄고 등록한다. 제거하면 모두 지운다.
+  - 설치한 사용자의 언어 목록에 있는 언어(2026-11-09 결정, `ListUnderUserLanguages <UserSID>`를 시스템 권한으로 실행).
+  - 日本語(0411)·中文(0804·0404)는 언제나(2026-12-31). 설정 앱에서 "문서 안에 바로 입력하기"를 켜려면 먼저 등록되어 있어야 한다.
+- **모든 언어 아래 등록(`0xFFFF`)은 쓰지 않는다**: 사용자가 고르지 않은 프로그램에서도 서비스가 켜졌고, 제거할 때 Windows Installer가 그 프로그램들을 닫았다([경위](../records/2026-11-08-windows-plan.md)).
 
 ## 설치 프로그램
 
-`packaging/windows`: `build.ps1`이 만들고, `test.ps1`·`test-setup.ps1`이 CI의 Windows 러너에서 시험한다. 만드는 법은 [development.md](../development.md).
+`packaging/windows`: `build.ps1`이 만들고, `test.ps1`·`test-setup.ps1`이 CI에서 시험한다. 만드는 법은 [development.md](../development.md).
 
-- **MSI**(`easime.wxs`): 텍스트 서비스 DLL, 일본어 사전(`dictionary\mozc.bin`과 Mozc 원본 라이선스, 빼고 설치할 수 있는 기능, 약 36MB), 중국어 사전(간체·번체 `.pinyin`과 원본 라이선스, 약 2.4MB), 설정 앱과 시작 메뉴 "easime", 터미널 데모(`easime-cli.exe`), 앱 아이콘, 라이선스를 담는다. 기본 설치 폴더는 `C:\Program Files\easime`이다.
-- **설치 때** DLL을 등록하고(`regsvr32`, 실패하면 설치가 멈추고 뒤에서 실패하면 되돌린다) 설치한 사용자의 입력 방법에 easime를 켠다. 설치 창(WiX UI의 기능 트리)의 "easime keyboard" 기능이 확인이고, 무인 설치(`/qn`)는 기본값(켜짐)을 따른다. 시스템 PATH에 폴더를 더하는 기능은 시스템 설정을 바꾸므로 기본이 꺼져 있다(`ADDLOCAL=ALL`로 켠다).
-- **제거 때** 그 사용자의 켠 프로필을 끄고 Windows 등록을 푼 다음 파일을 지운다. 되돌리기는 제거다. 업그레이드는 옛 버전을 먼저 제거하고 새 버전을 설치하되 사용자 언어 목록에서 빼거나 등록을 푸는 단계를 건너뛴다(`UPGRADINGPRODUCTCODE`): 뺐다가 다시 넣으면 한국어가 목록 끝으로 밀릴 수 있기 때문이다. 같은 버전의 다른 빌드(시험 빌드는 모두 0.1.0이고 빌드마다 제품 코드가 다르다)도 이전 것을 대신한다(`AllowSameVersionUpgrades`, 2026-12-03). 그 전에는 설치할 때마다 프로그램 목록에 easime가 하나씩 늘었다. 고친 빌드를 한 번 설치하면 쌓인 이전 항목도 같이 지워진다(같은 업그레이드 코드의 같거나 낮은 버전을 모두 찾는다). CI가 같은 버전의 두 번째 빌드를 덮어 설치해 항목이 하나인지 본다.
-- **사용 중인 프로그램을 닫지 않는다**(사용자 결정, 2026-11-08): `MSIRESTARTMANAGERCONTROL=Disable`로 Restart Manager를 끈다. 쓰는 중인 DLL은 `C:\Config.Msi`로 옮겨져 다음 재시작 때 지워지고, 새 DLL은 바로 설치된다. 프로그램은 불러 둔 옛 DLL로 계속 돈다. 제거도 같고, 설치 폴더와 Windows 등록은 바로 사라진다. 종료 코드는 0이며 재시작을 요구하지 않는다(CI 확인).
-- **"Files in Use" 창의 문구**(2026-11-09): 쓰는 중인 프로그램이 있으면 설치 창이 이 창으로 목록을 보인다(Restart Manager를 끈 결과). Windows Installer 기본 문구는 "프로그램을 닫고 Retry를 누르라"고 해서 닫지 않는다는 결정과 맞지 않았다. `packaging/windows/strings.wxl`이 설명과 본문을 "[Ignore]를 누르면 프로그램을 닫지 않고 계속한다(새 파일은 재시작 뒤에 바뀐다), 닫고 [Retry]도 된다"로 바꾸고, `build.ps1`이 `-culture en-US -loc`로 넘긴다. **CI가 빌드된 MSI의 Control 표에서 이 문구를 읽어 확인한다**(`test.ps1`). 실제 설치 창에서 문구가 잘리지 않고 읽히는지는 확인하지 않았다(W18). [Ignore]를 누르면 타자 앱이 닫히지 않는다는 것은 W18에서 확인되었다.
-- **같은 PC의 다른 사용자**는 등록된 프로필을 Windows 설정의 "키보드 추가"에서 직접 켠다(등록은 기계 전체, 켜기는 설치한 사용자만).
-- **`setup.exe`**(번들, `bundle.wxs`): easime MSI를 담고, Windows App Runtime(설정 앱이 필요로 하는 Microsoft 프레임워크 패키지) 2.4 이상이 없을 때만 Microsoft의 공식 설치 파일(`aka.ms/windowsappsdk/2.4/latest/...`, 크기·SHA-512 고정, 116MB)을 받아 실행한 뒤 MSI를 설치한다. 감지는 `HKLM\...\AppxAllUserStore\Applications\MicrosoftCorporationII.WinAppRuntime.Main.2_2.4.0.0_x64__8wekyb3d8bbwe` 키다: 러너처럼 런타임이 staged로만 있으면 앱이 열리지 않으므로 이 키가 있어야 "있음"으로 센다. 받은 파일은 설치 뒤 캐시에서 지우고, 제거는 easime만 지우며 런타임은 남긴다. easime는 Microsoft 바이너리를 재배포하지 않는다(사용자 결정, 2026-11-09, [decisions.md](../decisions.md)).
-- **릴리스**: 0.1.0부터 `setup.exe`와 MSI를 올린다(2026-12-31 사용자 결정, [decisions.md](../decisions.md)). 코드 서명이 없어 SmartScreen 경고가 뜰 수 있다(예상).
+- **MSI**(`easime.wxs`): 64비트·32비트 DLL, 일본어 사전(약 36MB)과 중국어 사전(약 2.4MB, 각각 빼고 설치할 수 있는 기능), 설정 앱과 시작 메뉴 "easime", 터미널 데모(`easime-cli.exe`), 앱 아이콘, 라이선스를 담는다. 기본 설치 폴더는 `C:\Program Files\easime`이다.
+- **설치 때** 두 DLL을 등록하고(실패하면 설치를 멈추고 되돌린다) 설치한 사용자의 입력 방법에 easime를 켠다. MSI의 설치 창에서는 키보드 기능으로 고를 수 있고, 무인 설치와 `setup.exe`는 기본값(켬)을 따른다. 시스템 PATH에 폴더를 더하는 기능은 기본이 꺼져 있다. 같은 PC의 다른 사용자는 Windows 설정의 "키보드 추가"에서 직접 켠다.
+- **제거 때** 그 사용자가 켠 easime를 끄고 Windows 등록을 푼 다음 파일을 지운다. 키보드 기능을 고르지 않고 설치했더라도 같다.
+- **업그레이드**는 옛 버전을 먼저 제거하되 끄기와 등록 풀기는 건너뛴다(`UPGRADINGPRODUCTCODE`). 뺐다가 다시 넣으면 한국어가 언어 목록 끝으로 밀릴 수 있다. 같은 버전의 다른 빌드도 이전 것을 대신한다(`AllowSameVersionUpgrades`). 시험 빌드는 버전이 같고 제품 코드만 달라서, 이것이 없으면 설치할 때마다 프로그램 목록에 하나씩 쌓인다(2026-12-03 보고). 고친 빌드를 한 번 설치하면 쌓인 항목도 지워진다. 낮은 버전으로는 설치되지 않는다.
+- **사용 중인 프로그램을 닫지 않는다**(사용자 결정, 2026-11-08): `MSIRESTARTMANAGERCONTROL=Disable`로 Restart Manager를 끈다. CI에서는 쓰는 중인 DLL이 `C:\Config.Msi`로 옮겨져 다음 재시작 때 지워지고 새 DLL은 바로 설치되었다. 프로그램은 불러 둔 옛 DLL로 계속 돌았고 재시작 요구는 없었다(종료 코드 0). 제거도 같다.
+- **"Files in Use" 창**: 쓰는 중인 프로그램이 있으면 MSI의 설치 창이 목록을 보인다. 기본 문구는 프로그램을 닫으라고 하므로 "[Ignore]를 누르면 닫지 않고 계속한다"는 문구로 바꾸었다. CI는 MSI에 든 문구만 확인하며, 실제 창에서 잘리지 않는지는 확인하지 않았다(W18).
+- **`setup.exe`**(번들, `bundle.wxs`): easime MSI를 담는다. 설정 앱에 필요한 Windows App Runtime이 없으면 Microsoft의 공식 설치 파일(2.4, `download.microsoft.com`의 고정 주소, 크기·SHA-512 고정, 116MB)을 받아 먼저 실행한다. easime는 Microsoft 바이너리를 재배포하지 않는다([decisions.md](../decisions.md)).
+  - 있는지는 2.4 설치 파일이 남기는 `HKLM\...\AppxAllUserStore\Applications\MicrosoftCorporationII.WinAppRuntime.Main.2_2.4.0.0_x64__8wekyb3d8bbwe` 키로 본다. 런타임이 staged로만 있으면 설정 앱이 열리지 않기 때문이다. 더 새로운 런타임만 있는 PC에서도 2.4를 받으며, 새 런타임은 그대로 둔다.
+  - 받은 파일은 설치 뒤 캐시에서 지운다. 제거하면 easime만 지우고 런타임은 남긴다.
+- **릴리스**: 0.1.0부터 `setup.exe`와 MSI를 올린다. 코드 서명이 없어 SmartScreen 경고가 뜰 수 있다(예상).
 
 ## 설정 앱
 
-`settings/windows`(별개의 cargo 프로젝트): Rust + `windows-reactor`(windows-rs의 Rust용 WinUI 3 라이브러리, 0.100), Mica 배경, `NavigationView`. KDE 설정 창과 같은 페이지(일반, 언어, 단축키, 한국어, 日本語, 中文, 모양)와 같은 저장 규칙(`easime-settings-model`), 같은 번역표(`settings/kde/qml/tr.js`)를 쓴다. 각 페이지 상단에 핵심 설정(일반의 설정·로그 폴더 열기, 단축키의 실시간 입력 테스트, 모양의 테마 포함)을 두고, 세부 커스텀 옵션(표시 언어 즉시 전환, TOML 내보내기/가져오기, 키 진단 로그, 시작 언어, 창 간 언어 공유 토글, 보조 전환/한자 키, 한국어 자음 기호, 일본어 가나/문장부호/빠른 변환 키, 후보 쪽 수·팝업 크기·타자 시 즉시 숨김)은 접이식 `Expander`("고급 설정")에 넣었다(2026-12-22 결정, [decisions.md](../decisions.md); 실제 PC 확인 전). 표시 언어는 다섯 가지이며 한국어 외는 원어민 검토 전 초안이다. 입력기를 켜는 화면은 없다(설치 프로그램이 켠다). 런타임은 실행 파일 옆에 두지 않고 설치된 Microsoft 프레임워크 패키지를 쓴다: 런타임 없이 열면 Microsoft의 설치 안내가 뜬다.
+`settings/windows`(별개의 cargo 프로젝트): Rust + `windows-reactor`(windows-rs의 Rust용 WinUI 3 라이브러리, 0.100), Mica 배경, `NavigationView`. 저장 규칙은 `easime-settings-model`, 문구는 `settings/kde/qml/tr.js`를 KDE 설정 창과 함께 쓴다. 한국어 외의 번역은 원어민 검토 전 초안이다.
+
+| 페이지 | 위쪽 | 고급 설정(접힘) |
+|---|---|---|
+| 일반 | 설정·로그 파일 위치와 폴더 열기, 다시 읽기, 지원 상태, 사전 상태 | 표시 언어, 내보내기·가져오기, 키 이벤트 로그, 초기화 |
+| 언어 | 언어 켜기와 순서 | 시작 언어, 창 간 언어 공유, 문서 안에 바로 입력하기 |
+| 단축키 | 전환 키, 전환 방식, 오른쪽 Ctrl 탭, 입력 테스트 | Shift+Space·Ctrl+Space·Caps Lock 전환, F9 한자 |
+| 한국어 | Backspace로 지우는 단위 | 자음 기호 입력 |
+| 日本語 | 변환 학습, 기록 지우기 | 기본 가나, 문장부호와 자동 확정, 빠른 변환 키 |
+| 中文 | 변환 학습, 기록 지우기 | 문장부호 |
+| 모양 | 모드 상자와 표시 시간, 테마 | 한 쪽 후보 수, 후보창·상자 크기, 타자 시 즉시 숨김 |
+
+- 한국어 아래의 easime를 켜는 화면은 없다(설치 프로그램이 켠다).
+- 왼쪽 목록의 메뉴(햄버거) 단추는 숨겼다. 목록이 늘 펼쳐져 있어 쓸모가 없고, 누르면 화면이 깨졌다(2026-11-10 보고).
+- 런타임은 설치된 Microsoft 프레임워크 패키지를 쓴다. 런타임 없이 열면 Microsoft의 설치 안내가 뜬다.
 
 ## CI가 확인하는 것
 
 | 잡 | 확인하는 것 |
 |---|---|
-| `windows-installer` | MSI 설치 → Windows의 COM·TSF 등록 → 사용자 언어 목록(한국어 켜짐) → 설치된 DLL을 COM이 불러 서비스 생성 → 한국어 기능을 뺀 설치 → 제거(폴더, 등록, 언어 목록이 원래대로) → PATH 옵션 → 업그레이드(등록·켜짐 유지, 언어 순서 유지)·다운그레이드 거부 → DLL을 쓰는 프로그램을 띄운 채 업그레이드·제거해도 프로그램이 살아 있고 재시작을 요구하지 않음 → 설정 앱과 시작 메뉴 → UI 자동화로 설정 앱 창(`Found (*`) |
-| `frontend-tsf/tests` | `regsvr32` 등록, COM이 레지스트리의 DLL에서 서비스 생성, 실제 TSF 활성화, 가짜 응용 프로그램(`ITextStoreACP`)으로 한글·일본어 타자, 밑줄, 후보창(마우스 클릭 확정 포함), UI 요소(`SetSelection`/`Finalize`/`Abort` 포함), 모드 상자, 입력 모드 단추(언어 바 관리자에서 읽음: 항목, 트레이 스타일, 글자, 툴팁, 아이콘, 클릭, 오른쪽 클릭 팝업, 메뉴, 키 전환 따라가기), 레지스트리의 서비스가 `ITfFnConfigure`에 답하는지 (러너에 한국어가 없고 TSF가 설치되지 않은 언어의 프로필 활성화를 거부하므로, 시험은 미국 영어 아래 시험 전용 프로필로 한다) |
-| `windows-settings` | 설정 앱을 Windows에서 빌드하고 다섯 언어로 열어(창 제목이 언어별로 나옴) 사진을 남김. UI 자동화로 페이지 목록, 일반 페이지의 설정 파일 위치·지원 상태·사전 상태, 언어 페이지의 전환 순서를 읽고, 日本語를 켜면 설정 파일에 `enabled = ["japanese"]`가 저장되고 알림이 뜸. 사진은 아티팩트 `settings-app-windows`이고 사람이 본 적은 없다 |
-| `windows-setup` | 런타임이 staged로만 있는 새 러너에서 `setup.exe /quiet`가 런타임이 없음을 감지해 Microsoft 설치 파일을 받아 실행하고 easime를 설치하며 설정 앱이 열림. 제거하면 easime만 사라지고 런타임은 남음. 다시 설치하면 런타임을 감지해 받지 않음. 앱 목록에 easime가 하나만 보임 |
-| `portable`(Windows) | 코어와 `frontend-tsf`의 포터블 부분(`fmt`, `clippy -D warnings`, `test`) |
+| `portable`(Windows) | 포터블 크레이트의 `clippy`와 시험, `frontend-tsf/tests`(아래), 키보드 자동 전환 |
+| `windows-32bit` | 32비트 DLL을 만들고 `frontend-tsf`와 일본어·중국어 엔진의 시험을 32비트 프로그램으로 실행 |
+| `windows-installer` | MSI의 설치·사용·업그레이드·제거(아래). 아티팩트 `easime-windows-installer-<commit>` |
+| `windows-setup` | 런타임이 staged로만 있는 러너에서 `setup.exe`로 설치·제거·재설치, 설정 앱 열기 |
+| `windows-settings` | 설정 앱을 다섯 언어로 열어 사진을 남기고(사람이 본 적은 없다) UI 자동화로 읽고 저장 |
+
+- **`frontend-tsf/tests`**: `regsvr32` 등록, COM이 레지스트리의 DLL에서 서비스 생성, 실제 TSF 활성화. 가짜 응용 프로그램(`ITextStoreACP`)으로 한국어·일본어·중국어 타자, 밑줄, 후보창, UI 요소, 모드 상자, 입력 모드 단추, 언어 공유, 다리 문서. 러너에는 한국어가 없고 TSF가 설치되지 않은 언어의 프로필 활성화를 거부하므로, 미국 영어 아래의 시험 전용 프로필을 쓴다. 키보드 자동 전환 시험만 사용자 언어에 한국어와 일본어를 더해 실제 프로필로 하고, 문서가 옛 프로그램의 것이라는 점은 흉내 낸다.
+- **`windows-installer`**: COM·TSF 등록(64·32비트), 한국어 아래만 켜짐, 다른 언어 아래에는 보이기만 하고 어떤 프로그램도 서비스를 시작하지 않음, 사전 파일, 한국어 기능을 뺀 설치, PATH 옵션, 제거하면 폴더·등록·켠 항목이 사라짐, 업그레이드 뒤 언어 순서 유지, 같은 버전의 다른 빌드가 대신함, 다운그레이드 거부, DLL을 쓰는 프로그램이 업그레이드·제거 뒤에도 살아 있음, 설정 앱이 열려 두 사전을 찾음.
+- **`windows-settings`**: 페이지 목록, 일반 페이지의 설정 파일 위치, 언어 페이지의 전환 순서를 읽고, 日本語 스위치를 누르면 설정 파일에 저장되고 알림이 뜨는지 본다.
 
 ## 실제 PC에서 확인하지 않은 것과 알려진 한계
 
-W1–W14는 문제 없다고 보고되었지만 상세(어떤 앱, 어떤 Windows 버전, 키 손실의 세부)는 기록하지 않았다. 아래는 그 보고로 해소되었는지 **기록으로는 알 수 없는 것**과 시험하지 않은 것이다. 해소되었다고 읽지 않는다.
+W1–W14의 "문제 없음"에는 앱, Windows 버전, 키 손실의 세부가 없다. 아래는 그 보고로 해소되었는지 **기록으로는 알 수 없거나** 시험하지 않은 것이다.
 
-- **가장 큰 미확인**: 메모장·브라우저·메신저 같은 실제 응용 프로그램에서 "`OnTestKeyDown`은 가져가겠다고 하고 `OnKeyDown`은 가져가지 않는 키"(조합 확정 뒤 Space·Enter·숫자)가 키를 잃지 않는지. 가짜 응용 프로그램은 TSF 규칙을 지킨다.
-- Windows 설정의 언어 화면에서 easime가 어떻게 보이는지, 설치 창의 모양, 제거할 때 설치 창이 사용 중인 프로그램을 어떻게 알리는지.
-- 밑줄·후보창·모드 상자의 실제 모양, 혼합 배율, 전체 화면 앱, 스토어 앱(설정 앱의 검색창 등).
+- Windows 설정의 언어 화면에서 easime가 어떻게 보이는지(일본어 아래에서 보인다는 보고만 있다), 설치 창의 모양.
+- 혼합 배율, 전체 화면 앱, 시스템 색·고대비에서의 실제 모양.
 - 한국어·일본어 Windows에서의 시스템 언어 읽기(`GetUserPreferredUILanguages`는 러너에서 호출만 확인).
-- 사전을 앱마다 같은 페이지로 나눠 쓰는지(읽기 전용 메모리 매핑, 첫 변환 때 열기): 재 보지 않았다.
-- 오른쪽 Alt 탭 뒤 메뉴 막대(Alt로 메뉴를 여는 프로그램), 실제 AltGr 자판 PC.
+- 사전을 앱들이 같은 메모리 페이지로 나눠 쓰는지는 재지 않았다.
+- 오른쪽 Alt 탭 뒤의 메뉴 막대, 실제 AltGr 자판, Shift+오른쪽 Alt 탭이 Windows의 Alt+Shift 단축키와 겹치는지.
 - 등록한 언어(한국어)와 실제로 치는 언어(일본어)가 다르면 응용 프로그램이 입력 언어로 하는 일(맞춤법 언어, 글꼴 선택)이 어긋날 수 있다.
 - ARM64 Windows의 ARM64 프로그램에는 x64·x86 DLL을 로드할 수 없을 것으로 예상한다(확인하지 않음).
-- 입력 모드는 세션 내 공유 메모리(`shared_mode`)로 앱 사이에서 공유한다(실제 PC 확인 전; AppContainer 등에서 접근이 거부되면 앱별 동작).
 
 ## 코드 위치
 
-| 모듈 | 하는 일 | Windows API |
+| 모듈(`crates/frontend-tsf/src`) | 하는 일 | Windows API |
 |---|---|---|
 | `keys` | 가상 키·스캔 코드 → `KeyEvent`, 전환 키 분류 | 없음 |
-| `typing` | 키 처리 파이프라인(`Typist`, `Step`) | 없음 |
-| `profiles` | 프로필 하나, 순환 설정, `TYPEABLE` | 없음 |
-| `marks`, `page`, `placement`, `install` | 밑줄 구간, 후보 쪽 내용, 상자 위치 규칙, DLL 옆 경로 | 없음 |
-| `shared_mode` | 앱 간 입력 모드 원자적 패킹 및 세션 내 공유 메모리 | 패킹 없음, 매핑 있음 |
+| `typing` | 키 처리(`Typist`, `Step`) | 없음 |
+| `profiles` | 프로필, 순환 설정, `TYPEABLE` | 없음 |
+| `mode` | Windows에 알릴 입력 모드, 문서 종류, 조합을 창에 둘지 | 없음 |
+| `keyboard` | 어느 Windows 키보드로 옮길지의 규칙 | 없음 |
+| `marks`, `page`, `placement`, `install` | 밑줄 구간, 후보 쪽 내용, 상자 위치, DLL 옆 경로 | 없음 |
+| `shared_mode` | 앱 사이 입력 언어 공유 | 공유 메모리만 있음 |
 | `service` | 텍스트 서비스(COM, 키 싱크, 조합) | 있음 |
+| `switcher` | 키 처리가 끝난 뒤에 키보드를 옮기게 하는 창 | 있음 |
 | `registration`, `setup` | COM·프로필 등록, 사용자별 켜기 | 있음 |
 | `indicator`, `candidate`, `display`, `element` | 모드 상자, 후보창, 표시 속성, UI 요소 | 있음 |
-| `window` | 창 클래스, 글꼴, 글자와 배경 그리기(위 창들이 함께 쓴다) | 있음 |
-| `keyboard`, `switcher` | 어느 Windows 키보드로 옮길지의 규칙, 키 처리가 끝난 뒤에 옮기게 하는 창 | 규칙 없음, 창 있음 |
-| `langbar` | 작업 표시줄 알림 영역의 입력 모드 단추(아이콘, 클릭, 메뉴) | 있음 |
+| `window`, `theme` | 창 클래스·글꼴·그리기, 시스템 색 | 있음 |
+| `langbar` | 작업 표시줄의 입력 모드 단추 | 있음 |
+| `diag` | 로그 | 있음 |
 
 설정 앱은 `settings/windows`(`app`, `install`, `tr`), 설치 프로그램은 `packaging/windows`다.
