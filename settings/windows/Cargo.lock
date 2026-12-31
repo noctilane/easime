@@ -17,6 +17,7 @@ name = "easime-settings-model"
 version = "0.1.0"
 dependencies = [
  "easime-config",
+ "engine-chinese",
  "engine-japanese",
  "ime-core",
  "toml_edit",
@@ -33,6 +34,14 @@ dependencies = [
  "ime-core",
  "serde_json",
  "windows-reactor",
+]
+
+[[package]]
+name = "engine-chinese"
+version = "0.1.0"
+dependencies = [
+ "ime-core",
+ "memmap2",
 ]
 
 [[package]]
@@ -86,6 +95,7 @@ name = "ime-session"
 version = "0.1.0"
 dependencies = [
  "easime-config",
+ "engine-chinese",
  "engine-hangul",
  "engine-japanese",
  "ime-core",

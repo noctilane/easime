@@ -138,19 +138,24 @@ jobs:
             settings/windows
       - name: Install WiX
         run: dotnet tool install --global wix --version 5.0.2
-      # The real Mozc dictionary, built on Windows the way the Linux packages
+      # The real dictionaries, built on Windows the way the Linux packages
       # build theirs (the pinned files are cached, checksums verified).
       - uses: actions/cache@v4
         with:
-          path: target/mozc-src
-          key: mozc-src-${{ hashFiles('scripts/fetch-mozc-dictionary.sh') }}
-      - name: Build the Japanese dictionary (Mozc)
+          path: |
+            target/mozc-src
+            target/chinese-src
+          key: dictionary-src-${{ hashFiles('scripts/fetch-*-dictionary.sh') }}
+      - name: Build the dictionaries
         shell: bash
         run: |
-          sh scripts/build-dictionary.sh mozc
+          sh scripts/build-dictionary.sh all
           found="$(cargo run -q --release --locked -p easime-dict-tool -- lookup target/dictionary/mozc.bin おおさか)"
           echo "$found"
           echo "$found" | grep -q '大阪'
+          found="$(cargo run -q --release --locked -p easime-dict-tool -- pinyin target/dictionary/chinese-simplified.pinyin womenquzhongguo)"
+          echo "$found"
+          echo "$found" | grep -q '我们去中国'
       - name: Build the installer, an older one for the upgrade test and another of the same version
         run: |
           $version = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object { $_.name -eq "easime-cli" }).version
@@ -328,8 +333,8 @@ jobs:
 
             check test "$code" = 0
             check grep -q "UI-LANGUAGE $lang\$" "$log"
-            check grep -q 'SETTINGS-WINDOW-LOADED pages=6' "$log"
-            check test "$(grep -c 'SCREENSHOT .* true' "$log" || true)" = 10
+            check grep -q 'SETTINGS-WINDOW-LOADED pages=7' "$log"
+            check test "$(grep -c 'SCREENSHOT .* true' "$log" || true)" = 11
             # Selecting easime as the input method asks, changes kwinrc, and the
             # end of the tour undoes it.
             check grep -q 'INTERACTION activation-before state=other' "$log"
@@ -387,7 +392,7 @@ jobs:
           echo "::endgroup::"
 
           # Until the user chooses, the input languages follow the system
-          # language; anything but Korean or Japanese leaves them all off.
+          # language; anything but Korean, Japanese or Chinese leaves them all off.
           echo "::group::input languages from the system language"
           mkdir -p home-input
           input() {
@@ -403,8 +408,8 @@ jobs:
           input "" LANG=en_US.UTF-8
           input "" LANG=fr_FR.UTF-8
           input "" LANG=C.UTF-8
-          input "" LANG=zh_CN.UTF-8   # Chinese has no engine yet
-          input "" LANG=zh_TW.UTF-8
+          input "chinese_simplified" LANG=zh_CN.UTF-8
+          input "chinese_traditional" LANG=zh_TW.UTF-8
           input "japanese,korean" LANG=en_US.UTF-8 LANGUAGE=ja:ko:en
           input "korean" LANG=en_US.UTF-8 LANGUAGE=en_US:ko
           echo "::endgroup::"

@@ -10,7 +10,7 @@
 # The installer holds the text service (a 64-bit DLL and a 32-bit one, for 32-bit programs;
 # the 32-bit target is added with `rustup target add i686-pc-windows-msvc`), registers it with Windows,
 # switches easime on for the installing user, and has the settings app, the
-# Japanese dictionary, the terminal demo and the licenses; see
+# Japanese and Chinese dictionaries, the terminal demo and the licenses; see
 # packaging\windows\easime.wxs.
 param(
     # The MSI version. Defaults to the version of the easime-cli crate. It must
@@ -18,9 +18,9 @@ param(
     [string]$Version,
     # Where the .msi goes (relative paths are relative to the repository).
     [string]$OutDir = "target",
-    # The Japanese dictionary to install. Build it first, in Git's bash:
-    #   sh scripts/build-dictionary.sh mozc
-    [string]$Dictionary = "target\dictionary\mozc.bin"
+    # The folder with the dictionaries to install. Build them first, in Git's bash:
+    #   sh scripts/build-dictionary.sh all
+    [string]$Dictionaries = "target\dictionary"
 )
 
 $ErrorActionPreference = "Stop"
@@ -57,9 +57,11 @@ if ($LASTEXITCODE -ne 0) { throw "cargo build of the settings app failed" }
 $settingsExe = Join-Path $root "settings\windows\target\release\easime-settings.exe"
 if (-not (Test-Path $settingsExe)) { throw "easime-settings.exe was not built" }
 
-if (-not [System.IO.Path]::IsPathRooted($Dictionary)) { $Dictionary = Join-Path $root $Dictionary }
-if (-not (Test-Path $Dictionary)) {
-    throw "the Japanese dictionary $Dictionary is missing; build it with: sh scripts/build-dictionary.sh mozc"
+if (-not [System.IO.Path]::IsPathRooted($Dictionaries)) { $Dictionaries = Join-Path $root $Dictionaries }
+foreach ($file in "mozc.bin", "chinese-simplified.pinyin", "chinese-traditional.pinyin") {
+    if (-not (Test-Path (Join-Path $Dictionaries $file))) {
+        throw "the dictionary $file is missing in $Dictionaries; build it with: sh scripts/build-dictionary.sh all"
+    }
 }
 
 $wix = Join-Path $env:USERPROFILE ".dotnet\tools\wix.exe"
@@ -101,7 +103,7 @@ $binaries = Join-Path $root "target\release"
 $source = Join-Path $root "packaging\windows\easime.wxs"
 Write-Host "$(Get-Date -Format HH:mm:ss) building $out"
 $strings = Join-Path $root "packaging\windows\strings.wxl"
-& $wix build -arch x64 -ext $uiExtension -culture en-US -loc $strings -d "Version=$Version" -d "Binaries=$binaries" -d "TsfDll=$tsfDll" -d "TsfDll32=$tsfDll32" -d "Dictionary=$Dictionary" -d "SettingsExe=$settingsExe" -d "Root=$root" -o $out $source
+& $wix build -arch x64 -ext $uiExtension -culture en-US -loc $strings -d "Version=$Version" -d "Binaries=$binaries" -d "TsfDll=$tsfDll" -d "TsfDll32=$tsfDll32" -d "Dictionaries=$Dictionaries" -d "SettingsExe=$settingsExe" -d "Root=$root" -o $out $source
 if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
 Write-Host "built $out"
 

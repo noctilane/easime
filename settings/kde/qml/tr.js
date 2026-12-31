@@ -389,18 +389,6 @@ var table = {
     "zh-Hant": "切換順序：%1",
     "zh-Hans": "切换顺序：%1"
   },
-  "준비 중": {
-    "en": "Not available yet",
-    "ja": "準備中",
-    "zh-Hant": "準備中",
-    "zh-Hans": "准备中"
-  },
-  "지금은 영어로만 입력됩니다. 한국어나 日本語로도 입력하려면 언어 화면에서 켜 주세요.": {
-    "en": "easime currently types English only. To type Korean or Japanese too, turn them on in the Languages page.",
-    "ja": "現在は英語のみ入力できます。韓国語や日本語も入力するには、「言語」ページでオンにしてください。",
-    "zh-Hant": "目前只能輸入英文。若要同時輸入韓文或日文，請到「語言」頁面開啟。",
-    "zh-Hans": "当前只能输入英文。若要同时输入韩文或日文，请到“语言”页面开启。"
-  },
   "지원 상태": {
     "en": "Support status",
     "ja": "対応状況",
@@ -1054,6 +1042,96 @@ var table = {
     "ja": "オンにすると、その言語と easime を Windows の言語一覧に追加し、こうしたプログラムでだけ Windows のキーボードを入力言語に合わせて自動で切り替えます。オフにすると追加した easime を外し、入力中の文字をカーソル横のウィンドウに表示します。追加された言語は Windows の設定で削除できます。",
     "zh-Hant": "開啟後，會將該語言與 easime 加入 Windows 語言清單，並只在這類程式中依輸入語言自動切換 Windows 鍵盤。關閉後會移除所加入的 easime，並在游標旁的視窗顯示組字中的文字。加入的語言可在 Windows 設定中刪除。",
     "zh-Hans": "开启后，会将该语言和 easime 添加到 Windows 语言列表，并仅在这类程序中按输入语言自动切换 Windows 键盘。关闭后会移除所添加的 easime，并在光标旁的窗口显示正在组字的内容。添加的语言可在 Windows 设置中删除。"
+  },
+  "지금은 영어로만 입력됩니다. 한국어·日本語·中文으로도 입력하려면 언어 화면에서 켜 주세요.": {
+    "en": "easime currently types English only. To type Korean, Japanese or Chinese too, turn them on in the Languages page.",
+    "ja": "現在は英語のみ入力できます。韓国語・日本語・中国語も入力するには、「言語」ページでオンにしてください。",
+    "zh-Hant": "目前只能輸入英文。若要同時輸入韓文、日文或中文，請到「語言」頁面開啟。",
+    "zh-Hans": "当前只能输入英文。若要同时输入韩文、日文或中文，请到“语言”页面开启。"
+  },
+  "中文": {
+    "en": "Chinese",
+    "ja": "中国語",
+    "zh-Hant": "中文",
+    "zh-Hans": "中文"
+  },
+  "병음 입력 · 문장 단위 한자 변환 · 간체와 번체(시험 중)": {
+    "en": "Pinyin input · converts whole sentences · simplified and traditional (being tested)",
+    "ja": "ピンイン入力 · 文単位の漢字変換 · 簡体字と繁体字（試験中）",
+    "zh-Hant": "拼音輸入 · 整句轉換 · 簡體與繁體（測試中）",
+    "zh-Hans": "拼音输入 · 整句转换 · 简体与繁体（测试中）"
+  },
+  "중국어 사전:": {
+    "en": "Chinese dictionary:",
+    "ja": "中国語辞書:",
+    "zh-Hant": "中文辭典：",
+    "zh-Hans": "中文词典："
+  },
+  "있음 (파일 %1개). 병음을 한자로 바꿉니다.": {
+    "en": "Found (%1 files). Pinyin is converted to characters.",
+    "ja": "あり（ファイル %1 個）。ピンインを漢字に変換します。",
+    "zh-Hant": "已找到（%1 個檔案）。拼音會轉換為漢字。",
+    "zh-Hans": "已找到（%1 个文件）。拼音会转换为汉字。"
+  },
+  "찾지 못했습니다. 중국어를 켜도 병음이 글자 그대로 입력됩니다. easime 패키지를 다시 설치하거나 사전 파일을 아래 폴더 중 한 곳에 두세요:\n%1": {
+    "en": "Not found. Even with Chinese on, pinyin stays letters. Reinstall the easime package, or put the dictionary files in one of these folders:\n%1",
+    "ja": "見つかりません。中国語をオンにしてもピンインは文字のまま入力されます。easime パッケージを再インストールするか、辞書ファイルを次のいずれかのフォルダーに置いてください:\n%1",
+    "zh-Hant": "找不到。即使開啟中文，拼音也只會以字母輸入。請重新安裝 easime 套件，或將辭典檔放到下列任一資料夾：\n%1",
+    "zh-Hans": "找不到。即使开启中文，拼音也只会以字母输入。请重新安装 easime 软件包，或将词典文件放到下列任一文件夹：\n%1"
+  },
+  "사전 파일 %1개를 모두 읽지 못해 중국어를 켜도 병음이 글자 그대로 입력됩니다. 로그 파일에서 이유를 확인하고 easime 패키지를 다시 설치해 주세요.": {
+    "en": "None of the %1 dictionary files could be read, so even with Chinese on, pinyin stays letters. See the log file for the reason and reinstall the easime package.",
+    "ja": "辞書ファイル %1 個をすべて読み込めなかったため、中国語をオンにしてもピンインは文字のまま入力されます。ログファイルで理由を確認し、easime パッケージを再インストールしてください。",
+    "zh-Hant": "%1 個辭典檔全部無法讀取，即使開啟中文，拼音也只會以字母輸入。請在記錄檔中查看原因，並重新安裝 easime 套件。",
+    "zh-Hans": "%1 个词典文件全部无法读取，即使开启中文，拼音也只会以字母输入。请在日志文件中查看原因，并重新安装 easime 软件包。"
+  },
+  "中文 글꼴이 없어 상태 박스를 SC나 TC로 표시합니다. 중국어 글꼴(예: Noto Sans CJK SC)을 설치하면 '中'으로 표시됩니다.": {
+    "en": "No Chinese font is installed, so the status box shows SC or TC. Install a Chinese font (for example Noto Sans CJK SC) to show '中'.",
+    "ja": "中国語フォントがないため、状態ボックスに SC または TC と表示します。中国語フォント（例: Noto Sans CJK SC）をインストールすると「中」と表示されます。",
+    "zh-Hant": "沒有中文字型，因此狀態方塊顯示 SC 或 TC。安裝中文字型（例如 Noto Sans CJK TC）後會顯示「中」。",
+    "zh-Hans": "没有中文字体，因此状态框显示 SC 或 TC。安装中文字体（例如 Noto Sans CJK SC）后会显示“中”。"
+  },
+  "병음을 치면 후보가 바로 나옵니다. Space는 강조된 후보를, 숫자 키는 그 번호의 후보를 고르고, Enter는 친 글자를 그대로 넣습니다. 성조는 치지 않으며 ü는 v로 칩니다.": {
+    "en": "Candidates appear as you type pinyin. Space takes the highlighted candidate, a number key takes the one with that number, and Enter keeps the letters you typed. Type no tones, and v for ü.",
+    "ja": "ピンインを打つと候補がすぐに表示されます。Space は強調表示された候補を、数字キーはその番号の候補を選び、Enter は打った文字をそのまま入力します。声調は打たず、ü は v で打ちます。",
+    "zh-Hant": "輸入拼音時會立即顯示候選字。Space 選取反白的候選字，數字鍵選取該編號的候選字，Enter 則保留輸入的字母。不需輸入聲調，ü 請輸入 v。",
+    "zh-Hans": "输入拼音时会立即显示候选词。Space 选取高亮的候选词，数字键选取该编号的候选词，Enter 则保留输入的字母。无需输入声调，ü 请输入 v。"
+  },
+  "같은 병음에서 고른 후보만 이 기기에 저장합니다. 외부로 전송하지 않습니다.": {
+    "en": "Only the candidate you chose for the same pinyin is stored on this device. Nothing is sent anywhere.",
+    "ja": "同じピンインで選んだ候補だけをこの端末に保存します。外部には送信しません。",
+    "zh-Hant": "只會在此裝置上儲存您為相同拼音選取的候選字，不會傳送到外部。",
+    "zh-Hans": "只会在此设备上保存您为相同拼音选取的候选词，不会发送到外部。"
+  },
+  "중국어 문장부호 (，。？！, 기본값)": {
+    "en": "Chinese punctuation (，。？！, default)",
+    "ja": "中国語の句読点（，。？！、既定）",
+    "zh-Hant": "中文標點（，。？！，預設）",
+    "zh-Hans": "中文标点（，。？！，默认）"
+  },
+  "중국어 학습 기록을 지울까요?": {
+    "en": "Clear the Chinese learning history?",
+    "ja": "中国語の学習履歴を消去しますか？",
+    "zh-Hant": "要清除中文學習記錄嗎？",
+    "zh-Hans": "要清除中文学习记录吗？"
+  },
+  "이 기기에 저장된 중국어 후보 학습 기록(간체와 번체)을 삭제합니다. 설정 파일과 사전은 바뀌지 않습니다.": {
+    "en": "This deletes the Chinese candidate history (simplified and traditional) stored on this device. The settings file and the dictionaries stay as they are.",
+    "ja": "この端末に保存された中国語候補の学習履歴（簡体字と繁体字）を削除します。設定ファイルと辞書は変わりません。",
+    "zh-Hant": "將刪除此裝置上儲存的中文候選字學習記錄（簡體與繁體）。設定檔與辭典不會變更。",
+    "zh-Hans": "将删除此设备上保存的中文候选词学习记录（简体与繁体）。设置文件与词典不会更改。"
+  },
+  "중국어 학습 기록을 지웠습니다.": {
+    "en": "The Chinese learning history was cleared.",
+    "ja": "中国語の学習履歴を消去しました。",
+    "zh-Hant": "已清除中文學習記錄。",
+    "zh-Hans": "已清除中文学习记录。"
+  },
+  "지울 중국어 학습 기록이 없습니다.": {
+    "en": "There is no Chinese learning history to clear.",
+    "ja": "消去する中国語の学習履歴はありません。",
+    "zh-Hant": "沒有可清除的中文學習記錄。",
+    "zh-Hans": "没有可清除的中文学习记录。"
   }
 };
 // END TABLE

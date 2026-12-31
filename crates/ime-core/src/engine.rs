@@ -95,9 +95,10 @@ impl CandidateList {
 /// offer dictionary or Hanja candidates, without losing the composition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CandidateNotice {
-    /// The dictionary of the language is not installed (Japanese converts to
-    /// kana only, Chinese pinyin stays letters).
+    /// No Japanese conversion dictionary is loaded (kana-only conversion).
     DictionaryMissing,
+    /// No Chinese dictionary is loaded: pinyin stays letters.
+    PinyinDictionaryMissing,
     /// No Hanja or symbol candidates exist for the current Hangul composition.
     NoCandidates,
 }

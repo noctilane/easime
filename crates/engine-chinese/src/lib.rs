@@ -3,6 +3,7 @@
 //!
 //! - [`syllable`]: cutting the typed letters into syllables,
 //! - [`dictionary`]: the words with their pinyin and how common they are,
+//! - [`loader`]: finding the installed dictionary,
 //! - [`convert`]: the sentence and the words the letters can stand for,
 //! - [`punctuation`]: the full-width marks,
 //! - [`engine`]: the keys.
@@ -10,6 +11,7 @@
 pub mod convert;
 pub mod dictionary;
 pub mod engine;
+pub mod loader;
 pub mod punctuation;
 pub mod syllable;
 

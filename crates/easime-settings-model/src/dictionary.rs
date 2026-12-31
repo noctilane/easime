@@ -1,11 +1,12 @@
-//! Whether the Japanese dictionary is there, for the General page of the
-//! settings apps.
+//! Whether the Japanese and the Chinese dictionaries are there, for the General
+//! page of the settings apps.
 //!
-//! Without a dictionary Japanese conversion offers only kana, and until now the
-//! only place that said so was the log. The page needs the state (found,
+//! Without a dictionary Japanese conversion offers only kana and Chinese pinyin
+//! stays letters, and until now the only place that said so was the log. The page needs the state (found,
 //! missing, unreadable) and where to look, not the file layout, so that is all
 //! this returns.
 
+pub use engine_chinese::Script;
 use std::path::PathBuf;
 
 /// What was found in the dictionary folders.
@@ -47,11 +48,28 @@ impl DictionaryState {
     }
 }
 
-/// Look in `dirs` the way the input method does.
+/// Look for the Japanese dictionary in `dirs` the way the input method does.
 pub fn inspect(dirs: &[PathBuf]) -> DictionaryState {
     let report = engine_japanese::load_dictionaries(dirs);
-    let usable = report.loaded.len();
-    let broken = report.failed.len();
+    state(report.loaded.len(), report.failed.len(), dirs)
+}
+
+/// Look for the Chinese dictionaries (one for each script in `scripts`) in
+/// `dirs`. One of them missing counts as missing.
+pub fn inspect_chinese(scripts: &[Script], dirs: &[PathBuf]) -> DictionaryState {
+    let found: Vec<_> = scripts
+        .iter()
+        .map(|&script| engine_chinese::loader::find(script, dirs, false))
+        .collect();
+    let usable = found.iter().filter(|f| f.dictionary.is_some()).count();
+    let broken = found.iter().map(|f| f.failed.len()).sum();
+    if broken == 0 && usable < scripts.len() {
+        return DictionaryState::Missing(dirs.to_vec());
+    }
+    state(usable, broken, dirs)
+}
+
+fn state(usable: usize, broken: usize, dirs: &[PathBuf]) -> DictionaryState {
     if broken > 0 && usable == 0 {
         DictionaryState::Broken(broken)
     } else if broken > 0 {
@@ -69,6 +87,11 @@ pub fn inspect(dirs: &[PathBuf]) -> DictionaryState {
 /// those to [`inspect`].
 pub fn inspect_installed() -> DictionaryState {
     inspect(&engine_japanese::loader::default_dictionary_dirs())
+}
+
+/// [`inspect_chinese`] in the same folders.
+pub fn inspect_installed_chinese(scripts: &[Script]) -> DictionaryState {
+    inspect_chinese(scripts, &engine_japanese::loader::default_dictionary_dirs())
 }
 
 #[cfg(test)]
@@ -98,6 +121,31 @@ mod tests {
         assert_eq!(state.code(), "missing");
         assert_eq!(state.detail().lines().count(), 2, "one line per folder");
         let _ = fs::remove_dir_all(empty);
+    }
+
+    #[test]
+    fn both_chinese_dictionaries_have_to_be_there() {
+        use engine_chinese::dictionary::{Word, encode};
+        let dir = folder("chinese");
+        let dirs = std::slice::from_ref(&dir);
+        let both = [Script::Simplified, Script::Traditional];
+        let word = Word {
+            reading: "zhong".into(),
+            text: "中".into(),
+            cost: 1,
+        };
+        let bytes = encode("", vec![word]).unwrap();
+        assert_eq!(inspect_chinese(&both, dirs).code(), "missing");
+        fs::write(dir.join(both[0].dictionary_file()), &bytes).unwrap();
+        assert_eq!(inspect_chinese(&both, dirs).code(), "missing");
+        assert_eq!(inspect_chinese(&both[..1], dirs).code(), "found");
+        fs::write(dir.join(both[1].dictionary_file()), b"broken").unwrap();
+        assert_eq!(inspect_chinese(&both, dirs).code(), "unreadable");
+        assert_eq!(inspect_chinese(&both[1..], dirs).code(), "broken");
+        fs::write(dir.join(both[1].dictionary_file()), &bytes).unwrap();
+        assert_eq!(inspect_chinese(&both, dirs), DictionaryState::Found(2));
+        assert_eq!(inspect(dirs).code(), "missing", "no Japanese one");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

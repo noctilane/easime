@@ -183,12 +183,17 @@ impl ChineseEngine {
                 while_typing: true,
                 ..CandidateList::default()
             }),
-            notice: None,
+            // Said during the whole first word, so that it can be read.
+            notice: (!self.typed.is_empty()
+                && !self.warned_missing
+                && !self.dictionary.is_available())
+            .then_some(CandidateNotice::PinyinDictionaryMissing),
             handled,
         }
     }
 
     fn clear(&mut self) {
+        self.warned_missing |= !self.typed.is_empty() && !self.dictionary.is_available();
         self.chosen.clear();
         self.typed.clear();
         self.conversion = Conversion::default();
@@ -373,12 +378,7 @@ impl InputEngine for ChineseEngine {
             Key::Char(c) if c.is_ascii_alphabetic() => {
                 self.typed.push(c);
                 self.convert();
-                let mut output = self.output(String::new(), true);
-                if !self.warned_missing && !self.dictionary.is_available() {
-                    self.warned_missing = true;
-                    output.notice = Some(CandidateNotice::DictionaryMissing);
-                }
-                output
+                self.output(String::new(), true)
             }
             Key::Char(c) => {
                 let mark = self.mark(c);
@@ -649,8 +649,10 @@ mod tests {
     fn without_a_dictionary_the_letters_stay_and_the_user_is_told_once() {
         let mut engine = ChineseEngine::new(Script::Simplified);
         let (_, first) = typed(&mut engine, "n");
-        assert_eq!(first.notice, Some(CandidateNotice::DictionaryMissing));
-        let (text, _) = typed(&mut engine, "ihao ");
+        assert_eq!(first.notice, Some(CandidateNotice::PinyinDictionaryMissing));
+        let (_, next) = typed(&mut engine, "i");
+        assert_eq!(next.notice, first.notice, "for the whole word");
+        let (text, _) = typed(&mut engine, "hao ");
         assert_eq!(text, "nihao");
         assert_eq!(typed(&mut engine, "n").1.notice, None);
     }

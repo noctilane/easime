@@ -30,7 +30,13 @@ use std::sync::mpsc::{self, Sender};
 const ICON_SIZES: [u32; 6] = [16, 22, 24, 32, 48, 64];
 
 /// Every glyph the tray can show, drawn at every size.
-const GLYPHS: [Language; 3] = [Language::English, Language::Korean, Language::Japanese];
+/// (Both Chinese scripts show the same one.)
+const GLYPHS: [Language; 4] = [
+    Language::English,
+    Language::Korean,
+    Language::Japanese,
+    Language::ChineseSimplified,
+];
 
 /// A drawn box as the StatusNotifierItem specification wants it: ARGB32 in
 /// network byte order (the bytes are A, R, G, B) and **not** premultiplied.
@@ -548,14 +554,11 @@ mod tests {
     }
 
     #[test]
-    fn languages_without_an_engine_have_no_tray_icon_yet() {
-        let (mut tray, _) = tray(Language::ChineseSimplified);
-        assert!(
-            tray.icon_pixmap().is_empty(),
-            "no Chinese engine, so no tray letter yet"
-        );
-        tray.language = Language::Korean;
-        assert!(!tray.icon_pixmap().is_empty());
+    fn both_chinese_scripts_have_a_tray_icon() {
+        for language in [Language::ChineseSimplified, Language::ChineseTraditional] {
+            let (tray, _) = tray(language);
+            assert!(!tray.icon_pixmap().is_empty(), "{language:?}");
+        }
     }
 
     #[test]

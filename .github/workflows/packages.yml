@@ -27,21 +27,36 @@ env:
 
 jobs:
   dictionary:
-    name: Japanese dictionary (Mozc)
+    name: Dictionaries (Japanese, Chinese)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # The pinned Mozc files (checksums are verified by the script); cached so
+      # The pinned sources (checksums are verified by the scripts); cached so
       # a normal run does not download them again.
       - uses: actions/cache@v4
         with:
-          path: target/mozc-src
-          key: mozc-src-${{ hashFiles('scripts/fetch-mozc-dictionary.sh') }}
-      - name: Build the dictionary
-        run: sh scripts/build-dictionary.sh mozc
-      - name: It is the real dictionary and knows common words
+          path: |
+            target/mozc-src
+            target/chinese-src
+          key: dictionary-src-${{ hashFiles('scripts/fetch-*-dictionary.sh') }}
+      - name: Build the dictionaries
+        run: sh scripts/build-dictionary.sh all
+      - name: The Chinese ones know common words and sentences
+        run: |
+          tool() { cargo run -q --release --locked -p easime-dict-tool -- pinyin "$@"; }
+          found="$(tool target/dictionary/chinese-simplified.pinyin zhongguo womenquzhongguo nh)"
+          echo "$found"
+          echo "$found" | grep -q '^zhongguo	中国,'
+          echo "$found" | grep -q '^womenquzhongguo	我们去中国,'
+          echo "$found" | grep -q '^nh	你好,'
+          found="$(tool target/dictionary/chinese-traditional.pinyin zhongguo toufa taiwan)"
+          echo "$found"
+          echo "$found" | grep -q '^zhongguo	中國,'
+          echo "$found" | grep -q '^toufa	頭髮,'
+          echo "$found" | grep -q '^taiwan	台灣,'
+      - name: The Japanese one is the real dictionary and knows common words
         run: |
           size="$(stat -c %s target/dictionary/mozc.bin)"
           echo "mozc.bin is $size bytes"
@@ -55,7 +70,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dictionary
-          path: target/dictionary/mozc.bin
+          path: |
+            target/dictionary/mozc.bin
+            target/dictionary/chinese-simplified.pinyin
+            target/dictionary/chinese-traditional.pinyin
           if-no-files-found: error
           retention-days: 7
 
@@ -173,6 +191,9 @@ jobs:
           size="$(stat -c %s /usr/share/easime/dictionary/mozc.bin)"
           echo "installed dictionary: $size bytes"
           test "$size" -gt 10000000
+          for script in simplified traditional; do
+            test "$(stat -c %s "/usr/share/easime/dictionary/chinese-$script.pinyin")" -gt 1000000
+          done
       - name: Start the installed daemon and settings window
         env:
           QT_QPA_PLATFORM: offscreen
@@ -199,8 +220,8 @@ jobs:
           set -e
           cat settings.log
           test "$code" = 0
-          grep -q 'SETTINGS-WINDOW-LOADED pages=6' settings.log
-          test "$(grep -c 'SCREENSHOT .* true' settings.log)" = 10
+          grep -q 'SETTINGS-WINDOW-LOADED pages=7' settings.log
+          test "$(grep -c 'SCREENSHOT .* true' settings.log)" = 11
           # In a KDE session the installed easime.desktop is found, so the window
           # offers to select it (and the tour undoes it).
           grep -q 'INTERACTION activation-before state=other' settings.log
@@ -238,6 +259,9 @@ jobs:
           size="$(stat -c %s /usr/share/easime/dictionary/mozc.bin)"
           echo "installed dictionary: $size bytes"
           test "$size" -gt 10000000
+          for script in simplified traditional; do
+            test "$(stat -c %s "/usr/share/easime/dictionary/chinese-$script.pinyin")" -gt 1000000
+          done
       - name: Start the installed daemon and settings window
         env:
           QT_QPA_PLATFORM: offscreen
@@ -262,8 +286,8 @@ jobs:
           set -e
           cat settings.log
           test "$code" = 0
-          grep -q 'SETTINGS-WINDOW-LOADED pages=6' settings.log
-          test "$(grep -c 'SCREENSHOT .* true' settings.log)" = 10
+          grep -q 'SETTINGS-WINDOW-LOADED pages=7' settings.log
+          test "$(grep -c 'SCREENSHOT .* true' settings.log)" = 11
           # In a KDE session the installed easime.desktop is found, so the window
           # offers to select it (and the tour undoes it).
           grep -q 'INTERACTION activation-before state=other' settings.log

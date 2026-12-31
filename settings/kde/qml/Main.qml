@@ -39,6 +39,7 @@ Kirigami.ApplicationWindow {
             { name: "shortcuts", file: "ShortcutsPage.qml", title: Tr.t("단축키"), icon: "preferences-desktop-keyboard-shortcut" },
             { name: "korean", file: "KoreanPage.qml", title: Tr.t("한국어"), icon: "input-keyboard" },
             { name: "japanese", file: "JapanesePage.qml", title: Tr.t("日本語"), icon: "input-keyboard" },
+            { name: "chinese", file: "ChinesePage.qml", title: Tr.t("中文"), icon: "input-keyboard" },
             { name: "appearance", file: "AppearancePage.qml", title: Tr.t("모양"), icon: "preferences-desktop-theme" }
         ]
     }

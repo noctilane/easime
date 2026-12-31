@@ -60,7 +60,7 @@ use crate::switcher::Switcher;
 use crate::typing::{Edit, Outcome, Step, Typist, plan, plan_outside};
 use easime_config::{Appearance, Config};
 use engine_japanese::loader::Access;
-use ime_session::{ConfigReloader, JapaneseDictionary, Session};
+use ime_session::{ConfigReloader, Dictionaries, Session};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
@@ -639,7 +639,7 @@ fn make_typist() -> (Typist, Option<ConfigReloader>, Config) {
     ));
     // Opened when a word is first converted, mapped so that every application
     // using it shares one copy, from the folder next to this DLL.
-    let dictionary = JapaneseDictionary::on_first_lookup(
+    let dictionary = Dictionaries::on_first_lookup(
         install::dictionary_dirs(
             engine_japanese::loader::user_dictionary_dir(),
             crate::exports::dll_path().as_deref(),

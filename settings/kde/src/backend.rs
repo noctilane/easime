@@ -4,10 +4,10 @@
 
 use crate::activation::{Activation, Failure as ActivationFailure};
 use crate::model::{
-    Failure, FailureKind, Model, backspace_from_code, initial_language_from_code,
-    japanese_kana_mode_from_code, japanese_punctuation_from_code, language_from_code,
-    switch_mode_from_code, theme_mode_from_code, toggle_key_from_code, ui_language_from_code,
-    ui_scale_from_code,
+    Failure, FailureKind, Model, backspace_from_code, chinese_punctuation_from_code,
+    initial_language_from_code, japanese_kana_mode_from_code, japanese_punctuation_from_code,
+    language_from_code, switch_mode_from_code, theme_mode_from_code, toggle_key_from_code,
+    ui_language_from_code, ui_scale_from_code,
 };
 use crate::view::{ActivationView, View, failure_code};
 use core::pin::Pin;
@@ -62,6 +62,12 @@ pub mod qobject {
             japanese_quick_conversion_keys,
             cxx_name = "japaneseQuickConversionKeys"
         )]
+        #[qproperty(bool, chinese_learning, cxx_name = "chineseLearning")]
+        #[qproperty(
+            QString,
+            chinese_punctuation_style,
+            cxx_name = "chinesePunctuationStyle"
+        )]
         #[qproperty(bool, indicator_box, cxx_name = "indicatorBox")]
         #[qproperty(i32, indicator_ms, cxx_name = "indicatorMs")]
         #[qproperty(QString, theme_mode, cxx_name = "themeMode")]
@@ -82,6 +88,12 @@ pub mod qobject {
         #[qproperty(QString, result_detail, cxx_name = "resultDetail")]
         #[qproperty(QString, dictionary_state, cxx_name = "dictionaryState")]
         #[qproperty(QString, dictionary_detail, cxx_name = "dictionaryDetail")]
+        #[qproperty(QString, chinese_dictionary_state, cxx_name = "chineseDictionaryState")]
+        #[qproperty(
+            QString,
+            chinese_dictionary_detail,
+            cxx_name = "chineseDictionaryDetail"
+        )]
         #[qproperty(QString, missing_fonts, cxx_name = "missingFonts")]
         #[qproperty(QString, config_path, cxx_name = "configPath")]
         #[qproperty(QString, log_path, cxx_name = "logPath")]
@@ -169,7 +181,49 @@ pub mod qobject {
         fn clear_japanese_learning(self: Pin<&mut EasimeSettings>);
 
         #[qinvokable]
+        #[cxx_name = "applyChineseLearning"]
+        fn apply_chinese_learning(self: Pin<&mut EasimeSettings>, enabled: bool);
+
+        #[qinvokable]
+        #[cxx_name = "applyChinesePunctuationStyle"]
+        fn apply_chinese_punctuation_style(self: Pin<&mut EasimeSettings>, code: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "clearChineseLearning"]
+        fn clear_chinese_learning(self: Pin<&mut EasimeSettings>);
+
+        #[qinvokable]
         #[cxx_name = "applyIndicatorBox"]
+        fn apply_chinese_learning(self: Pin<&mut Self>, enabled: bool) {
+            self.run(|model| {
+                model.set_chinese_learning(enabled)?;
+                Ok(Outcome::Done("saved", String::new()))
+            });
+        }
+
+        fn apply_chinese_punctuation_style(self: Pin<&mut Self>, code: &QString) {
+            let style = chinese_punctuation_from_code(&code.to_string());
+            self.run(|model| {
+                model.set_chinese_punctuation_style(style.ok_or_else(invalid)?)?;
+                Ok(Outcome::Done("saved", String::new()))
+            });
+        }
+
+        fn clear_chinese_learning(self: Pin<&mut Self>) {
+            self.run(|_| {
+                let removed =
+                    Model::clear_chinese_learning(easime_config::learning_path().as_deref())?;
+                Ok(Outcome::Done(
+                    if removed {
+                        "chinese_learning_cleared"
+                    } else {
+                        "chinese_learning_empty"
+                    },
+                    String::new(),
+                ))
+            });
+        }
+
         fn set_indicator_box_shown(self: Pin<&mut EasimeSettings>, shown: bool);
 
         #[qinvokable]
@@ -231,7 +285,7 @@ pub mod qobject {
         #[qinvokable]
         fn reload(self: Pin<&mut EasimeSettings>);
 
-        /// Look for the Japanese dictionary, once (not at start: it opens the
+        /// Look for the dictionaries, once (not at start: it opens the
         /// files, tens of megabytes). "Reload" looks again.
         #[qinvokable]
         #[cxx_name = "refreshDictionary"]
@@ -268,6 +322,8 @@ pub struct EasimeSettingsRust {
     japanese_punctuation_style: QString,
     japanese_commit_punctuation: bool,
     japanese_quick_conversion_keys: bool,
+    chinese_learning: bool,
+    chinese_punctuation_style: QString,
     indicator_box: bool,
     indicator_ms: i32,
     theme_mode: QString,
@@ -284,6 +340,8 @@ pub struct EasimeSettingsRust {
     result_detail: QString,
     dictionary_state: QString,
     dictionary_detail: QString,
+    chinese_dictionary_state: QString,
+    chinese_dictionary_detail: QString,
     missing_fonts: QString,
     config_path: QString,
     log_path: QString,
@@ -328,6 +386,8 @@ impl Default for EasimeSettingsRust {
             japanese_punctuation_style: QString::from(view.japanese_punctuation_style.as_str()),
             japanese_commit_punctuation: view.japanese_commit_punctuation,
             japanese_quick_conversion_keys: view.japanese_quick_conversion_keys,
+            chinese_learning: view.chinese_learning,
+            chinese_punctuation_style: QString::from(view.chinese_punctuation_style.as_str()),
             indicator_box: view.indicator_box,
             indicator_ms: view.indicator_ms,
             theme_mode: QString::from(view.theme_mode.as_str()),
@@ -344,6 +404,8 @@ impl Default for EasimeSettingsRust {
             result_detail: QString::default(),
             dictionary_state: QString::from("unknown"),
             dictionary_detail: QString::default(),
+            chinese_dictionary_state: QString::from("unknown"),
+            chinese_dictionary_detail: QString::default(),
             missing_fonts: QString::default(),
             config_path: path_text(model.path()),
             log_path: path_text(easime_config::log_path().as_deref()),
@@ -419,6 +481,9 @@ impl qobject::EasimeSettings {
             .set_japanese_commit_punctuation(view.japanese_commit_punctuation);
         self.as_mut()
             .set_japanese_quick_conversion_keys(view.japanese_quick_conversion_keys);
+        self.as_mut().set_chinese_learning(view.chinese_learning);
+        self.as_mut()
+            .set_chinese_punctuation_style(QString::from(view.chinese_punctuation_style.as_str()));
         self.as_mut().set_indicator_box(view.indicator_box);
         self.as_mut().set_indicator_ms(view.indicator_ms);
         self.as_mut()
@@ -764,6 +829,12 @@ impl qobject::EasimeSettings {
             .set_dictionary_detail(QString::from(state.detail().as_str()));
         self.as_mut()
             .set_dictionary_state(QString::from(state.code()));
+        use crate::dictionary::{Script, inspect_installed_chinese};
+        let state = inspect_installed_chinese(&[Script::Simplified, Script::Traditional]);
+        self.as_mut()
+            .set_chinese_dictionary_detail(QString::from(state.detail().as_str()));
+        self.as_mut()
+            .set_chinese_dictionary_state(QString::from(state.code()));
         let missing = crate::fonts::missing_languages();
         self.as_mut()
             .set_missing_fonts(QString::from(missing.as_str()));

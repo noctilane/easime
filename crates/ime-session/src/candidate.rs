@@ -57,6 +57,21 @@ pub fn notice_text(notice: CandidateNotice, tags: &[String]) -> &'static str {
         (CandidateNotice::DictionaryMissing, Language::English) => {
             "No dictionary found; converting to kana only. Check dictionary status in Settings."
         }
+        (CandidateNotice::PinyinDictionaryMissing, Language::Korean) => {
+            "중국어 사전이 없어 병음 그대로 입력합니다. 설정에서 사전 상태를 확인하세요."
+        }
+        (CandidateNotice::PinyinDictionaryMissing, Language::Japanese) => {
+            "中国語の辞書が見つからないためピンインのまま入力します。設定で辞書の確認をしてください。"
+        }
+        (CandidateNotice::PinyinDictionaryMissing, Language::ChineseTraditional) => {
+            "找不到中文辭典，將直接輸入拼音。請在設定中確認辭典狀態。"
+        }
+        (CandidateNotice::PinyinDictionaryMissing, Language::ChineseSimplified) => {
+            "找不到中文词典，将直接输入拼音。请在设置中确认词典状态。"
+        }
+        (CandidateNotice::PinyinDictionaryMissing, Language::English) => {
+            "No Chinese dictionary found; pinyin stays letters. Check dictionary status in Settings."
+        }
         (CandidateNotice::NoCandidates, Language::Korean) => "변환 후보가 없습니다.",
         (CandidateNotice::NoCandidates, Language::Japanese) => "変換候補がありません。",
         (CandidateNotice::NoCandidates, Language::ChineseTraditional) => "沒有轉換候選。",

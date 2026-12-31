@@ -6,7 +6,7 @@
     wix build -arch x64 -ext WixToolset.UI.wixext \
       -d Version=0.1.0 -d Binaries=<dir with easime-cli.exe> -d TsfDll=<frontend_tsf.dll, built with the dll profile> \
       -d TsfDll32=<frontend_tsf.dll built for i686-pc-windows-msvc with the dll profile> \
-      -d Dictionary=<mozc.bin from scripts/build-dictionary.sh mozc> -d Root=<repository root> \
+      -d Dictionaries=<target\dictionary, from scripts/build-dictionary.sh all> -d Root=<repository root> \
       -d SettingsExe=<easime-settings.exe from settings/windows, release build> \
       -o easime.msi packaging/windows/easime.wxs
 
@@ -122,13 +122,25 @@
              (crates/frontend-tsf/src/install.rs). -->
         <Directory Id="DictionaryFolder" Name="dictionary">
           <Component Id="Dictionary">
-            <File Id="MozcDictionary" Name="mozc.bin" Source="$(Dictionary)" />
+            <File Id="MozcDictionary" Name="mozc.bin" Source="$(Dictionaries)/mozc.bin" />
           </Component>
           <Component Id="DictionaryLicense">
             <File Id="MozcLicense" Name="mozc-LICENSE.txt" Source="$(Root)/data/mozc/LICENSE" />
           </Component>
           <Component Id="DictionaryNotice">
             <File Id="MozcNotice" Name="mozc-dictionary_oss-README.txt" Source="$(Root)/data/mozc/dictionary_oss-README.txt" />
+          </Component>
+          <Component Id="ChineseSimplified">
+            <File Id="ChineseSimplifiedDictionary" Name="chinese-simplified.pinyin" Source="$(Dictionaries)/chinese-simplified.pinyin" />
+          </Component>
+          <Component Id="ChineseTraditional">
+            <File Id="ChineseTraditionalDictionary" Name="chinese-traditional.pinyin" Source="$(Dictionaries)/chinese-traditional.pinyin" />
+          </Component>
+          <Component Id="PinyinNotice">
+            <File Id="AospPinyinNotice" Name="aosp-pinyin-NOTICE.txt" Source="$(Root)/data/aosp-pinyin/NOTICE" />
+          </Component>
+          <Component Id="OpenCcLicense">
+            <File Id="OpenCcLicenseFile" Name="opencc-LICENSE.txt" Source="$(Root)/data/opencc/LICENSE" />
           </Component>
         </Directory>
         <!-- Only with ADDLOCAL=ALL (or ADDLOCAL=Main,AddToPath): the folder is
@@ -175,6 +187,13 @@
         <ComponentRef Id="Dictionary" />
         <ComponentRef Id="DictionaryLicense" />
         <ComponentRef Id="DictionaryNotice" />
+      </Feature>
+      <Feature Id="ChineseDictionaries" Title="Chinese dictionaries" Level="1" AllowAdvertise="no"
+               Description="Words for typing Chinese in pinyin, simplified and traditional (about 2 MB). Without them, pinyin stays letters.">
+        <ComponentRef Id="ChineseSimplified" />
+        <ComponentRef Id="ChineseTraditional" />
+        <ComponentRef Id="PinyinNotice" />
+        <ComponentRef Id="OpenCcLicense" />
       </Feature>
       <Feature Id="AddToPath" Title="Add easime to the PATH" Level="2" AllowAdvertise="no"
                Description="Lets you run the terminal demo (easime-cli) from any terminal.">

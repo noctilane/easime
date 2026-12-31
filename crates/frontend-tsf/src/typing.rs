@@ -578,7 +578,7 @@ mod tests {
     use crate::keys::{VK_RMENU, VK_SHIFT, VK_SPACE};
     use crate::profiles::effective_config;
     use easime_config::{Config, Languages};
-    use ime_session::JapaneseDictionary;
+    use ime_session::Dictionaries;
     use std::sync::Arc;
 
     const NO_KEYS: KeyboardState = [0; 256];
@@ -596,7 +596,7 @@ mod tests {
     fn korean() -> Typist {
         let session = Session::with_system_languages(
             &config(Language::Korean),
-            JapaneseDictionary::installed(),
+            Dictionaries::installed(),
             Box::new(|_| {}),
             &[],
         );
@@ -837,7 +837,7 @@ mod tests {
         );
         let session = Session::with_system_languages(
             &config,
-            JapaneseDictionary::fixed(std::sync::Arc::new(
+            Dictionaries::fixed(std::sync::Arc::new(
                 engine_japanese::dictionary::MemoryDictionary::parse("").0,
             )),
             Box::new(|_| {}),
@@ -886,7 +886,7 @@ mod tests {
         );
         let session = Session::with_system_languages(
             &config,
-            JapaneseDictionary::fixed(words),
+            Dictionaries::fixed(words),
             Box::new(|_| {}),
             &[],
         );
@@ -991,7 +991,7 @@ mod tests {
         );
         let session = Session::with_system_languages(
             &config,
-            JapaneseDictionary::installed(),
+            Dictionaries::installed(),
             Box::new(|_| {}),
             &[],
         );
@@ -1088,7 +1088,7 @@ mod tests {
         let session = |language| {
             Session::with_system_languages(
                 &config(language),
-                JapaneseDictionary::installed(),
+                Dictionaries::installed(),
                 Box::new(|_| {}),
                 &[],
             )
@@ -1209,7 +1209,7 @@ mod tests {
         let words = std::sync::Arc::new(MemoryDictionary::parse("にほん\t日本,二本\n").0);
         let session = Session::with_system_languages(
             &config(Language::Japanese),
-            JapaneseDictionary::fixed(words),
+            Dictionaries::fixed(words),
             Box::new(|_| {}),
             &[],
         );
@@ -1499,7 +1499,7 @@ mod tests {
             Arc::new(engine_japanese::dictionary::MemoryDictionary::parse(&dict_text).0);
         let session = Session::with_system_languages(
             &config(Language::Japanese),
-            JapaneseDictionary::fixed(words),
+            Dictionaries::fixed(words),
             Box::new(|_| {}),
             &[],
         );

@@ -10,5 +10,6 @@ authors.workspace = true
 [dependencies]
 ime-core = { path = "../ime-core" }
 easime-config = { path = "../easime-config" }
+engine-chinese = { path = "../engine-chinese" }
 engine-hangul = { path = "../engine-hangul" }
 engine-japanese = { path = "../engine-japanese" }

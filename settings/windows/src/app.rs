@@ -1,5 +1,5 @@
 //! The window: a navigation pane with the pages of the KDE window (General,
-//! Languages, Shortcuts, Korean, Japanese, Appearance) in WinUI 3, the way Windows' own
+//! Languages, Shortcuts, Korean, Japanese, Chinese, Appearance) in WinUI 3, the way Windows' own
 //! Settings app looks. Every change is saved at once through the shared model
 //! (`easime-settings-model`), which rewrites only the keys that change and
 //! never overwrites a file it cannot read. The text service reads the file
@@ -12,10 +12,10 @@
 use crate::install;
 use crate::tr::{self, Words};
 use easime_config::{
-    BackspaceUnit, InitialLanguage, JapaneseKanaMode, JapanesePunctuationStyle, ThemeMode,
-    ToggleKey, UiLanguage, UiScale,
+    BackspaceUnit, ChinesePunctuationStyle, InitialLanguage, JapaneseKanaMode,
+    JapanesePunctuationStyle, ThemeMode, ToggleKey, UiLanguage, UiScale,
 };
-use easime_settings_model::dictionary::{self, DictionaryState};
+use easime_settings_model::dictionary::{self, DictionaryState, Script};
 use easime_settings_model::model::{Failure, FailureKind, Model, SELECTABLE};
 use frontend_tsf::{keyboard, registration};
 use ime_core::Language;
@@ -37,16 +37,19 @@ enum Page {
     Shortcuts,
     Korean,
     Japanese,
+    /// Both scripts: they share their settings.
+    Chinese,
     Appearance,
 }
 
 impl Page {
-    const ALL: [Page; 6] = [
+    const ALL: [Page; 7] = [
         Page::General,
         Page::Languages,
         Page::Shortcuts,
         Page::Korean,
         Page::Japanese,
+        Page::Chinese,
         Page::Appearance,
     ];
 
@@ -57,7 +60,8 @@ impl Page {
             Page::Shortcuts => 2,
             Page::Korean => 3,
             Page::Japanese => 4,
-            Page::Appearance => 5,
+            Page::Chinese => 5,
+            Page::Appearance => 6,
         }
     }
 
@@ -68,6 +72,7 @@ impl Page {
             Page::Shortcuts => "shortcuts",
             Page::Korean => "korean",
             Page::Japanese => "japanese",
+            Page::Chinese => "chinese",
             Page::Appearance => "appearance",
         }
     }
@@ -79,6 +84,7 @@ impl Page {
             Page::Shortcuts => "단축키",
             Page::Korean => "한국어",
             Page::Japanese => "日本語",
+            Page::Chinese => "中文",
             Page::Appearance => "모양",
         }
     }
@@ -141,6 +147,15 @@ const JAPANESE_PUNCTUATION_STYLES: [(JapanesePunctuationStyle, &str); 2] = [
     (JapanesePunctuationStyle::Ascii, "영문 문장부호 (, . /)"),
 ];
 
+/// Punctuation style choices on the Chinese page.
+const CHINESE_PUNCTUATION_STYLES: [(ChinesePunctuationStyle, &str); 2] = [
+    (
+        ChinesePunctuationStyle::Chinese,
+        "중국어 문장부호 (，。？！, 기본값)",
+    ),
+    (ChinesePunctuationStyle::Ascii, "영문 문장부호 (, . /)"),
+];
+
 /// Theme choices on the Appearance page.
 const THEME_MODES: [(ThemeMode, &str); 4] = [
     (ThemeMode::System, "시스템 테마 따르기 (기본값)"),
@@ -175,12 +190,21 @@ fn language_name(words: &Words, language: Language) -> String {
     }
 }
 
-/// The Japanese dictionary folders the text service reads ([`install`]).
+/// The dictionary folders the text service reads ([`install`]).
 fn dictionary_dirs() -> Vec<PathBuf> {
     install::dictionary_dirs(
         engine_japanese::loader::user_dictionary_dir(),
         std::env::current_exe().ok().as_deref(),
     )
+}
+
+/// The states of the Japanese and the Chinese dictionaries.
+fn dictionaries() -> [DictionaryState; 2] {
+    let dirs = dictionary_dirs();
+    [
+        dictionary::inspect(&dirs),
+        dictionary::inspect_chinese(&[Script::Simplified, Script::Traditional], &dirs),
+    ]
 }
 
 /// Effective display language: CLI `--ui-language=` wins, then saved setting,
@@ -225,6 +249,8 @@ pub enum Message {
     JapanesePunctuationStyle(Option<usize>),
     JapaneseCommitPunctuation(bool),
     JapaneseQuickConversionKeys(bool),
+    ChineseLearning(bool),
+    ChinesePunctuationStyle(Option<usize>),
     AskClearLearning,
     ClearLearning(ContentDialogResult),
     IndicatorBox(bool),
@@ -252,9 +278,10 @@ pub struct Settings {
     cli_ui_language: Option<String>,
     words: Words,
     page: Page,
-    advanced_open: [bool; 6],
+    advanced_open: [bool; Page::ALL.len()],
     notice: Option<Notice>,
-    dictionary: DictionaryState,
+    /// Japanese, Chinese.
+    dictionaries: [DictionaryState; 2],
     /// The Windows languages besides Korean easime is switched on under.
     extra_keyboards: Vec<u16>,
     backup_path: String,
@@ -337,9 +364,9 @@ impl Component for Settings {
             cli_ui_language,
             words,
             page: Page::General,
-            advanced_open: [false; 6],
+            advanced_open: [false; Page::ALL.len()],
             notice,
-            dictionary: dictionary::inspect(&dictionary_dirs()),
+            dictionaries: dictionaries(),
             extra_keyboards: registration::extra_keyboards(),
             backup_path,
             shortcut_test_text: String::new(),
@@ -573,6 +600,22 @@ impl Component for Settings {
                 }
                 self.model.set_japanese_quick_conversion_keys(on)
             }
+            Message::ChineseLearning(on) => {
+                if on == self.model.config().chinese.learning {
+                    return;
+                }
+                self.model.set_chinese_learning(on)
+            }
+            Message::ChinesePunctuationStyle(index) => {
+                let Some(&(style, _)) = index.and_then(|i| CHINESE_PUNCTUATION_STYLES.get(i))
+                else {
+                    return;
+                };
+                if style == self.model.config().chinese.punctuation_style {
+                    return;
+                }
+                self.model.set_chinese_punctuation_style(style)
+            }
             Message::AskClearLearning => {
                 self.confirming_clear_learning = true;
                 return;
@@ -582,14 +625,25 @@ impl Component for Settings {
                 if answer != ContentDialogResult::Primary {
                     return;
                 }
-                self.notice = Some(
-                    match Model::clear_japanese_learning(easime_config::learning_path().as_deref())
-                    {
-                        Ok(true) => self.done("일본어 학습 기록을 지웠습니다."),
-                        Ok(false) => self.done("지울 일본어 학습 기록이 없습니다."),
-                        Err(failure) => self.failed(&failure),
-                    },
-                );
+                let path = easime_config::learning_path();
+                let (cleared, done, nothing) = if self.page == Page::Chinese {
+                    (
+                        Model::clear_chinese_learning(path.as_deref()),
+                        "중국어 학습 기록을 지웠습니다.",
+                        "지울 중국어 학습 기록이 없습니다.",
+                    )
+                } else {
+                    (
+                        Model::clear_japanese_learning(path.as_deref()),
+                        "일본어 학습 기록을 지웠습니다.",
+                        "지울 일본어 학습 기록이 없습니다.",
+                    )
+                };
+                self.notice = Some(match cleared {
+                    Ok(true) => self.done(done),
+                    Ok(false) => self.done(nothing),
+                    Err(failure) => self.failed(&failure),
+                });
                 return;
             }
             Message::IndicatorBox(on) => {
@@ -654,7 +708,7 @@ impl Component for Settings {
             Message::Reload => {
                 self.model.reload();
                 self.refresh_words();
-                self.dictionary = dictionary::inspect(&dictionary_dirs());
+                self.dictionaries = dictionaries();
                 self.notice = Some(match self.model.problem() {
                     Some(failure) => Settings::problem(&self.words, failure),
                     None => self.done("설정 파일을 다시 읽었습니다."),
@@ -834,6 +888,7 @@ impl Settings {
             Page::Shortcuts => self.shortcuts(context),
             Page::Korean => self.korean(context),
             Page::Japanese => self.japanese(context),
+            Page::Chinese => self.chinese(context),
             Page::Appearance => self.appearance(context),
         });
         ScrollViewer::new()
@@ -855,7 +910,7 @@ impl Settings {
             views.push(
                 InfoBar::new()
                     .message(w.t(
-                        "지금은 영어로만 입력됩니다. 한국어나 日本語로도 입력하려면 언어 화면에서 켜 주세요.",
+                        "지금은 영어로만 입력됩니다. 한국어·日本語·中文으로도 입력하려면 언어 화면에서 켜 주세요.",
                     ))
                     .severity(InfoBarSeverity::Informational)
                     .is_open(true)
@@ -897,30 +952,41 @@ impl Settings {
                 "日本語:",
                 "로마자 → 가나 입력 · 단어 단위 한자 변환(시험 중)",
             ),
-            ("中文:", "준비 중"),
+            (
+                "中文:",
+                "병음 입력 · 문장 단위 한자 변환 · 간체와 번체(시험 중)",
+            ),
         ] {
             views.push(row(vec![label(w.t(name)), paragraph(w.t(state))]));
         }
-        views.push(label(w.t("일본어 사전:")));
-        let dictionary = match &self.dictionary {
-            DictionaryState::Found(_) => w.t1(
+        let [japanese, chinese] = &self.dictionaries;
+        for (name, state, found, missing, broken) in [
+            (
+                "일본어 사전:",
+                japanese,
                 "있음 (파일 %1개). 단어 단위로 한자를 고를 수 있습니다.",
-                &self.dictionary.detail(),
-            ),
-            DictionaryState::Missing(_) => w.t1(
                 "찾지 못했습니다. 일본어를 켜도 가나만 후보로 나옵니다. easime 패키지를 다시 설치하거나 사전 파일을 아래 폴더 중 한 곳에 두세요:\n%1",
-                &self.dictionary.detail(),
-            ),
-            DictionaryState::Unreadable { .. } => w.t1(
-                "읽지 못한 사전 파일이 %1개 있습니다. 나머지로 변환하며, 자세한 이유는 로그 파일에 있습니다.",
-                &self.dictionary.detail(),
-            ),
-            DictionaryState::Broken(_) => w.t1(
                 "사전 파일 %1개를 모두 읽지 못해 일본어를 켜도 가나만 후보로 나옵니다. 로그 파일에서 이유를 확인하고 easime 패키지를 다시 설치해 주세요.",
-                &self.dictionary.detail(),
             ),
-        };
-        views.push(paragraph(dictionary));
+            (
+                "중국어 사전:",
+                chinese,
+                "있음 (파일 %1개). 병음을 한자로 바꿉니다.",
+                "찾지 못했습니다. 중국어를 켜도 병음이 글자 그대로 입력됩니다. easime 패키지를 다시 설치하거나 사전 파일을 아래 폴더 중 한 곳에 두세요:\n%1",
+                "사전 파일 %1개를 모두 읽지 못해 중국어를 켜도 병음이 글자 그대로 입력됩니다. 로그 파일에서 이유를 확인하고 easime 패키지를 다시 설치해 주세요.",
+            ),
+        ] {
+            let text = match state {
+                DictionaryState::Found(_) => found,
+                DictionaryState::Missing(_) => missing,
+                DictionaryState::Unreadable { .. } => {
+                    "읽지 못한 사전 파일이 %1개 있습니다. 나머지로 변환하며, 자세한 이유는 로그 파일에 있습니다."
+                }
+                DictionaryState::Broken(_) => broken,
+            };
+            views.push(label(w.t(name)));
+            views.push(paragraph(w.t1(text, &state.detail())));
+        }
 
         let current_ui_lang = self.model.config().general.ui_language;
         let has_backup_path = !self.backup_path.trim().is_empty();
@@ -1244,6 +1310,53 @@ impl Settings {
                 .on_closed(context.callback(Message::ClearLearning))
                 .content(paragraph(w.t(
                     "이 기기에 저장된 일본어 후보 학습 기록을 삭제합니다. 설정 파일과 사전은 바뀌지 않습니다.",
+                ))),
+        );
+        views
+    }
+
+    fn chinese(&self, context: &mut ViewContext<Self>) -> Vec<View> {
+        let w = &self.words;
+        let chinese = &self.model.config().chinese;
+        let mut views = vec![
+            paragraph(w.t(
+                "병음을 치면 후보가 바로 나옵니다. Space는 강조된 후보를, 숫자 키는 그 번호의 후보를 고르고, Enter는 친 글자를 그대로 넣습니다. 성조는 치지 않으며 ü는 v로 칩니다.",
+            )),
+            ToggleSwitch::new()
+                .is_on(chinese.learning)
+                .on_toggled(context.callback(Message::ChineseLearning))
+                .automation_name(w.t("마지막으로 고른 후보를 첫 후보로 기억하기"))
+                .slot(ToggleSwitchSlot::Header, w.t("변환 학습:")),
+            paragraph(w.t(
+                "같은 병음에서 고른 후보만 이 기기에 저장합니다. 외부로 전송하지 않습니다.",
+            )),
+            label(w.t("학습 기록:")),
+            Button::new()
+                .on_click(context.callback(|()| Message::AskClearLearning))
+                .content(w.t("기록 지우기")),
+        ];
+        let advanced = vec![
+            ComboBox::new()
+                .items_source(CHINESE_PUNCTUATION_STYLES.iter().map(|(_, text)| w.t(text)))
+                .selected_index(
+                    CHINESE_PUNCTUATION_STYLES
+                        .iter()
+                        .position(|(s, _)| *s == chinese.punctuation_style),
+                )
+                .on_selection_changed(context.callback(Message::ChinesePunctuationStyle))
+                .min_width(240.0)
+                .slot(ComboBoxSlot::Header, w.t("문장부호 스타일:")),
+        ];
+        views.push(self.advanced_section(Page::Chinese, context, advanced));
+        views.push(
+            ContentDialog::new()
+                .is_open(self.confirming_clear_learning)
+                .title(w.t("중국어 학습 기록을 지울까요?"))
+                .primary_button_text(w.t("확인"))
+                .close_button_text(w.t("취소"))
+                .on_closed(context.callback(Message::ClearLearning))
+                .content(paragraph(w.t(
+                    "이 기기에 저장된 중국어 후보 학습 기록(간체와 번체)을 삭제합니다. 설정 파일과 사전은 바뀌지 않습니다.",
                 ))),
         );
         views

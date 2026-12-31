@@ -295,6 +295,43 @@ impl Default for Korean {
     }
 }
 
+/// Punctuation style for Chinese input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChinesePunctuationStyle {
+    /// Full-width Chinese punctuation: `，。？！、“”`.
+    #[default]
+    Chinese,
+    /// Half-width ASCII punctuation.
+    Ascii,
+}
+
+impl ChinesePunctuationStyle {
+    fn is_default(&self) -> bool {
+        matches!(self, Self::Chinese)
+    }
+}
+
+/// Chinese input settings, for simplified and traditional alike.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Chinese {
+    /// Offer what the user last chose for the same pinyin first.
+    pub learning: bool,
+    /// Punctuation style (`chinese` or `ascii`).
+    #[serde(skip_serializing_if = "ChinesePunctuationStyle::is_default")]
+    pub punctuation_style: ChinesePunctuationStyle,
+}
+
+impl Default for Chinese {
+    fn default() -> Self {
+        Self {
+            learning: true,
+            punctuation_style: ChinesePunctuationStyle::default(),
+        }
+    }
+}
+
 /// Japanese input settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -452,6 +489,7 @@ pub struct Config {
     pub shortcuts: Shortcuts,
     pub korean: Korean,
     pub japanese: Japanese,
+    pub chinese: Chinese,
     pub appearance: Appearance,
     pub clipboard: Clipboard,
 }
@@ -494,6 +532,8 @@ mod tests {
         );
         assert!(c.japanese.commit_punctuation);
         assert!(c.japanese.quick_conversion_keys);
+        assert_eq!(c.chinese, Chinese::default());
+        assert!(c.chinese.learning);
         assert!(c.appearance.indicator_box);
         assert_eq!(c.appearance.indicator_ms, 1000);
         assert_eq!(c.appearance.theme, ThemeMode::System);
@@ -639,6 +679,10 @@ mod tests {
             korean: Korean {
                 backspace: BackspaceUnit::Syllable,
                 consonant_symbols: false,
+            },
+            chinese: Chinese {
+                learning: false,
+                punctuation_style: ChinesePunctuationStyle::Ascii,
             },
             japanese: Japanese {
                 learning: false,

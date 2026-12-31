@@ -34,7 +34,7 @@ use easime_config::{Config, Shortcuts};
 use engine_japanese::Dictionary;
 use ime_core::{EngineOutput, Key, KeyEvent, Language, Modifiers};
 use ime_session::clipboard::{ClipboardHistory, ClipboardPopup, ClipboardStrings, PopupAction};
-use ime_session::{Decision, Held, JapaneseDictionary, Session, ToggleTracker};
+use ime_session::{Decision, Dictionaries, Held, Session, ToggleTracker};
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
 use std::collections::HashMap;
@@ -201,7 +201,7 @@ struct Settings {
 impl App {
     fn new(
         config: &Config,
-        dictionary: JapaneseDictionary,
+        dictionary: Dictionaries,
         learning_path: Option<PathBuf>,
         qh: QueueHandle<App>,
     ) -> std::io::Result<Self> {
@@ -1464,7 +1464,7 @@ pub fn run_watching(
         connection,
         config,
         settings_path,
-        JapaneseDictionary::installed(),
+        Dictionaries::installed(),
         easime_config::learning_path(),
     )
 }
@@ -1482,7 +1482,7 @@ pub fn run_with_dictionary(
         connection,
         config,
         settings_path,
-        JapaneseDictionary::fixed(dictionary),
+        Dictionaries::fixed(dictionary),
         None,
     )
 }
@@ -1491,7 +1491,7 @@ fn serve(
     connection: &Connection,
     config: &Config,
     settings_path: Option<&Path>,
-    dictionary: JapaneseDictionary,
+    dictionary: Dictionaries,
     learning_path: Option<PathBuf>,
 ) -> Result<std::convert::Infallible, RunError> {
     let startup = |e: &dyn std::fmt::Display| RunError::Startup(e.to_string());

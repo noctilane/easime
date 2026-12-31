@@ -1,14 +1,18 @@
-//! Checks whether installed Linux fonts cover the indicator glyphs (`한`, `あ`)
+//! Checks whether installed Linux fonts cover the indicator glyphs (`한`, `あ`, `中`)
 //! using `fc-list`. If `fc-list` is unavailable or fails, returns an empty list
 //! so the settings window never shows a false warning.
 
 use std::process::Command;
 
 /// Returns a comma-separated list of enabled-checkable languages whose primary
-/// indicator glyph has no matching font (`"korean"`, `"japanese"`).
+/// indicator glyph has no matching font (`"korean"`, `"japanese"`, `"chinese"`).
 pub fn missing_languages() -> String {
     let mut missing = Vec::new();
-    for (code, codepoint) in [("korean", "d55c"), ("japanese", "3042")] {
+    for (code, codepoint) in [
+        ("korean", "d55c"),
+        ("japanese", "3042"),
+        ("chinese", "4e2d"),
+    ] {
         if has_glyph(codepoint) == Some(false) {
             missing.push(code);
         }
