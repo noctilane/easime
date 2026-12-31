@@ -2,7 +2,7 @@
 //! character-by-character wrapping for truncated candidates and localized text
 //! for one-time conversion notices.
 
-use ime_core::{CandidateList, CandidateNotice, Language};
+use ime_core::{CandidateList, CandidateNotice, Key, Language};
 
 /// Wrap `text` into lines that fit within `max_width` using `measure` for text
 /// widths. Breaks by character so CJK strings without spaces wrap cleanly, and
@@ -48,6 +48,18 @@ pub fn footer(list: &CandidateList) -> String {
         list.page_size(),
         if list.while_typing { "Space" } else { "Enter" }
     )
+}
+
+/// Whether `key`, pressed while candidates are on the screen, ends the choice.
+/// Held down, such a key must not go on into the text: after Enter took a
+/// candidate, the repeats would be new lines the user did not ask for.
+pub fn ends_choice(key: Key, while_typing: bool) -> bool {
+    match key {
+        Key::Enter | Key::Escape | Key::Char('1'..='9') => true,
+        // In a conversion the user asked for, Space goes to the next one.
+        Key::Space => while_typing,
+        _ => false,
+    }
 }
 
 /// Short, polite notice text for the first display language among `tags`
@@ -107,6 +119,20 @@ fn display_language(tags: &[String]) -> Language {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keys_that_end_a_choice_are_not_repeated() {
+        for while_typing in [false, true] {
+            for key in [Key::Enter, Key::Escape, Key::Char('1'), Key::Char('9')] {
+                assert!(ends_choice(key, while_typing), "{key:?}");
+            }
+            for key in [Key::Down, Key::PageDown, Key::Backspace, Key::Char('a')] {
+                assert!(!ends_choice(key, while_typing), "{key:?}");
+            }
+        }
+        assert!(!ends_choice(Key::Space, false), "the next candidate");
+        assert!(ends_choice(Key::Space, true), "takes the candidate");
+    }
 
     #[test]
     fn the_footer_names_the_key_that_takes_a_candidate() {

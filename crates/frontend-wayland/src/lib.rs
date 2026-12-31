@@ -21,7 +21,7 @@ pub mod translate;
 pub mod watch;
 
 pub use app::{
-    RunError, observe_language, run, run_on, run_watching, run_with, run_with_dictionary,
+    RunError, observe_language, run, run_on, run_watching, run_with, run_with_dictionaries,
 };
 pub use panel::SystemTheme;
 

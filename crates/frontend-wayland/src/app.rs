@@ -31,7 +31,6 @@ use crate::translate::{
 };
 use crate::watch::ConfigWatcher;
 use easime_config::{Config, Shortcuts};
-use engine_japanese::Dictionary;
 use ime_core::{EngineOutput, Key, KeyEvent, Language, Modifiers};
 use ime_session::clipboard::{ClipboardHistory, ClipboardPopup, ClipboardStrings, PopupAction};
 use ime_session::{Decision, Dictionaries, Held, Session, ToggleTracker};
@@ -43,7 +42,7 @@ use std::fs::File;
 use std::io::ErrorKind;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
@@ -164,6 +163,9 @@ pub(crate) struct App {
     /// Fires when the indicator box has been shown long enough.
     indicator_timer: Timer,
     candidates_visible: bool,
+    /// The candidates on the screen are offered while typing (Chinese), not a
+    /// conversion the user asked for.
+    candidates_while_typing: bool,
     notice_visible: bool,
     qh: QueueHandle<App>,
     clipboard_enabled: bool,
@@ -239,6 +241,7 @@ impl App {
             indicator: IndicatorSettings::from_config(config),
             indicator_timer: Timer::new()?,
             candidates_visible: false,
+            candidates_while_typing: false,
             notice_visible: false,
             qh,
             clipboard_enabled: config.clipboard.enabled,
@@ -861,7 +864,8 @@ impl App {
             self.forward_key(serial, time, key, KeyAction::Pressed);
             return;
         }
-        let was_converting = self.candidates_visible;
+        let ends_choice = self.candidates_visible
+            && ime_session::candidate::ends_choice(event.key, self.candidates_while_typing);
         let Some(output) = self.session.process_key(event) else {
             // English: the application gets the key untouched.
             self.forward_key(serial, time, key, KeyAction::Pressed);
@@ -879,8 +883,7 @@ impl App {
                             | Key::ConvertHiragana
                             | Key::ConvertKatakana
                             | Key::ConvertHalfwidthAscii
-                    ) || (was_converting
-                        && matches!(event.key, Key::Enter | Key::Escape | Key::Char('1'..='9')))
+                    ) || ends_choice
                     {
                         None
                     } else {
@@ -922,7 +925,7 @@ impl App {
                 if self.clipboard_popup.is_search_composing() {
                     let commit = self
                         .session
-                        .process_key(KeyEvent::new(Key::Enter))
+                        .process_key_without_window(KeyEvent::new(Key::Enter))
                         .map(|out| out.commit)
                         .unwrap_or_default();
                     if !commit.is_empty() {
@@ -971,7 +974,10 @@ impl App {
             }
             KEY_BACKSPACE => {
                 if self.clipboard_popup.is_search_composing() {
-                    if let Some(out) = self.session.process_key(KeyEvent::new(Key::Backspace)) {
+                    if let Some(out) = self
+                        .session
+                        .process_key_without_window(KeyEvent::new(Key::Backspace))
+                    {
                         self.clipboard_popup
                             .apply_search_composition(&out.commit, &out.preedit.text);
                     } else {
@@ -987,7 +993,7 @@ impl App {
                 let event = translate(keysym, mods);
                 match event.key {
                     Key::Char(c) => {
-                        if let Some(out) = self.session.process_key(event) {
+                        if let Some(out) = self.session.process_key_without_window(event) {
                             self.clipboard_popup
                                 .apply_search_composition(&out.commit, &out.preedit.text);
                             if !out.handled {
@@ -1003,7 +1009,7 @@ impl App {
                         self.render_clipboard();
                     }
                     Key::Space => {
-                        if let Some(out) = self.session.process_key(event) {
+                        if let Some(out) = self.session.process_key_without_window(event) {
                             self.clipboard_popup
                                 .apply_search_composition(&out.commit, &out.preedit.text);
                             if !out.handled {
@@ -1017,7 +1023,7 @@ impl App {
                     Key::ConvertHiragana | Key::ConvertKatakana | Key::ConvertHalfwidthAscii
                         if self.clipboard_popup.is_search_composing() =>
                     {
-                        if let Some(out) = self.session.process_key(event)
+                        if let Some(out) = self.session.process_key_without_window(event)
                             && out.handled
                         {
                             self.clipboard_popup
@@ -1133,6 +1139,7 @@ impl App {
             if shown {
                 let _ = self.indicator_timer.disarm();
                 self.candidates_visible = true;
+                self.candidates_while_typing = list.while_typing;
                 self.notice_visible = false;
             } else {
                 // Never allow a selection that the user could not see.
@@ -1469,22 +1476,16 @@ pub fn run_watching(
     )
 }
 
-/// Like [`run_watching`], but Japanese conversion uses `dictionary` instead of
-/// the files installed on this machine (used by tests, so that they do not
-/// depend on what happens to be installed).
-pub fn run_with_dictionary(
+/// Like [`run_watching`], but conversion uses `dictionaries` instead of the
+/// files installed on this machine (used by tests, so that they do not depend
+/// on what happens to be installed).
+pub fn run_with_dictionaries(
     connection: &Connection,
     config: &Config,
     settings_path: Option<&Path>,
-    dictionary: Arc<dyn Dictionary>,
+    dictionaries: Dictionaries,
 ) -> Result<std::convert::Infallible, RunError> {
-    serve(
-        connection,
-        config,
-        settings_path,
-        Dictionaries::fixed(dictionary),
-        None,
-    )
+    serve(connection, config, settings_path, dictionaries, None)
 }
 
 fn serve(

@@ -11,7 +11,6 @@ authors.workspace = true
 ime-core = { path = "../ime-core" }
 easime-config = { path = "../easime-config" }
 ime-session = { path = "../ime-session" }
-engine-japanese = { path = "../engine-japanese" }
 wayland-client = "0.31"
 wayland-scanner = "0.31"
 xkbcommon = "0.8"
@@ -21,6 +20,8 @@ fontdb = "0.24.0"
 memmap2 = "0.9"
 
 [dev-dependencies]
+engine-japanese = { path = "../engine-japanese" }
+engine-chinese = { path = "../engine-chinese" }
 wayland-server = "0.31"
 wayland-backend = "0.3"
 rustix = { version = "1", features = ["fs"] }

@@ -206,6 +206,28 @@ impl Session {
         self.took(output)
     }
 
+    /// [`Session::process_key`] for a place that has no candidate window, such
+    /// as the search box of the clipboard list. Candidates offered while
+    /// typing are not on the screen there, so they are withdrawn and the
+    /// letters stay. A conversion the user asked for goes on: its choice
+    /// stands in the text itself.
+    pub fn process_key_without_window(&mut self, event: KeyEvent) -> Option<EngineOutput> {
+        let output = self.process_key(event)?;
+        if !self
+            .candidates
+            .as_ref()
+            .is_some_and(|list| list.while_typing)
+        {
+            return Some(output);
+        }
+        let letters = self.cancel_conversion()?;
+        Some(EngineOutput {
+            commit: output.commit + &letters.commit,
+            handled: output.handled,
+            ..letters
+        })
+    }
+
     /// Keep track of the candidates and the notice of an engine's `output`.
     fn took(&mut self, output: Option<EngineOutput>) -> Option<EngineOutput> {
         let was_converting = self.candidates.is_some();
@@ -587,6 +609,35 @@ mod tests {
         // Nothing is lost by switching in the middle of a word.
         press(&mut session, "guo");
         assert_eq!(session.next_language().0, "guo");
+    }
+
+    #[test]
+    fn without_a_window_no_word_is_taken_unseen() {
+        let mut session = Session::with_system_languages(
+            &config(Some(vec![Language::ChineseSimplified])),
+            chinese(Script::Simplified, "guo\t国\t100\n"),
+            Box::new(|_| {}),
+            &[],
+        );
+        let mut key = |key| {
+            session
+                .process_key_without_window(KeyEvent::new(key))
+                .unwrap()
+        };
+        key(Key::Char('g'));
+        key(Key::Char('u'));
+        let typed = key(Key::Char('o'));
+        assert!(typed.handled && typed.candidates.is_none());
+        assert_eq!(typed.preedit.text, "guo");
+        assert_eq!(key(Key::Space).commit, "guo", "not 国");
+
+        // A Japanese conversion shows its choice in the text, and goes on.
+        let (mut session, _) = start(&config(Some(vec![Language::Japanese])), &[]);
+        for c in "ka".chars() {
+            session.process_key_without_window(KeyEvent::new(Key::Char(c)));
+        }
+        let converted = session.process_key_without_window(KeyEvent::new(Key::Space));
+        assert!(converted.unwrap().candidates.is_some());
     }
 
     #[test]

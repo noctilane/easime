@@ -464,6 +464,7 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "easime-config",
+ "engine-chinese",
  "engine-japanese",
  "fontdb",
  "ime-core",
