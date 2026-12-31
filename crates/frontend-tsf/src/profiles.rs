@@ -95,9 +95,11 @@ pub fn parse_language_key(name: &str) -> Option<u16> {
 
 /// Whether a Windows language id names one language of one region (`ko-KR`),
 /// which a profile can be listed under, and not a bare language id (`0x0012`),
-/// "any language" (`0xFFFF`) or nothing.
+/// "any language" (`0xFFFF`), nothing, or one of the ids Windows gives every
+/// language it has no number for (`en-DE` is `0x1000` or `0x0C00`: a region
+/// without a language).
 pub fn is_specific_language(lang_id: u16) -> bool {
-    lang_id != 0 && lang_id != 0xFFFF && (lang_id >> 10) != 0
+    lang_id != 0xFFFF && lang_id & 0x03FF != 0 && lang_id >> 10 != 0
 }
 
 /// Whether an input method entry of the user's language settings (the value
@@ -107,11 +109,20 @@ pub fn is_ours(entry: &str) -> bool {
     entry.to_ascii_uppercase().contains(CLSID)
 }
 
+/// Whether `entry` is this build's profile, under whichever language. The
+/// installer switches it on under Korean; under another language the user did
+/// (easime is listed there, `registration::register_user_languages`), so
+/// installing a newer easime leaves it.
+pub fn is_current(entry: &str) -> bool {
+    is_ours(entry)
+        && entry
+            .to_ascii_uppercase()
+            .ends_with(&REGISTERED.guid.to_ascii_uppercase())
+}
+
 /// The Windows language of an entry easime moves to in programs on the old
 /// input method interface ([`crate::keyboard`]), if `entry` is one of those:
-/// this build's profile under Japanese or Chinese. The user switched it on
-/// (in the settings app or in Windows' own settings), so installing a newer
-/// easime keeps it.
+/// this build's profile under Japanese or Chinese, switched on by the user.
 pub fn extra_keyboard(entry: &str) -> Option<u16> {
     crate::keyboard::EXTRA
         .into_iter()
@@ -193,6 +204,9 @@ mod tests {
         assert!(!is_specific_language(0x0012), "ko: no region");
         assert!(!is_specific_language(0xFFFF), "every language");
         assert!(!is_specific_language(0));
+        for custom in [0x0400, 0x0800, 0x0C00, 0x1000, 0x1400] {
+            assert!(!is_specific_language(custom), "{custom:04X}: no language");
+        }
     }
 
     fn is_guid(text: &str) -> bool {
@@ -268,11 +282,16 @@ mod tests {
             extra_keyboard(&tip_spec(0x0804, &REGISTERED).to_ascii_lowercase()),
             Some(0x0804)
         );
-        // Korean is switched on anyway; under English easime is an earlier build's.
-        assert_eq!(extra_keyboard(&tip_spec(KOREAN, &REGISTERED)), None);
-        assert_eq!(extra_keyboard(&tip_spec(0x0409, &REGISTERED)), None);
+        // easime does not move to these, but they are kept as well.
+        for lang_id in [KOREAN, 0x0409] {
+            let entry = tip_spec(lang_id, &REGISTERED);
+            assert_eq!(extra_keyboard(&entry), None);
+            assert!(is_current(&entry) && is_current(&entry.to_ascii_lowercase()));
+        }
         for earlier in &EARLIER {
-            assert_eq!(extra_keyboard(&tip_spec(earlier.lang_id, earlier)), None);
+            let entry = tip_spec(earlier.lang_id, earlier);
+            assert_eq!(extra_keyboard(&entry), None);
+            assert!(!is_current(&entry), "an earlier build's goes");
         }
     }
 

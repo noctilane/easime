@@ -241,7 +241,10 @@ fn profile_manager() -> Result<ITfInputProcessorProfileMgr> {
 
 /// Add the profile to the language settings (under Korean), and the text
 /// service to its categories. What an earlier build registered goes first,
-/// so an upgrade leaves one easime.
+/// so an upgrade leaves one easime. It is also listed, **not switched on**,
+/// under the languages whose keyboards easime moves to in programs on the old
+/// input method interface ([`crate::keyboard::EXTRA`]), so that the user can
+/// switch it on there.
 pub fn register_profiles(dll: &Path) -> Result<()> {
     let clsid = guid(CLSID);
     let manager = profile_manager()?;
@@ -250,23 +253,12 @@ pub fn register_profiles(dll: &Path) -> Result<()> {
         let _ =
             unsafe { manager.UnregisterProfile(&clsid, earlier.lang_id, &guid(earlier.guid), 0) };
     }
-    let icon: Vec<u16> = dll.to_string_lossy().encode_utf16().collect();
-    let profile = profiles::REGISTERED;
-    let name: Vec<u16> = profile.name().encode_utf16().collect();
-    // SAFETY: the slices and GUID pointers live for the call.
-    unsafe {
-        manager.RegisterProfile(
-            &clsid,
-            profile.lang_id,
-            &guid(profile.guid),
-            &name,
-            &icon,
-            0,
-            HKL::default(),
-            0,
-            true,
-            0,
-        )?;
+    register_under(&manager, dll, profiles::KOREAN, true)?;
+    for lang_id in crate::keyboard::EXTRA {
+        if let Err(e) = register_under(&manager, dll, lang_id, false) {
+            // Everything but the keyboard of that language works without it.
+            crate::diag::log(&format!("setup: not listed under {lang_id:04X}: {e}"));
+        }
     }
     let categories = category_manager()?;
     for category in &CATEGORIES {
@@ -274,6 +266,33 @@ pub fn register_profiles(dll: &Path) -> Result<()> {
         unsafe { categories.RegisterCategory(&clsid, category, &clsid) }?;
     }
     Ok(())
+}
+
+/// Register the profile under `lang_id`, switched on by default or only listed.
+fn register_under(
+    manager: &ITfInputProcessorProfileMgr,
+    dll: &Path,
+    lang_id: u16,
+    switched_on: bool,
+) -> Result<()> {
+    let icon: Vec<u16> = dll.to_string_lossy().encode_utf16().collect();
+    let profile = profiles::REGISTERED;
+    let name: Vec<u16> = profile.name().encode_utf16().collect();
+    // SAFETY: the slices and GUID pointers live for the call.
+    unsafe {
+        manager.RegisterProfile(
+            &guid(CLSID),
+            lang_id,
+            &guid(profile.guid),
+            &name,
+            &icon,
+            0,
+            HKL::default(),
+            0,
+            switched_on,
+            0,
+        )
+    }
 }
 
 /// Take the profiles and the category away. Profiles that are not there are
@@ -324,7 +343,7 @@ fn language_id(tag: &str) -> Option<u16> {
     let locale = unsafe { LocaleNameToLCID(PCWSTR(name.as_ptr()), 0) };
     // 0: no such locale. The low 16 bits are the language id.
     let id = (locale & 0xFFFF) as u16;
-    (locale != 0 && id != 0x1000 && profiles::is_specific_language(id)).then_some(id)
+    (locale != 0 && profiles::is_specific_language(id)).then_some(id)
 }
 
 /// The languages in the language list of the user with the security id `sid`
@@ -338,46 +357,25 @@ pub fn languages_of_user(sid: &str) -> Vec<u16> {
 }
 
 /// List easime also under the languages of the user with the id `sid`, so they
-/// find it under "Add a keyboard" of their own language, and under the
-/// languages whose keyboards easime moves to in programs on the old input
-/// method interface ([`crate::keyboard::EXTRA`]), so that the user can switch
-/// it on there. **Listing only:** the
+/// find it under "Add a keyboard" of their own language. **Listing only:** the
 /// profile is registered *not enabled by default*, so nobody gets it switched
 /// on and no program starts it (an earlier try under every language, enabled by
 /// default, started the service in programs the user had not chosen it for).
 /// Switching on stays what [`enable_for_current_user`] does, under Korean.
-/// Needs administrator rights. Returns the languages it listed it under.
+/// Needs administrator rights. Returns the languages it listed it under; one
+/// that Windows refuses is logged and does not keep the others from it.
 pub fn register_user_languages(dll: &Path, sid: &str) -> Result<Vec<u16>> {
     let _com = Com::start();
-    let clsid = guid(CLSID);
     let manager = profile_manager()?;
-    let icon: Vec<u16> = dll.to_string_lossy().encode_utf16().collect();
-    let profile = profiles::REGISTERED;
-    let name: Vec<u16> = profile.name().encode_utf16().collect();
     let mut listed = Vec::new();
-    for lang_id in languages_of_user(sid)
-        .into_iter()
-        .chain(crate::keyboard::EXTRA)
-    {
-        if lang_id == profile.lang_id || listed.contains(&lang_id) {
+    for lang_id in languages_of_user(sid) {
+        if lang_id == profiles::KOREAN || listed.contains(&lang_id) {
             continue;
         }
-        // SAFETY: the slices and GUID pointers live for the call.
-        unsafe {
-            manager.RegisterProfile(
-                &clsid,
-                lang_id,
-                &guid(profile.guid),
-                &name,
-                &icon,
-                0,
-                HKL::default(),
-                0,
-                false,
-                0,
-            )?;
+        match register_under(&manager, dll, lang_id, false) {
+            Ok(()) => listed.push(lang_id),
+            Err(e) => crate::diag::log(&format!("setup: not listed under {lang_id:04X}: {e}")),
         }
-        listed.push(lang_id);
     }
     Ok(listed)
 }
@@ -434,7 +432,11 @@ pub fn move_to(manager: &ITfInputProcessorProfileMgr, target: u16) -> String {
         // SAFETY: the GUID and `profile` live for the call.
         unsafe { manager.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut profile) }
             .ok()
-            .map(|()| profile.langid)
+            .map(|()| {
+                let ours = profile.clsid == guid(CLSID)
+                    && profile.guidProfile == guid(profiles::REGISTERED.guid);
+                (profile.langid, ours)
+            })
     };
     // SAFETY: the GUID pointers live for the call.
     let activated = unsafe {
@@ -447,11 +449,13 @@ pub fn move_to(manager: &ITfInputProcessorProfileMgr, target: u16) -> String {
             TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
         )
     };
-    let mut said = match activated {
+    // Not activated, the language is left alone too: changing it would bring up
+    // whatever other input method the user has there.
+    let mut said = match &activated {
         Ok(()) => "activated".to_owned(),
         Err(e) => format!("not activated ({e})"),
     };
-    if active() != Some(target) {
+    if activated.is_ok() && active() != Some((target, true)) {
         // The profile is marked for when the input language becomes its own:
         // change that too.
         let changed = manager
@@ -463,7 +467,13 @@ pub fn move_to(manager: &ITfInputProcessorProfileMgr, target: u16) -> String {
             Err(e) => format!(", input language not changed ({e})"),
         });
     }
-    let now = active().map_or_else(|| "nothing".to_owned(), |id| format!("{id:04X}"));
+    let now = active().map_or_else(
+        || "nothing".to_owned(),
+        |(id, ours)| {
+            let whose = if ours { "" } else { " (another input method)" };
+            format!("{id:04X}{whose}")
+        },
+    );
     format!("{said}; Windows now says {now}")
 }
 
@@ -571,15 +581,15 @@ fn user_entries() -> Vec<String> {
 
 /// Switch easime on in the current user's input methods, under Korean (which
 /// Windows adds to their languages if they do not have it). Entries an earlier
-/// build made are taken away first; the ones the user added under Japanese or
-/// Chinese stay ([`profiles::extra_keyboard`]). Returns the language it is switched on
+/// build made are taken away first; the ones the user added under other
+/// languages stay ([`profiles::is_current`]). Returns the language it is switched on
 /// under. Needs no administrator rights; the machine-wide registration must
 /// have happened.
 pub fn enable_for_current_user() -> Result<u16> {
     let _com = Com::start();
     let wanted = profiles::tip_spec(profiles::KOREAN, &profiles::REGISTERED);
     for entry in user_entries() {
-        if !entry.eq_ignore_ascii_case(&wanted) && profiles::extra_keyboard(&entry).is_none() {
+        if !profiles::is_current(&entry) {
             let _ = install_layout_or_tip(&entry, ILOT_UNINSTALL);
         }
     }

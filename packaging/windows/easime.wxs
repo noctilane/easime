@@ -257,7 +257,9 @@
            registers and switches on easime again (taking away what an earlier
            build switched on), and taking the user's entry away in between could
            reorder their input methods. -->
-      <Custom Action="DisableKeyboard" Before="UnregisterTextService32" Condition="&amp;Keyboard=2 AND !Keyboard=3 AND NOT UPGRADINGPRODUCTCODE" />
+      <!-- With all of easime also when the keyboard feature was not chosen: the
+           user may have switched easime on in its settings app or in Windows. -->
+      <Custom Action="DisableKeyboard" Before="UnregisterTextService32" Condition="((&amp;Keyboard=2 AND !Keyboard=3) OR (&amp;Main=2 AND !Main=3)) AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="UnregisterTextService32" Before="UnregisterTextService" Condition="&amp;Main=2 AND !Main=3 AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="UnregisterTextService" Before="RemoveFiles" Condition="&amp;Main=2 AND !Main=3 AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>

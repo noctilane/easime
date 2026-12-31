@@ -208,6 +208,10 @@ function Assert-Registered([string]$what) {
     foreach ($id in $ids) {
         Assert ((Listed-Languages) -contains "0x0000$id".ToLower()) "$what`: easime is also listed under the user's language $id"
     }
+    # And under Japanese and Chinese, whose keyboards old programs compose in.
+    foreach ($id in "0411", "0804", "0404") {
+        Assert ((Listed-Languages) -contains "0x0000$id") "$what`: easime is listed under $id, for the user to switch on"
+    }
 }
 function Assert-Unregistered([string]$what) {
     Assert ($null -eq (Class-Dll)) "$what`: Windows no longer knows the text service"
