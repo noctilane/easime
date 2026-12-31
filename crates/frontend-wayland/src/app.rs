@@ -846,12 +846,18 @@ impl App {
             return;
         }
 
+        self.type_key(key, keysym, mods, serial, time);
         // The user has seen which language it is and goes on typing: the box
         // does not wait for its time when hide_indicator_on_type is enabled.
+        // After the key, so that a candidate window takes the box's place on
+        // the same surface instead of the surface going away and coming back.
         if self.indicator.hide_on_type {
             self.hide_indicator();
         }
+    }
 
+    /// A key that types, for the engine or the application.
+    fn type_key(&mut self, key: u32, keysym: u32, mods: Modifiers, serial: u32, time: u32) {
         let keysym = case_from_shift(keysym, self.shift_held());
         let event =
             if self.shortcuts.f9_hanja && keysym == KEY_F9 && !mods.any() && !self.shift_held() {

@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{Fake, Req};
+use common::{Fake, PanelEv, Req};
 use easime_config::Config;
 use engine_chinese::Script;
 use ime_core::Language;
@@ -68,6 +68,34 @@ fn forwarded(requests: &[Req], key: u32) -> bool {
     requests
         .iter()
         .any(|r| matches!(r, Req::Key { key: k, state: 1 | 2, .. } if *k == key))
+}
+
+/// The candidate window takes the place of the language box on the same
+/// surface; the surface does not go away and come back in between.
+#[test]
+fn the_first_letter_turns_the_box_into_the_window_without_a_gap() {
+    let mut config = chinese();
+    config.appearance.hide_indicator_on_type = true;
+    let mut fake = Fake::start_chinese(config, Script::Simplified, WORDS);
+    fake.activate();
+    fake.tap_all(&[TOGGLE, TOGGLE]);
+    let shot = fake.wait_for_indicator_shown();
+    assert_eq!(shot.width, shot.height, "the language box");
+    let _ = fake.settle_panel();
+    fake.tap_all(&[N]);
+    let shown = fake.wait_for_indicator_events();
+    let gap = |e: &PanelEv| {
+        matches!(
+            e,
+            PanelEv::Commit {
+                attached_null: true,
+                ..
+            }
+        )
+    };
+    assert!(!shown.iter().any(gap), "{shown:?}");
+    assert!(!fake.settle_panel().iter().any(gap));
+    assert!(fake.indicator_mapped());
 }
 
 #[test]
