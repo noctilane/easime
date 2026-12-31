@@ -8,16 +8,16 @@
 //! registers (`GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT`, [`crate::registration`]), in
 //! the tray. It is the "input mode" item (`GUID_LBI_INPUTMODE`).
 //!
-//! * The icon is the language's letter (`A`, `한`, `あ`) on a dark rounded
+//! * The icon is the language's letter (`A`, `한`, `あ`, `中`) on a dark rounded
 //!   badge, like the tray icon of the Linux daemon. The tooltip names the language.
 //! * A left click does what the plain switch key does; the menu (right click) lists the
 //!   languages and opens the settings app.
 //! * What a click or a menu choice does is the service's business
 //!   ([`Request`]): the button only says what the user asked for.
 //!
-//! The mode is the mode of the program that has the focus (each program has its
-//! own, see `docs/platforms.md`), so the button shows the language of the
-//! program the user is typing in.
+//! Each program has a button of its own, and Windows shows the one of the program
+//! that has the focus. Programs share the language unless the user turned that off
+//! ([`crate::shared_mode`], `docs/platforms.md`).
 //!
 //! Everything runs on the service's thread. No cell is borrowed while TSF is
 //! called.
@@ -716,7 +716,7 @@ unsafe fn draw_letter(
 /// covers. The letter is drawn three times: a first time to see how much room
 /// its ink takes, a second time at the size that fills the icon, a third time
 /// moved to the middle (the font's own line box does not put the ink there). So
-/// `A`, `한` and `あ` all fill the badge. `None` if Windows would not make the
+/// `A`, `한`, `あ` and `中` all fill the badge. `None` if Windows would not make the
 /// pieces.
 fn glyph_coverage(language: Language, size: i32) -> Option<Vec<u8>> {
     let glyph: Vec<u16> = language_glyph(language)

@@ -1,8 +1,8 @@
 //! Where the installed files are, seen from the settings app. The installer
-//! puts the app and the Windows App Runtime it needs in a `settings` folder
-//! inside the easime folder, next to the text service (`easime_tsf.dll`), so
-//! the runtime's many files stay out of the way. The Japanese dictionary is
-//! where the text service reads it: in `dictionary` next to its DLL
+//! puts the app in a `settings` folder inside the easime folder, which holds the
+//! text service (`easime_tsf.dll`); the Windows App Runtime the app needs is
+//! Microsoft's own installation. The dictionaries are where the text service
+//! reads them: in `dictionary` next to its DLL
 //! (`frontend_tsf::install::dictionary_dirs`).
 
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ pub fn installed_dictionary(exe: &Path, exists: impl Fn(&Path) -> bool) -> Optio
     Some(beside_service.unwrap_or(folder).join(DICTIONARY_FOLDER))
 }
 
-/// The Japanese dictionary folders the text service reads, as this app sees
+/// The dictionary folders the text service reads, as this app sees
 /// them: the user's own first, then the installed one.
 pub fn dictionary_dirs(user: Option<PathBuf>, exe: Option<&Path>) -> Vec<PathBuf> {
     let installed = exe.and_then(|exe| installed_dictionary(exe, |path| path.is_file()));

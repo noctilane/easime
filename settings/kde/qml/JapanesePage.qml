@@ -99,7 +99,7 @@ Kirigami.ScrollablePage {
                 QQC2.CheckBox {
                     objectName: "japanese-quick-conversion-keys"
                     Kirigami.FormData.label: Tr.t("빠른 변환 키:")
-                    text: Tr.t("F6(히라가나)·F7(가타카나)·F8(반각)·F9(전각)·F10(영문) 사용하기")
+                    text: Tr.t("F6(히라가나)·F7(가타카나)·F10(영문) 사용하기")
                     checked: EasimeSettings.japaneseQuickConversionKeys
                     onToggled: {
                         EasimeSettings.applyJapaneseQuickConversionKeys(checked)

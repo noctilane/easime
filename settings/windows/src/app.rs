@@ -1311,9 +1311,7 @@ impl Settings {
             ToggleSwitch::new()
                 .is_on(japanese.quick_conversion_keys)
                 .on_toggled(context.callback(Message::JapaneseQuickConversionKeys))
-                .automation_name(
-                    w.t("F6(히라가나)·F7(가타카나)·F8(반각)·F9(전각)·F10(영문) 사용하기"),
-                )
+                .automation_name(w.t("F6(히라가나)·F7(가타카나)·F10(영문) 사용하기"))
                 .slot(ToggleSwitchSlot::Header, w.t("빠른 변환 키:")),
         ];
         views.push(self.advanced_section(Page::Japanese, context, advanced));
