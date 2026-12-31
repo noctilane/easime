@@ -64,6 +64,8 @@ pub mod setup;
 mod switcher;
 #[cfg(windows)]
 pub mod theme;
+#[cfg(windows)]
+mod window;
 
 /// The DLL's entry points. Windows loads the DLL, asks it to register itself
 /// (`regsvr32`, the installer) and later to unregister, and asks for the text

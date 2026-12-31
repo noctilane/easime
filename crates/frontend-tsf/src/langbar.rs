@@ -23,11 +23,12 @@
 //! called.
 
 use crate::diag;
-use crate::indicator::{dpi, face_name};
+use crate::indicator::dpi;
 use crate::profiles::CLSID;
 use crate::registration::guid;
 use crate::service::Alive;
 use crate::theme::taskbar_palette;
+use crate::window::face_name;
 use ime_core::Language;
 use ime_session::Palette;
 use ime_session::indicator::{language_glyph, language_native_name};

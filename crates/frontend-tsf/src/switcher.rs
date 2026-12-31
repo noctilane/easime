@@ -7,18 +7,21 @@
 //! gets back to its message loop. Windows hands out posted messages before
 //! key presses, so it is done before the next key.
 
-use crate::indicator::own_module;
+use crate::window::Class;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_MESSAGE, PostMessageW, RegisterClassExW,
-    UnregisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WNDCLASSEXW,
+    DefWindowProcW, DestroyWindow, HWND_MESSAGE, PostMessageW, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_APP,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::w;
 
-const CLASS_NAME: PCWSTR = w!("EasimeKeyboard");
+const CLASS: Class = Class {
+    name: w!("EasimeKeyboard"),
+    procedure,
+};
 const RUN: u32 = WM_APP + 1;
 
 type Handler = Rc<dyn Fn()>;
@@ -43,7 +46,9 @@ impl Switcher {
     /// What to run. Without a window (Windows would not make one) nothing ever
     /// runs, and the service works as it does without changing keyboards.
     pub fn set_handler(&mut self, handler: Handler) {
-        self.window = self.window.or_else(create_window);
+        self.window = self
+            .window
+            .or_else(|| CLASS.window(WINDOW_EX_STYLE(0), WINDOW_STYLE(0), Some(HWND_MESSAGE)));
         if let Some(window) = self.window {
             let state = State {
                 handler,
@@ -75,14 +80,11 @@ impl Switcher {
             let state = WINDOWS.with(|windows| windows.borrow_mut().remove(&(window.0 as usize)));
             // Outside the borrow: the handler holds the service.
             drop(state);
-            // SAFETY: our own window; the class goes with the last one (it
-            // fails while another thread's window uses it).
+            // SAFETY: our own window, on the thread that made it.
             unsafe {
                 let _ = DestroyWindow(window);
-                if let Some(instance) = own_module() {
-                    let _ = UnregisterClassW(CLASS_NAME, Some(instance.into()));
-                }
             }
+            CLASS.unregister();
         }
     }
 }
@@ -117,35 +119,4 @@ unsafe extern "system" fn procedure(
         handler();
     }
     LRESULT(0)
-}
-
-fn create_window() -> Option<HWND> {
-    // SAFETY: registering and creating a window of our own class; the names are
-    // static. Registering twice fails harmlessly: the class exists.
-    unsafe {
-        let instance = own_module()?;
-        let description = WNDCLASSEXW {
-            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(procedure),
-            hInstance: instance.into(),
-            lpszClassName: CLASS_NAME,
-            ..WNDCLASSEXW::default()
-        };
-        RegisterClassExW(&description);
-        CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            CLASS_NAME,
-            w!("easime"),
-            WINDOW_STYLE(0),
-            0,
-            0,
-            0,
-            0,
-            Some(HWND_MESSAGE),
-            None,
-            Some(instance.into()),
-            None,
-        )
-        .ok()
-    }
 }
