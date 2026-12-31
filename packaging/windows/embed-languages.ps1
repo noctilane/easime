@@ -18,15 +18,20 @@ $ErrorActionPreference = "Stop"
 $Msi = (Resolve-Path $Msi).Path
 $Folder = (Resolve-Path $Folder).Path
 
-function Call($object, [string]$method, [object[]]$arguments) {
-    $object.GetType().InvokeMember($method, "InvokeMethod", $null, $object, $arguments)
+# Windows Installer refuses values in the wrapper PowerShell puts around what a
+# command or function returned ("Type mismatch"), so they are taken out of it.
+function Invoke-Of($object, [string]$name, [string]$kind, [object[]]$arguments) {
+    $plain = [object[]]::new($arguments.Count)
+    for ($i = 0; $i -lt $arguments.Count; $i++) { $plain[$i] = $arguments[$i].PSObject.BaseObject }
+    try {
+        $object.GetType().InvokeMember($name, $kind, $null, $object, $plain)
+    } catch {
+        throw "Windows Installer: $name failed: $($_.Exception.InnerException.Message)"
+    }
 }
-function Get-Of($object, [string]$property, [object[]]$arguments) {
-    $object.GetType().InvokeMember($property, "GetProperty", $null, $object, $arguments)
-}
-function Set-Of($object, [string]$property, [object[]]$arguments) {
-    $object.GetType().InvokeMember($property, "SetProperty", $null, $object, $arguments) | Out-Null
-}
+function Call($object, [string]$method, [object[]]$arguments) { Invoke-Of $object $method "InvokeMethod" $arguments }
+function Get-Of($object, [string]$property, [object[]]$arguments) { Invoke-Of $object $property "GetProperty" $arguments }
+function Set-Of($object, [string]$property, [object[]]$arguments) { Invoke-Of $object $property "SetProperty" $arguments | Out-Null }
 
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $readOnly = 0
@@ -47,7 +52,7 @@ foreach ($id in $ids) {
 
 $database = Call $installer "OpenDatabase" @($Msi, $transact)
 $view = Call $database "OpenView" @("SELECT ``Name``,``Data`` FROM _Storages")
-Call $view "Execute" @($null) | Out-Null
+Call $view "Execute" @() | Out-Null
 foreach ($id in $ids) {
     $record = Call $installer "CreateRecord" @(2)
     Set-Of $record "StringData" @(1, $id)
