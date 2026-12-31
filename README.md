@@ -3,7 +3,7 @@
 **Easy Eastern Asian IME**: a Korean, Japanese and Chinese input method written from scratch in Rust.
 It does not sit on top of ibus, fcitx or any other input method framework.
 
-> **Early development. No release has been published.**
+> **Early development.** The first release is [0.1.0](https://github.com/noctilane/easime/releases).
 > Everything below is built and tested by CI. People have tried only part of it: basic Korean/English typing on Fedora KDE,
 > and typing, Hanja and Japanese conversion on a real Windows PC (no problems reported, details not recorded).
 
@@ -20,10 +20,11 @@ See [docs/status.md](docs/status.md) for what is verified and what is not.
 
 ## Try it
 
-There are no published downloads yet. Packages are built by CI on every push (Actions artifacts `easime-linux-packages-<commit>` and `easime-windows-installer-<commit>`).
+Download from [Releases](https://github.com/noctilane/easime/releases). The text of each release says what has been tried on a real computer ([0.1.0](docs/releases/v0.1.0.md)).
+The CI also builds the same files on every push (Actions artifacts `easime-linux-packages-<commit>` and `easime-windows-installer-<commit>`).
 
 - **Linux**: install the `.rpm` (Fedora) or `.deb` (Debian 13 or later) and open "easime Settings" from the app menu. Its first card switches easime on, after asking, and can undo it. You have to log in again.
-- **Windows**: run `easime-setup-<version>-x64.exe`. It installs the text service and the settings app, and downloads Microsoft's Windows App Runtime only if the PC lacks it.
+- **Windows**: run `easime-setup-<version>-x64.exe`. It installs the text service and the settings app, and downloads Microsoft's Windows App Runtime only if the PC lacks it. The installer is not code-signed, so Windows may warn before running it.
 - **From source**: `cargo build --release`. Build dependencies, running the daemon in KWin and recovery steps are in [docs/development.md](docs/development.md).
 
 If typing ever stops working on KDE, pick the old keyboard again under System Settings → Keyboard → Virtual Keyboard.
