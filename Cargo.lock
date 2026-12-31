@@ -290,6 +290,7 @@ dependencies = [
 name = "easime-dict-tool"
 version = "0.1.0"
 dependencies = [
+ "engine-chinese",
  "engine-japanese",
 ]
 
@@ -298,6 +299,7 @@ name = "easime-settings-model"
 version = "0.1.0"
 dependencies = [
  "easime-config",
+ "engine-chinese",
  "engine-japanese",
  "ime-core",
  "toml_edit",
@@ -580,6 +582,7 @@ name = "ime-session"
 version = "0.1.0"
 dependencies = [
  "easime-config",
+ "engine-chinese",
  "engine-hangul",
  "engine-japanese",
  "ime-core",

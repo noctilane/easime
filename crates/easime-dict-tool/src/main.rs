@@ -2,11 +2,15 @@
 
 use std::fs::File;
 use std::io::BufReader;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+use easime_dict_tool::chinese::{self, OpenCc};
 use easime_dict_tool::{Builder, DEFAULT_MAX_CANDIDATES, Reject, encode_entries, mozc_notice};
+use engine_chinese::Script;
+use engine_chinese::dictionary::encode as encode_pinyin;
+use engine_chinese::syllable::Pieces;
 use engine_japanese::dictionary::{Dictionary, MemoryDictionary};
 use engine_japanese::file_dict::FileDictionary;
 
@@ -25,6 +29,13 @@ USAGE:
   easime-dict-tool bench FILE [--hashmap]
       Measure load time, lookup time and memory use (--hashmap: compare with
       loading the same entries into a MemoryDictionary).
+  easime-dict-tool chinese --words FILE --opencc DIR --out-dir DIR
+      Make the simplified and the traditional pinyin dictionary from the word
+      list of Android's PinyinIME and OpenCC's STCharacters.txt, STPhrases.txt
+      and TWVariants.txt.
+  easime-dict-tool pinyin FILE LETTERS...
+      Print the first candidates of a pinyin dictionary for each input, and how
+      long finding them took.
 ";
 
 fn main() -> ExitCode {
@@ -34,6 +45,8 @@ fn main() -> ExitCode {
         Some("lookup") => lookup(&args[1..]),
         Some("info") => info(&args[1..]),
         Some("bench") => bench(&args[1..]),
+        Some("chinese") => build_chinese(&args[1..]),
+        Some("pinyin") => pinyin(&args[1..]),
         Some("-h" | "--help" | "help") => {
             print!("{USAGE}");
             Ok(())
@@ -114,11 +127,7 @@ fn build(args: &[String]) -> Result<(), String> {
     }
     let bytes = encode_entries(&mozc_notice(commit.as_deref()), &entries)
         .map_err(|e| format!("encoding: {e}"))?;
-    // Write to a sibling temp file first so a failure never leaves a
-    // half-written dictionary under the final name.
-    let temp = out.with_extension("tmp");
-    std::fs::write(&temp, &bytes).map_err(|e| format!("{}: {e}", temp.display()))?;
-    std::fs::rename(&temp, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+    write_whole(&out, &bytes)?;
 
     println!(
         "{} lines, {} accepted, {} duplicate, {} over the cap of {max}, {} kana-only readings",
@@ -141,6 +150,87 @@ fn build(args: &[String]) -> Result<(), String> {
         bytes.len(),
         started.elapsed()
     );
+    Ok(())
+}
+
+/// Write to a sibling temp file first so a failure never leaves a half-written
+/// dictionary under the final name.
+fn write_whole(out: &Path, bytes: &[u8]) -> Result<(), String> {
+    let temp = out.with_extension("tmp");
+    std::fs::write(&temp, bytes).map_err(|e| format!("{}: {e}", temp.display()))?;
+    std::fs::rename(&temp, out).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+fn build_chinese(args: &[String]) -> Result<(), String> {
+    let mut paths: [Option<PathBuf>; 3] = [None, None, None];
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let place = ["--words", "--opencc", "--out-dir"]
+            .iter()
+            .position(|name| name == arg)
+            .ok_or(format!("unknown option {arg}"))?;
+        paths[place] = Some(it.next().ok_or(format!("{arg} needs a value"))?.into());
+    }
+    let [Some(words), Some(tables), Some(out)] = paths else {
+        return Err("chinese needs --words FILE --opencc DIR --out-dir DIR".into());
+    };
+    let read = |path: PathBuf| std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()));
+    let table = |name: &str| read(tables.join(name)).and_then(|bytes| chinese::decode(&bytes));
+    let opencc = OpenCc::new(
+        &table("STCharacters.txt")?,
+        &table("STPhrases.txt")?,
+        &table("TWVariants.txt")?,
+    );
+    let (simplified, traditional, unusable) =
+        chinese::convert(&chinese::decode(&read(words)?)?, &opencc);
+    if simplified.is_empty() {
+        return Err("no usable words in the input; refusing to write empty dictionaries".into());
+    }
+    println!("{unusable} lines of the word list were not usable");
+    for (script, words) in [
+        (Script::Simplified, simplified),
+        (Script::Traditional, traditional),
+    ] {
+        let file = out.join(script.dictionary_file());
+        let count = words.len();
+        let bytes = encode_pinyin(&chinese::notice(script == Script::Traditional), words)
+            .map_err(|e| format!("encoding: {e}"))?;
+        write_whole(&file, &bytes)?;
+        println!(
+            "wrote {}: {count} words, {} bytes",
+            file.display(),
+            bytes.len()
+        );
+    }
+    Ok(())
+}
+
+fn pinyin(args: &[String]) -> Result<(), String> {
+    let (file, inputs) = args.split_first().ok_or("pinyin needs FILE LETTERS...")?;
+    let started = Instant::now();
+    let dictionary =
+        engine_chinese::FileDictionary::open(file).map_err(|e| format!("{file}: {e}"))?;
+    println!(
+        "{} readings, opened in {:.1?}",
+        dictionary.len(),
+        started.elapsed()
+    );
+    for input in inputs {
+        let started = Instant::now();
+        let found = engine_chinese::convert::convert(&Pieces::new(input), &dictionary, None);
+        let took = started.elapsed();
+        let first: Vec<&str> = found
+            .candidates
+            .iter()
+            .take(9)
+            .map(|candidate| candidate.text.as_str())
+            .collect();
+        println!(
+            "{input}\t{}\t({} candidates, {took:.1?})",
+            first.join(","),
+            found.candidates.len()
+        );
+    }
     Ok(())
 }
 
