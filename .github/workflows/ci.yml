@@ -333,7 +333,7 @@ jobs:
 
             check test "$code" = 0
             check grep -q "UI-LANGUAGE $lang\$" "$log"
-            check grep -q 'SETTINGS-WINDOW-LOADED pages=7' "$log"
+            check grep -q 'SETTINGS-WINDOW-LOADED pages=7 sidebar=7' "$log"
             check test "$(grep -c 'SCREENSHOT .* true' "$log" || true)" = 11
             # Selecting easime as the input method asks, changes kwinrc, and the
             # end of the tour undoes it.

@@ -220,7 +220,7 @@ jobs:
           set -e
           cat settings.log
           test "$code" = 0
-          grep -q 'SETTINGS-WINDOW-LOADED pages=7' settings.log
+          grep -q 'SETTINGS-WINDOW-LOADED pages=7 sidebar=7' settings.log
           test "$(grep -c 'SCREENSHOT .* true' settings.log)" = 11
           # In a KDE session the installed easime.desktop is found, so the window
           # offers to select it (and the tour undoes it).
@@ -286,7 +286,7 @@ jobs:
           set -e
           cat settings.log
           test "$code" = 0
-          grep -q 'SETTINGS-WINDOW-LOADED pages=7' settings.log
+          grep -q 'SETTINGS-WINDOW-LOADED pages=7 sidebar=7' settings.log
           test "$(grep -c 'SCREENSHOT .* true' settings.log)" = 11
           # In a KDE session the installed easime.desktop is found, so the window
           # offers to select it (and the tour undoes it).
