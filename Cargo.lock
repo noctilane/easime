@@ -310,6 +310,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
+name = "engine-chinese"
+version = "0.1.0"
+dependencies = [
+ "ime-core",
+ "memmap2",
+]
+
+[[package]]
 name = "engine-hangul"
 version = "0.1.0"
 dependencies = [

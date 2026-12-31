@@ -29,7 +29,8 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardState, HKL, SetFocus, SetKeyboardState,
+    GetKeyboardLayoutList, GetKeyboardState, HKL, KLF_NOTELLSHELL, LoadKeyboardLayoutW, SetFocus,
+    SetKeyboardState,
 };
 use windows::Win32::UI::TextServices::{
     CLSID_TF_CategoryMgr, CLSID_TF_DisplayAttributeMgr, CLSID_TF_InputProcessorProfiles,
@@ -40,16 +41,17 @@ use windows::Win32::UI::TextServices::{
     ITextStoreACPSink, ITfCandidateListUIElement, ITfCandidateListUIElementBehavior,
     ITfCategoryMgr, ITfCompartmentMgr, ITfCompositionView, ITfContext, ITfContextComposition,
     ITfContextOwnerCompositionServices, ITfDisplayAttributeMgr, ITfDocumentMgr, ITfEditSession,
-    ITfEditSession_Impl, ITfFnConfigure, ITfFunction, ITfInputProcessorProfileMgr, ITfKeystrokeMgr,
-    ITfLangBarItemButton, ITfLangBarItemMgr, ITfMenu, ITfMenu_Impl, ITfRange, ITfSource,
-    ITfThreadMgr, ITfUIElementMgr, ITfUIElementSink, ITfUIElementSink_Impl, TEXT_STORE_LOCK_FLAGS,
-    TF_ATTR_TARGET_CONVERTED, TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_DISPLAYATTRIBUTE, TF_ES_READ,
-    TF_ES_SYNC, TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
-    TF_IPPMF_ENABLEPROFILE, TF_IPPMF_FORPROCESS, TF_LANGBARITEMINFO, TF_LBI_CLK_LEFT,
-    TF_LBI_CLK_RIGHT, TF_LBI_STYLE_SHOWNINTRAY, TF_LBMENUF_RADIOCHECKED, TF_LBMENUF_SEPARATOR,
-    TF_LS_DOT, TF_PROFILETYPE_INPUTPROCESSOR, TF_SS_TRANSITORY, TS_AE_END, TS_ATTRVAL,
-    TS_E_SYNCHRONOUS, TS_LF_SYNC, TS_RT_PLAIN, TS_RUNINFO, TS_S_ASYNC, TS_SELECTION_ACP,
-    TS_SELECTIONSTYLE, TS_SS_NOHIDDENTEXT, TS_SS_TRANSITORY, TS_STATUS, TS_TEXTCHANGE,
+    ITfEditSession_Impl, ITfFnConfigure, ITfFunction, ITfInputProcessorProfileMgr,
+    ITfInputProcessorProfiles, ITfKeystrokeMgr, ITfLangBarItemButton, ITfLangBarItemMgr, ITfMenu,
+    ITfMenu_Impl, ITfRange, ITfSource, ITfThreadMgr, ITfUIElementMgr, ITfUIElementSink,
+    ITfUIElementSink_Impl, TEXT_STORE_LOCK_FLAGS, TF_ATTR_TARGET_CONVERTED,
+    TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_DISPLAYATTRIBUTE, TF_ES_READ, TF_ES_SYNC,
+    TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_ENABLEPROFILE,
+    TF_IPPMF_FORPROCESS, TF_LANGBARITEMINFO, TF_LBI_CLK_LEFT, TF_LBI_CLK_RIGHT,
+    TF_LBI_STYLE_SHOWNINTRAY, TF_LBMENUF_RADIOCHECKED, TF_LBMENUF_SEPARATOR, TF_LS_DOT,
+    TF_PROFILETYPE_INPUTPROCESSOR, TF_SS_TRANSITORY, TS_AE_END, TS_ATTRVAL, TS_E_SYNCHRONOUS,
+    TS_LF_SYNC, TS_RT_PLAIN, TS_RUNINFO, TS_S_ASYNC, TS_SELECTION_ACP, TS_SELECTIONSTYLE,
+    TS_SS_NOHIDDENTEXT, TS_SS_TRANSITORY, TS_STATUS, TS_TEXTCHANGE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyIcon, DestroyWindow, DispatchMessageW, FindWindowW, GetClientRect,
@@ -1067,19 +1069,72 @@ fn active_keyboard() -> u16 {
     }
 }
 
-fn activate_under_korean(manager: &ITfInputProcessorProfileMgr) -> Option<TestProfile> {
-    // SAFETY: the GUID pointers live for the call.
+/// What Windows has of keyboards and languages in this thread: to read in the
+/// CI's log when it does not do what the test asks.
+fn print_keyboards(when: &str) {
+    let mut layouts = [HKL::default(); 16];
+    // SAFETY: the slice lives for the call; the list is ours to free.
     unsafe {
-        manager.ActivateProfile(
-            TF_PROFILETYPE_INPUTPROCESSOR,
-            profiles::KOREAN,
-            &registration::guid(profiles::CLSID),
-            &registration::guid(profiles::REGISTERED.guid),
-            HKL::default(),
-            TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
-        )
+        let count = GetKeyboardLayoutList(Some(&mut layouts)).max(0) as usize;
+        let layouts: Vec<_> = layouts[..count]
+            .iter()
+            .map(|hkl| format!("{:08X}", hkl.0 as usize as u32))
+            .collect();
+        eprintln!(
+            "KEYBOARDS {when}: loaded {layouts:?}, active {:04X}",
+            active_keyboard()
+        );
     }
-    .expect("activating easime under Korean");
+}
+
+/// Start in Korean, as a user of this keyboard does. A language that was only
+/// just added has no keyboard in the session yet, so it is loaded first.
+fn activate_under_korean(manager: &ITfInputProcessorProfileMgr) -> Option<TestProfile> {
+    print_keyboards("before");
+    for layout in [w!("00000412"), w!("00000411")] {
+        // SAFETY: the name is a constant.
+        let loaded = unsafe { LoadKeyboardLayoutW(layout, KLF_NOTELLSHELL) };
+        eprintln!("KEYBOARDS loading: {loaded:?}");
+    }
+    print_keyboards("after loading");
+    let mut result = Ok(());
+    for attempt in 0..20 {
+        // SAFETY: the GUID pointers live for the call.
+        result = unsafe {
+            manager.ActivateProfile(
+                TF_PROFILETYPE_INPUTPROCESSOR,
+                profiles::KOREAN,
+                &registration::guid(profiles::CLSID),
+                &registration::guid(profiles::REGISTERED.guid),
+                HKL::default(),
+                TF_IPPMF_FORPROCESS | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+            )
+        };
+        if attempt == 0 || result.is_ok() {
+            eprintln!("KEYBOARDS activating under Korean, attempt {attempt}: {result:?}");
+        }
+        if result.is_ok() {
+            break;
+        }
+        pump(250);
+    }
+    print_keyboards("after activating");
+    result.expect("activating easime under Korean");
+    pump(500);
+    if active_keyboard() != profiles::KOREAN {
+        // The profile waits for its language: switch to it, as Win+Space does.
+        // SAFETY: Windows' own in-process COM class.
+        let changed = unsafe {
+            CoCreateInstance::<_, ITfInputProcessorProfiles>(
+                &CLSID_TF_InputProcessorProfiles,
+                None,
+                CLSCTX_INPROC_SERVER,
+            )
+            .and_then(|all| all.ChangeCurrentLanguage(profiles::KOREAN))
+        };
+        pump(500);
+        print_keyboards(&format!("after changing the language ({changed:?})"));
+    }
     None
 }
 
