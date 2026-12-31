@@ -194,36 +194,6 @@ pub mod qobject {
 
         #[qinvokable]
         #[cxx_name = "applyIndicatorBox"]
-        fn apply_chinese_learning(self: Pin<&mut Self>, enabled: bool) {
-            self.run(|model| {
-                model.set_chinese_learning(enabled)?;
-                Ok(Outcome::Done("saved", String::new()))
-            });
-        }
-
-        fn apply_chinese_punctuation_style(self: Pin<&mut Self>, code: &QString) {
-            let style = chinese_punctuation_from_code(&code.to_string());
-            self.run(|model| {
-                model.set_chinese_punctuation_style(style.ok_or_else(invalid)?)?;
-                Ok(Outcome::Done("saved", String::new()))
-            });
-        }
-
-        fn clear_chinese_learning(self: Pin<&mut Self>) {
-            self.run(|_| {
-                let removed =
-                    Model::clear_chinese_learning(easime_config::learning_path().as_deref())?;
-                Ok(Outcome::Done(
-                    if removed {
-                        "chinese_learning_cleared"
-                    } else {
-                        "chinese_learning_empty"
-                    },
-                    String::new(),
-                ))
-            });
-        }
-
         fn set_indicator_box_shown(self: Pin<&mut EasimeSettings>, shown: bool);
 
         #[qinvokable]
@@ -660,6 +630,35 @@ impl qobject::EasimeSettings {
                     "learning_cleared"
                 } else {
                     "learning_empty"
+                },
+                String::new(),
+            ))
+        });
+    }
+
+    fn apply_chinese_learning(self: Pin<&mut Self>, enabled: bool) {
+        self.run(|model| {
+            model.set_chinese_learning(enabled)?;
+            Ok(Outcome::Done("saved", String::new()))
+        });
+    }
+
+    fn apply_chinese_punctuation_style(self: Pin<&mut Self>, code: &QString) {
+        let style = chinese_punctuation_from_code(&code.to_string());
+        self.run(|model| {
+            model.set_chinese_punctuation_style(style.ok_or_else(invalid)?)?;
+            Ok(Outcome::Done("saved", String::new()))
+        });
+    }
+
+    fn clear_chinese_learning(self: Pin<&mut Self>) {
+        self.run(|_| {
+            let removed = Model::clear_chinese_learning(easime_config::learning_path().as_deref())?;
+            Ok(Outcome::Done(
+                if removed {
+                    "chinese_learning_cleared"
+                } else {
+                    "chinese_learning_empty"
                 },
                 String::new(),
             ))
