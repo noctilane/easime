@@ -1149,9 +1149,7 @@ impl App {
                 self.notice_visible = false;
             } else {
                 // Never allow a selection that the user could not see.
-                if let Some(taken_back) = self.session.cancel_conversion() {
-                    output = taken_back;
-                }
+                output = self.session.without_candidates(output);
                 self.candidates_visible = false;
                 self.notice_visible = false;
                 if let Some(panel) = &mut self.panel {

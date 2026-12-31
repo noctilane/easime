@@ -409,7 +409,10 @@ impl InputEngine for ChineseEngine {
     }
 
     fn wants_key(&self, event: KeyEvent) -> bool {
-        let digit = matches!(event.key, Key::Char(c) if c.is_ascii_digit());
+        // A digit is the application's, but a point after it depends on it.
+        let digit = matches!(event.key, Key::Char(c) if c.is_ascii_digit())
+            && !event.modifiers.any()
+            && self.style == PunctuationStyle::Chinese;
         self.composing() || self.after_digit || digit || self.takes_key(event)
     }
 

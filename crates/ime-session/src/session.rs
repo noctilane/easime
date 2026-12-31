@@ -220,12 +220,21 @@ impl Session {
         {
             return Some(output);
         }
-        let letters = self.cancel_conversion()?;
-        Some(EngineOutput {
-            commit: output.commit + &letters.commit,
-            handled: output.handled,
-            ..letters
-        })
+        Some(self.without_candidates(output))
+    }
+
+    /// The candidates of `output`, the engine's last answer, cannot be shown:
+    /// take the conversion back, so that nothing is chosen that the user could
+    /// not see. The text `output` finishes stays.
+    pub fn without_candidates(&mut self, output: EngineOutput) -> EngineOutput {
+        match self.cancel_conversion() {
+            Some(letters) => EngineOutput {
+                commit: output.commit + &letters.commit,
+                handled: output.handled,
+                ..letters
+            },
+            None => output,
+        }
     }
 
     /// Keep track of the candidates and the notice of an engine's `output`.
