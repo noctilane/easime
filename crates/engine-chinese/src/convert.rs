@@ -4,6 +4,7 @@
 use crate::dictionary::Dictionary;
 use crate::syllable::{Kind, Piece, Pieces};
 use ime_core::LearningHistory;
+use ime_core::learning::Learned;
 use std::collections::HashSet;
 
 /// The longest word of the dictionary, in syllables.
@@ -11,8 +12,11 @@ const LONGEST_WORD: usize = 4;
 /// The cost of a letter that stands for itself: more than any word.
 const LETTER_COST: u32 = 40_000;
 /// The cost of a phrase the user has put together and the dictionary does not
-/// know: that of a common word.
-const LEARNED_COST: u32 = 9_000;
+/// know: less than any two characters, which it was put together from.
+const LEARNED_COST: u32 = 6_000;
+/// The most letters one word or learned phrase can take up: eight syllables
+/// (`engine::LONGEST_PHRASE`) of six letters.
+const LONGEST_SPAN: usize = 48;
 /// How many candidates are offered at most.
 const MOST: usize = 1000;
 
@@ -37,6 +41,7 @@ pub struct Conversion {
 }
 
 /// A word on the way of the sentence search.
+#[derive(Clone)]
 struct Found {
     text: String,
     reading: String,
@@ -74,7 +79,7 @@ pub fn convert(
             None => continue,
         };
         let mut best: Vec<Option<Found>> = Vec::new();
-        best.resize_with(count + 1 - from, || None);
+        best.resize_with((count - from).min(LONGEST_SPAN) + 1, || None);
         words_at(
             pieces,
             from,
@@ -100,32 +105,61 @@ pub fn convert(
             },
         );
         if let Some(history) = learned {
-            learned_at(pieces, from, history, &mut |reading, text, ends| {
+            // The choice that counts for each end: of the pinyin as typed
+            // rather than of shortened pinyin, and the latest of those.
+            let mut latest: Vec<Option<(bool, u64, Found)>> = Vec::new();
+            latest.resize_with(best.len(), || None);
+            learned_at(pieces, from, history, &mut |entry, whole, ends| {
                 let end = *ends.last().expect("a word has a piece");
-                // One character chosen once says little about the sentences
-                // it could be in.
-                if ends.len() == 1 && (from, end) != (0, count) {
+                let all = (from, end) == (0, count);
+                // One character chosen once says little about the sentences it
+                // could be in, nor about every pinyin with that initial.
+                if end - from >= best.len() || ends.len() == 1 && !(all && whole) {
                     return;
                 }
-                let slot = &mut best[end - from];
-                let found = |cost| Found {
-                    text: text.to_owned(),
-                    reading: reading.to_owned(),
-                    cost,
+                let found = Found {
+                    text: entry.candidate.to_owned(),
+                    reading: entry.reading.to_owned(),
+                    cost: LEARNED_COST,
                     ends: ends.to_vec(),
                 };
-                let cost = slot
+                let slot = &mut latest[end - from];
+                let better = slot
                     .as_ref()
-                    .map_or(LEARNED_COST, |found| found.cost.saturating_sub(1));
+                    .is_none_or(|(w, when, _)| (*w, *when) < (whole, entry.when));
+                let other = if better {
+                    slot.replace((whole, entry.when, found))
+                        .map(|(_, _, found)| found)
+                } else {
+                    Some(found)
+                };
                 if from == 0 {
-                    first.push(found(cost));
+                    first.extend(other);
                 }
-                *slot = Some(found(cost));
             });
+            for (length, found) in latest.into_iter().enumerate() {
+                let Some((_, _, mut found)) = found else {
+                    continue;
+                };
+                let slot = &mut best[length];
+                if let Some(known) = slot {
+                    found.cost = known.cost.saturating_sub(1);
+                    if length == count {
+                        found.cost = found.cost.min(LEARNED_COST);
+                    }
+                }
+                if from == 0 {
+                    first.push(found.clone());
+                }
+                *slot = Some(found);
+            }
         }
+        // A syllable without a word stands for itself, so that one of them
+        // does not take the words around it away.
         for piece in pieces.at(from) {
-            if piece.kind == Kind::Letter {
-                best[piece.end - from] = Some(Found {
+            let slot = &mut best[piece.end - from];
+            if slot.is_none() {
+                *slot = Some(Found {
                     text: pieces.text(*piece).to_owned(),
                     reading: String::new(),
                     cost: LETTER_COST,
@@ -135,7 +169,7 @@ pub fn convert(
         }
         for (length, found) in best.into_iter().enumerate() {
             let Some(found) = found else { continue };
-            let cost = so_far + found.cost;
+            let cost = so_far.saturating_add(found.cost);
             let step = &mut steps[from + length];
             if step.as_ref().is_none_or(|step| cost < step.cost) {
                 *step = Some(Step { cost, from, found });
@@ -147,23 +181,19 @@ pub fn convert(
     let mut sentence: Vec<&Found> = Vec::new();
     let mut place = count;
     while place > 0 {
-        let Some(step) = &steps[place] else {
-            // Something in the letters fits no word at all.
-            sentence.clear();
-            break;
-        };
+        let step = steps[place].as_ref().expect("every piece leads on");
         sentence.push(&step.found);
         place = step.from;
     }
     sentence.reverse();
-    let ends = if sentence.is_empty() {
-        pieces.fewest()
-    } else {
-        sentence.iter().flat_map(|f| f.ends.clone()).collect()
-    };
 
     let mut candidates: Vec<Candidate> = Vec::new();
     let has_words = sentence.iter().any(|found| !found.reading.is_empty());
+    let ends = if has_words {
+        sentence.iter().flat_map(|f| f.ends.clone()).collect()
+    } else {
+        pieces.fewest()
+    };
     if has_words {
         let readings: Vec<&str> = sentence.iter().map(|f| f.reading.as_str()).collect();
         candidates.push(Candidate {
@@ -238,37 +268,39 @@ fn words_at(pieces: &Pieces, from: usize, dictionary: &dyn Dictionary, found: &m
     walk(pieces, &mut Vec::new(), from, dictionary, found);
 }
 
+/// Told about a choice, whether its pinyin was typed whole, and where its
+/// syllables end.
+type OnChoice<'a> = dyn FnMut(Learned, bool, &[usize]) + 'a;
+
 /// Every choice of the user the letters from `from` can stand for.
-fn learned_at(
-    pieces: &Pieces,
-    from: usize,
-    history: &LearningHistory,
-    found: &mut dyn FnMut(&str, &str, &[usize]),
-) {
+fn learned_at(pieces: &Pieces, from: usize, history: &LearningHistory, found: &mut OnChoice) {
     /// The ways the letters from `place` can be `syllables`.
     fn walk(
         pieces: &Pieces,
         place: usize,
         syllables: &[&str],
+        whole: bool,
         ends: &mut Vec<usize>,
-        found: &mut dyn FnMut(&[usize]),
+        found: &mut dyn FnMut(bool, &[usize]),
     ) {
         let Some((syllable, rest)) = syllables.split_first() else {
-            found(ends);
+            found(whole, ends);
             return;
         };
         for &piece in pieces.at(place) {
             if pieces.fits(piece, syllable) {
                 ends.push(piece.end);
-                walk(pieces, piece.end, rest, ends, found);
+                let whole = whole && piece.kind == Kind::Whole;
+                walk(pieces, piece.end, rest, whole, ends, found);
                 ends.pop();
             }
         }
     }
-    for (reading, text) in history.starting_with(&pieces.letters()[from..=from]) {
-        let syllables: Vec<&str> = reading.split('\'').collect();
-        walk(pieces, from, &syllables, &mut Vec::new(), &mut |ends| {
-            found(reading, text, ends);
+    for entry in history.starting_with(&pieces.letters()[from..=from]) {
+        let syllables: Vec<&str> = entry.reading.split('\'').collect();
+        let ends = &mut Vec::new();
+        walk(pieces, from, &syllables, true, ends, &mut |whole, ends| {
+            found(entry, whole, ends);
         });
     }
 }
@@ -351,6 +383,63 @@ mod tests {
         let nothing = convert(&Pieces::new("zhuangkuang"), &dictionary(), None);
         assert!(nothing.candidates.is_empty());
         assert_eq!(nothing.ends, [6, 11]);
+    }
+
+    #[test]
+    fn a_syllable_without_a_word_leaves_the_others_alone() {
+        // No word of the test dictionary is read ba or fiao.
+        for (typed, best) in [("nihaoba", "你好ba"), ("fiaonihao", "fiao你好")] {
+            let found = convert(&Pieces::new(typed), &dictionary(), None);
+            assert_eq!(found.candidates[0].text, best);
+            assert_eq!(found.candidates[0].reading, "", "nothing to learn");
+        }
+        assert_eq!(texts("nihaoba")[1], "你好");
+    }
+
+    #[test]
+    fn a_long_text_is_converted_to_the_end() {
+        let typed = "womenquzhongguo".repeat(40);
+        let found = convert(&Pieces::new(&typed), &dictionary(), None);
+        assert_eq!(found.candidates[0].text, "我们去中国".repeat(40));
+        // Letters no word has cost the most: the sum must not overflow.
+        let typed = "v".repeat(3000);
+        let found = convert(&Pieces::new(&typed), &dictionary(), None);
+        assert!(found.candidates.is_empty());
+    }
+
+    #[test]
+    fn the_latest_choice_counts_and_pinyin_typed_whole_comes_before() {
+        let mut history = LearningHistory::new();
+        history.record("zhong'guo", "中国");
+        history.record("zi'guan", "自管");
+        assert_eq!(with("zg", &history).candidates[0].text, "自管");
+        history.record("zhong'guo", "中国");
+        assert_eq!(with("zg", &history).candidates[0].text, "中国");
+        assert_eq!(
+            with("zg", &history).candidates[1].text,
+            "自管",
+            "still near"
+        );
+
+        // Two ways to cut the letters: whichever was chosen last.
+        history.record("fang'an", "方案");
+        history.record("fan'gan", "反感");
+        assert_eq!(with("fangan", &history).candidates[0].text, "反感");
+        history.record("fang'an", "方案");
+        assert_eq!(with("fangan", &history).candidates[0].text, "方案");
+
+        // A character chosen for one pinyin is not the answer to its initial.
+        history.record("zuo", "座");
+        assert_ne!(with("z", &history).candidates[0].text, "座");
+    }
+
+    #[test]
+    fn a_phrase_of_two_common_characters_is_offered_whole() {
+        let common = MemoryDictionary::parse("shi\t是\t3700\nde\t的\t3200\n");
+        let mut history = LearningHistory::new();
+        history.record("shi'de", "似的");
+        let found = convert(&Pieces::new("shide"), &common, Some(&history));
+        assert_eq!(found.candidates[0].text, "似的");
     }
 
     #[test]
