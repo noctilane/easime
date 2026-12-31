@@ -54,6 +54,10 @@ const INITIALS: &[&str] = &[
     "w", "x", "y", "z", "zh",
 ];
 
+/// The initials of two letters that are also two initials of one: `sh` can be
+/// one shortened syllable (是) or two (上海).
+const DOUBLE: &[&str] = &["ch", "sh", "zh"];
+
 /// Whether `text` is a whole syllable.
 pub fn is_syllable(text: &str) -> bool {
     SYLLABLES.binary_search(&text).is_ok() || matches!(text, "lve" | "nve")
@@ -89,6 +93,14 @@ impl Kind {
             Kind::Letter => 1000,
         }
     }
+}
+
+/// How much is missing in `piece`. `sh` counts as much as `s` and `h` do, so
+/// that both ways to read it are kept.
+fn missing(letters: &str, piece: &Piece) -> usize {
+    let double =
+        piece.kind == Kind::Beginning && DOUBLE.contains(&&letters[piece.start..piece.end]);
+    piece.kind.cost() * if double { 2 } else { 1 }
 }
 
 /// One syllable, or its beginning, somewhere in the letters.
@@ -137,7 +149,7 @@ impl Pieces {
                 continue;
             }
             for piece in &pieces[start] {
-                let cost = before[start] + piece.kind.cost();
+                let cost = before[start] + missing(&letters, piece);
                 before[piece.end] = before[piece.end].min(cost);
             }
         }
@@ -145,14 +157,14 @@ impl Pieces {
         for start in (0..count).rev() {
             after[start] = pieces[start]
                 .iter()
-                .map(|piece| piece.kind.cost() + after[piece.end])
+                .map(|piece| missing(&letters, piece) + after[piece.end])
                 .min()
                 .expect("every letter has a piece");
         }
         for (start, here) in pieces.iter_mut().enumerate() {
             here.retain(|piece| {
                 before[start] != usize::MAX
-                    && before[start] + piece.kind.cost() + after[piece.end] == after[0]
+                    && before[start] + missing(&letters, piece) + after[piece.end] == after[0]
             });
         }
         Self { letters, pieces }
@@ -298,7 +310,9 @@ mod tests {
     #[test]
     fn syllables_can_be_shortened_to_how_they_begin() {
         assert_eq!(ways("zg"), ["z'g"]);
-        assert_eq!(ways("zhg"), ["zh'g"]);
+        assert_eq!(ways("zhg"), ["z'h'g", "zh'g"], "中国 or 自豪感");
+        assert_eq!(ways("sh"), ["s'h", "sh"], "上海 or 是");
+        assert_eq!(ways("nich"), ["ni'c'h", "ni'ch"]);
         assert_eq!(ways("zhongg"), ["zhong'g"]);
         // The last one can be cut anywhere.
         assert_eq!(ways("zhonggu"), ["zhong'gu"]);
