@@ -4,10 +4,10 @@
 //! |---|---|
 //! | letters, `'` | go on typing; `'` ends a syllable |
 //! | Space | take the selected candidate |
-//! | 1 to 9 | take that candidate of the page |
+//! | 1 to 9 | take that candidate of the page; without candidates, a digit |
 //! | Up, Down, Tab, Page Up, Page Down, `-`, `=` | move the selection |
 //! | Enter | keep the letters as typed |
-//! | Backspace | take back the last choice, or a letter |
+//! | Backspace | take back a letter, or a choice right after it was made |
 //! | Escape | drop what is being composed |
 //! | punctuation | take the first candidate, then the Chinese mark |
 //!
@@ -46,6 +46,11 @@ struct Chosen {
     reading: String,
     /// What was typed for it.
     typed: String,
+    /// How much was left to convert when it was chosen. Anything longer has
+    /// been typed since.
+    left: usize,
+    /// Not what the engine offered first: worth remembering.
+    picked: bool,
 }
 
 /// The Chinese engine: pinyin in, characters of one [`Script`] out.
@@ -201,8 +206,16 @@ impl ChineseEngine {
         self.withdrawn = false;
     }
 
-    /// Finish the composition with the letters as they were typed.
+    /// Finish the composition with the letters as they were typed. What was
+    /// chosen reaches the document, so it is remembered now and not when it
+    /// was chosen: until here it could be taken back.
     fn finish_as_typed(&mut self) -> String {
+        for chosen in self.chosen.iter().filter(|chosen| chosen.picked) {
+            self.learning.record(&chosen.reading, &chosen.text);
+        }
+        if self.typed.is_empty() {
+            self.learn_phrase();
+        }
         let mut text: String = self.chosen.iter().map(|c| c.text.as_str()).collect();
         text.push_str(&self.typed);
         self.clear();
@@ -215,23 +228,21 @@ impl ChineseEngine {
         let Some(candidate) = self.candidates().get(index).cloned() else {
             return String::new();
         };
-        // The first one is what the engine would offer anyway.
-        if index > 0 && !candidate.reading.is_empty() {
-            self.learning.record(&candidate.reading, &candidate.text);
-        }
         let rest = self.after(candidate.letters);
         let typed = self.typed[..self.typed.len() - rest.len()].to_owned();
         self.chosen.push(Chosen {
+            // The first one is what the engine would offer anyway.
+            picked: index > 0 && !candidate.reading.is_empty(),
             text: candidate.text,
             reading: candidate.reading,
             typed,
+            left: rest.len(),
         });
         self.typed = rest;
         if !self.typed.is_empty() {
             self.convert();
             return String::new();
         }
-        self.learn_phrase();
         self.finish_as_typed()
     }
 
@@ -319,6 +330,11 @@ impl ChineseEngine {
                 self.typed.push(c);
                 self.convert();
             }
+            // With nothing to choose from they are only characters.
+            Key::Char(c @ ('0'..='9' | '-' | '=')) if self.candidates().is_empty() => {
+                commit = self.finish_as_typed();
+                commit.push(c);
+            }
             Key::Char(c @ '0'..='9') => {
                 let start = self.selected / self.page_size * self.page_size;
                 let row = c as usize - '0' as usize;
@@ -342,10 +358,14 @@ impl ChineseEngine {
             Key::Enter => commit = self.finish_as_typed(),
             Key::Escape => self.clear(),
             Key::Backspace => {
-                if let Some(last) = self.chosen.pop() {
-                    self.typed.insert_str(0, &last.typed);
-                } else {
-                    self.typed.pop();
+                match self.chosen.last() {
+                    Some(last) if self.typed.len() <= last.left => {
+                        self.typed.insert_str(0, &last.typed);
+                        self.chosen.pop();
+                    }
+                    _ => {
+                        self.typed.pop();
+                    }
                 }
                 self.convert();
             }
@@ -641,8 +661,62 @@ mod tests {
         let output = engine.withdraw_candidates();
         assert_eq!(output.preedit.text, "ni'hao");
         assert!(output.candidates.is_none() && output.commit.is_empty());
-        assert_eq!(typed(&mut engine, "1").0, "", "no number picks one");
         assert_eq!(typed(&mut engine, " ").0, "nihao", "the letters are kept");
+        for key in ["1", "0", "-", "="] {
+            typed(&mut engine, "nihao");
+            engine.withdraw_candidates();
+            let text = typed(&mut engine, key).0;
+            assert_eq!(text, format!("nihao{key}"), "it picks nothing");
+        }
+    }
+
+    #[test]
+    fn without_candidates_numbers_and_signs_are_not_lost() {
+        let mut engine = ChineseEngine::new(Script::Simplified);
+        assert_eq!(typed(&mut engine, "test-1").0, "test-1");
+        assert_eq!(typed(&mut engine, "a=2 ").0, "a=2 ");
+        assert_eq!(document("v2"), "v2", "no word starts with it");
+    }
+
+    #[test]
+    fn backspace_takes_back_the_last_thing_that_was_done() {
+        let mut engine = engine();
+        // 我们, then the rest with a letter too many.
+        let (_, shown) = typed(&mut engine, "womenqu2zhonggup");
+        assert_eq!(shown.preedit.text, "我们qu'zhong'gu'p");
+        let (_, shown) = typed(&mut engine, "\u{8}");
+        assert_eq!(shown.preedit.text, "我们qu'zhong'gu", "only that letter");
+        let (_, shown) = typed(&mut engine, &"\u{8}".repeat(7));
+        assert_eq!(shown.preedit.text, "我们qu");
+        let (_, shown) = typed(&mut engine, "\u{8}");
+        assert_eq!(shown.preedit.text, "wo'men'qu", "then the choice");
+
+        // Two choices one after the other come back one by one.
+        let (_, shown) = typed(&mut engine, "\u{1b}womenquni2");
+        assert_eq!(shown.preedit.text, "我们qu'ni");
+        let last = shown.candidates.unwrap().items;
+        let one = last.iter().position(|item| item == "去").unwrap() + 1;
+        let (_, shown) = typed(&mut engine, &one.to_string());
+        assert_eq!(shown.preedit.text, "我们去ni");
+        let (_, shown) = typed(&mut engine, "\u{8}");
+        assert_eq!(shown.preedit.text, "我们qu'ni");
+        let (_, shown) = typed(&mut engine, "\u{8}");
+        assert_eq!(shown.preedit.text, "wo'men'qu'ni");
+    }
+
+    #[test]
+    fn a_choice_that_is_taken_back_is_not_remembered() {
+        for undo in ["\u{8}\u{1b}", "\u{1b}"] {
+            let mut engine = engine();
+            typed(&mut engine, "nihao3");
+            typed(&mut engine, undo);
+            assert_eq!(typed(&mut engine, "ni ").0, "你", "{undo:?}");
+        }
+        // With the text in the document it is, also when the rest stayed
+        // letters.
+        let mut engine = engine();
+        assert_eq!(typed(&mut engine, "nihao3\n").0, "尼hao");
+        assert_eq!(typed(&mut engine, "ni ").0, "尼");
     }
 
     #[test]
