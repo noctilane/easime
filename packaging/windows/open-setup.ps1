@@ -56,6 +56,11 @@ function Wait-Window([scriptblock]$is, [string]$what) {
             try { if (& $is $window.Current) { return $window } } catch { }
         }
     } until ((Get-Date) -gt $deadline)
+    if ($process) {
+        foreach ($window in $automation::RootElement.FindAll($scope::Children, $everything)) {
+            try { if ($window.Current.ProcessId -eq $process.Id) { Write-Host "its window '$($window.Current.ClassName)' has: $((Controls $window | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName):$($_.Current.Name)" }) -join ' | ')"; Picture $window "not-found" } } catch { }
+        }
+    }
     $titles = @($automation::RootElement.FindAll($scope::Children, $everything) | ForEach-Object { try { "'$($_.Current.Name)'" } catch { } })
     throw "FAILED: no window: $what (there are $($titles -join ', '))"
 }
@@ -122,8 +127,23 @@ foreach ($culture in $cultures.Keys) {
     $arguments = @("/i", "`"$Msi`"")
     if ($id -ne 1033) { $arguments += "TRANSFORMS=:$id" }
     $process = Start-Process msiexec.exe -ArgumentList $arguments -PassThru
-    $find = { param($w) $w.ProcessId -eq $process.Id -and $w.ClassName -eq "MsiDialogCloseClass" -and (Names $automation::FromHandle([IntPtr]$w.NativeWindowHandle)).Count -gt 3 }
     $next = '^(Next|.*\(N\))$'
+    # Each page is a window of its own, and one that prepares the setup comes first:
+    # wait for what only the page in question has.
+    $keyboard = Loc $culture "msi" "KeyboardTitle"
+    $find = {
+        param($w)
+        if ($w.ProcessId -ne $process.Id -or $w.ClassName -ne "MsiDialogCloseClass") { return $false }
+        $controls = @(Controls $automation::FromHandle([IntPtr]$w.NativeWindowHandle) | ForEach-Object { $_.Current })
+        $buttons = @($controls | Where-Object { $_.ControlType -eq [System.Windows.Automation.ControlType]::Button })
+        $nextButton = @($buttons | Where-Object { (Plain $_.Name) -match $next })
+        switch ($name) {
+            "welcome" { return $nextButton.Count -gt 0 -and $nextButton[0].IsEnabled }
+            "license" { return @($controls | Where-Object { $_.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox }).Count -gt 0 }
+            "features" { return @($controls | Where-Object { $_.Name -eq $keyboard }).Count -gt 0 }
+            "ready" { return $nextButton.Count -eq 0 -and @($buttons | Where-Object { $_.IsEnabled }).Count -ge 3 }
+        }
+    }
     $page = 0
     foreach ($name in "welcome", "license", "features", "ready") {
         $page++
