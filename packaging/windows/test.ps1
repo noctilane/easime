@@ -342,7 +342,8 @@ foreach ($culture in $cultures.Keys) {
     Assert ((Invoke-Msi "uninstall-$culture" @("/x", "`"$Msi`"")) -eq 0) "the MSI installed in $culture uninstalls"
     Assert ((Entries).Count -eq 0 -and -not (Test-Path $dir)) "nothing of it is left"
 }
-# Without being told: Windows Installer takes the language of the user, or English.
+# Without being told: Windows Installer goes by the regional format of the
+# user, not by the language Windows is shown in, and takes English for any other.
 $before = (Get-Culture).Name
 try {
     foreach ($user in @("ko-KR", "ko-KR"), @("zh-CN", "zh-CN"), @("fr-FR", "en-US")) {

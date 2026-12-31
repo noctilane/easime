@@ -1,7 +1,7 @@
 # Puts languages into an MSI: for each one, the difference (a transform) between the
 # MSI and a build of the same package in that language goes into the MSI, named
 # after the language id, and the MSI says it has these languages. Windows
-# Installer then applies the one of the user's language by itself; to choose:
+# Installer then applies the one of the user's regional format by itself; to choose:
 #   msiexec /i easime-0.1.0-x64.msi TRANSFORMS=:1042
 #
 #   pwsh packaging\windows\embed-languages.ps1 -Msi easime.msi -Folder <with 1042.msi, ...> -Languages 1042,1041

@@ -16,7 +16,7 @@
   Traditional and Simplified Chinese; the buttons and standard texts of the setup
   window come translated with WiX). build.ps1 builds this file once per language and
   puts the other languages into the English MSI as transforms, of which Windows
-  Installer applies the one of the user's language by itself (embed-languages.ps1).
+  Installer applies the one of the user's regional format by itself (embed-languages.ps1).
   Only texts may differ between them: the product code is the same in every
   language, and so is the product language (1033), which the upgrade rule below
   compares: with one per language, a Korean 0.1.1 would not replace an English 0.1.0.
