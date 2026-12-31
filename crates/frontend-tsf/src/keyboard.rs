@@ -194,12 +194,28 @@ impl Keyboards {
         *self.tries.entry(target).or_default() += 1;
         self.handoff = Some((languages, announce, now));
     }
+
+    /// Windows refused the move: the next start of the service is not its end.
+    pub fn stayed(&mut self) {
+        self.handoff = None;
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::profiles::KOREAN;
+
+    #[test]
+    fn a_refused_move_leaves_nothing_for_the_next_start() {
+        let now = Instant::now();
+        let mut keyboards = Keyboards::default();
+        assert_eq!(keyboards.activated(now), Activation::First);
+        let languages = (Language::Japanese, None);
+        keyboards.moving(0x0411, languages, true, now);
+        keyboards.stayed();
+        assert_eq!(keyboards.activated(now), Activation::Chosen);
+    }
 
     const BRIDGE: Document = Document::LegacyBridge;
 

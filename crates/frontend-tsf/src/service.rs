@@ -938,7 +938,10 @@ impl TextService {
                 "keyboard: {current:04X} -> {target:04X} for {language:?}"
             ));
             // This service may be stopped from here on: only the manager is used.
-            let said = registration::move_to(&manager, target);
+            let (moving, said) = registration::move_to(&manager, target);
+            if !moving {
+                KEYBOARDS.with(|k| k.borrow_mut().stayed());
+            }
             diag::log(&format!("keyboard: {said}"));
         });
     }
@@ -1863,7 +1866,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             self.note_keys(why, context.as_ref());
             if why.is_some() {
                 if let Some(typist) = self.typist.borrow_mut().as_mut() {
-                    typist.clear_hanja_tap();
+                    typist.key_elsewhere();
                 }
                 return Ok(false.into());
             }
@@ -1915,7 +1918,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         guarded("OnTestKeyUp", Ok(false.into()), || {
             if keys_not_ours(context.as_ref()) {
                 if let Some(typist) = self.typist.borrow_mut().as_mut() {
-                    typist.clear_hanja_tap();
+                    typist.key_elsewhere();
                 }
                 return Ok(false.into());
             }
@@ -2069,6 +2072,7 @@ impl ITfCompositionSink_Impl for TextService_Impl {
                     .and_then(|a| a.thread_manager.cast::<ITfUIElementMgr>().ok())
             });
             self.candidates.end(elements.as_ref());
+            self.fit_when_done();
             Ok(())
         })
     }

@@ -111,7 +111,8 @@ unsafe extern "system" fn procedure(
         return unsafe { DefWindowProcW(window, message, wparam, lparam) };
     }
     // The handler may destroy this window, so nothing is borrowed while it runs.
-    let handler = WINDOWS.with(|windows| {
+    // While the thread ends there may be nothing left to look in.
+    let handler = WINDOWS.try_with(|windows| {
         windows
             .borrow_mut()
             .get_mut(&(window.0 as usize))
@@ -120,7 +121,7 @@ unsafe extern "system" fn procedure(
                 state.handler.clone()
             })
     });
-    if let Some(handler) = handler {
+    if let Ok(Some(handler)) = handler {
         handler();
     }
     LRESULT(0)

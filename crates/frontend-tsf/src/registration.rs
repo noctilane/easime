@@ -425,8 +425,8 @@ pub fn switched_on(manager: &ITfInputProcessorProfileMgr, lang_id: u16) -> bool 
 
 /// Make easime's entry under `target` the keyboard of this program. Nothing is
 /// switched on by this: it is a choice among the user's entries, as Win+Space
-/// makes. Returns what happened, for the log.
-pub fn move_to(manager: &ITfInputProcessorProfileMgr, target: u16) -> String {
+/// makes. Returns whether Windows takes it up, and what happened, for the log.
+pub fn move_to(manager: &ITfInputProcessorProfileMgr, target: u16) -> (bool, String) {
     let active = || {
         let mut profile = TF_INPUTPROCESSORPROFILE::default();
         // SAFETY: the GUID and `profile` live for the call.
@@ -474,7 +474,7 @@ pub fn move_to(manager: &ITfInputProcessorProfileMgr, target: u16) -> String {
             format!("{id:04X}{whose}")
         },
     );
-    format!("{said}; Windows now says {now}")
+    (activated.is_ok(), format!("{said}; Windows now says {now}"))
 }
 
 /// Where TSF keeps the machine-wide registration of a profile.

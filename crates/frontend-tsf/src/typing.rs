@@ -301,7 +301,13 @@ impl Typist {
     /// Track a lone Right Ctrl press from `OnTestKeyDown` or `OnKeyDown`.
     /// Strict TSF hosts skip `OnKeyDown` when `OnTestKeyDown` returns `false`,
     /// so the service observes presses there without changing `test_key_down`.
+    ///
+    /// Any new press also means that the key that ended a choice is no longer
+    /// what repeats, even if its release was never heard of.
     pub fn observe_key_down(&mut self, key: KeyInfo, state: &KeyboardState) {
+        if !key.repeat {
+            self.ended_choice = None;
+        }
         if key.repeat {
             if self.hanja_tap == Some(key.vk) {
                 self.hanja_tap = None;
@@ -319,9 +325,11 @@ impl Typist {
         }
     }
 
-    /// Clear any pending lone Right Ctrl tap (for example in a password field).
-    pub fn clear_hanja_tap(&mut self) {
+    /// A key that is not for easime (in a password field, for example): no
+    /// earlier press goes on.
+    pub fn key_elsewhere(&mut self) {
         self.hanja_tap = None;
+        self.ended_choice = None;
     }
 
     /// Clear `hanja_tap` if `key` is the armed Right Ctrl key being released.
@@ -460,15 +468,16 @@ impl Typist {
 
     /// `OnTestKeyUp`: would the release be taken? Changes nothing.
     pub fn test_key_up(&self, key: KeyInfo) -> bool {
-        self.taken_presses.contains(&key.vk) || self.toggle.holds(key.vk)
+        self.taken_presses.contains(&key.vk)
+            || self.ended_choice == Some(key.vk)
+            || self.toggle.holds(key.vk)
     }
 
     /// `OnKeyUp`.
     pub fn key_up(&mut self, key: KeyInfo) -> Outcome {
-        if self.ended_choice == Some(key.vk) {
-            self.ended_choice = None;
-        }
-        if self.taken_presses.remove(&key.vk) {
+        // Taken as its press was. A program passes on no other releases.
+        let ended_choice = self.ended_choice.take_if(|vk| *vk == key.vk).is_some();
+        if self.taken_presses.remove(&key.vk) || ended_choice {
             return Outcome::eaten();
         }
         if self.hanja_tap == Some(key.vk) {
@@ -1507,9 +1516,35 @@ mod tests {
                 // The application ends what it shows; the key is still held.
                 field.typist.forget();
             }
-            field.typist.key_up(key);
+            // Programs only pass on a release that was asked for.
+            assert!(field.typist.test_key_up(key));
+            assert!(field.typist.key_up(key).eaten);
             assert!(!field.typist.test_key_down(key, &NO_KEYS), "a new press");
             assert!(!field.typist.key_down(key, &NO_KEYS).eaten);
+        }
+    }
+
+    #[test]
+    fn a_key_that_took_a_candidate_repeats_when_it_is_pressed_again() {
+        let space = named(VK_SPACE, 0x39);
+        let held = KeyInfo {
+            repeat: true,
+            ..space
+        };
+        for released in [true, false] {
+            let mut field = Field::new(chinese());
+            field.type_letters("ni");
+            let outcome = field.typist.key_down(space, &NO_KEYS);
+            field.apply(&outcome.edit);
+            // The release can get lost when the focus moves.
+            if released && field.typist.test_key_up(space) {
+                field.typist.key_up(space);
+            }
+            // The program has the new press, so `key_down` is not called.
+            field.typist.observe_key_down(space, &NO_KEYS);
+            assert!(!field.typist.test_key_down(space, &NO_KEYS));
+            field.typist.observe_key_down(held, &NO_KEYS);
+            assert!(!field.typist.test_key_down(held, &NO_KEYS), "{released}");
         }
     }
 
