@@ -390,10 +390,10 @@ pub fn start_with(actions: Actions) -> Sender<LanguageNews> {
         .name("easime-tray".into())
         .spawn(move || {
             use ksni::blocking::TrayMethods;
-            let fonts = Fonts::load_system();
+            let fonts = Fonts::system();
             let mut theme = SystemTheme::new();
             let mut palette = theme.current();
-            let icons = Icons::draw_with_palette(&fonts, &palette);
+            let icons = Icons::draw_with_palette(fonts, &palette);
             let labels = labels_for(&easime_config::system_language_tags());
             let mut tray = LanguageTray::new(
                 Language::English,
@@ -424,7 +424,7 @@ pub fn start_with(actions: Actions) -> Sender<LanguageNews> {
                 let next_palette = theme.current();
                 let new_icons = (next_palette != palette).then(|| {
                     palette = next_palette;
-                    Icons::draw_with_palette(&fonts, &palette)
+                    Icons::draw_with_palette(fonts, &palette)
                 });
                 let next_clipboard = easime_config::Config::load()
                     .map(|config| config.clipboard.enabled)

@@ -5,11 +5,12 @@
 //! frontend's. The painter itself needs nothing from Wayland and another frontend
 //! could reuse it, but none does yet (`docs/platforms.md`).
 
-use crate::font::Fonts;
+use crate::font::{Fonts, SystemFont};
 use crate::indicator::Bitmap;
-use ab_glyph::{Font, FontVec, PxScale, ScaleFont, point};
+use ab_glyph::{Font, PxScale, ScaleFont, point};
 use ime_core::{CandidateList, Language};
 use ime_session::Palette;
+use std::collections::HashMap;
 
 /// The narrowest window, and the widest: a long candidate or annotation makes
 /// the window wider up to the limit, past which the text ends in an ellipsis,
@@ -29,24 +30,38 @@ const BACKGROUND: [u8; 3] = [0x20, 0x22, 0x26];
 #[cfg(test)]
 const SELECTED: [u8; 3] = [0x35, 0x55, 0x75];
 
+/// The languages whose fonts are tried for a character, best first: the
+/// language's own, then those whose shapes are nearest.
+fn font_order(language: Language) -> [Language; 5] {
+    use Language::{
+        ChineseSimplified as Simplified, ChineseTraditional as Traditional, English, Japanese,
+        Korean,
+    };
+    match language {
+        Korean | English => [Korean, Japanese, Traditional, Simplified, English],
+        Japanese => [Japanese, Korean, Traditional, Simplified, English],
+        Simplified => [Simplified, Traditional, Japanese, Korean, English],
+        Traditional => [Traditional, Simplified, Japanese, Korean, English],
+    }
+}
+
+/// Draws the windows with the system's fonts.
 pub struct Painter {
-    korean: Option<FontVec>,
-    japanese: Option<FontVec>,
-    latin: Option<FontVec>,
+    fonts: HashMap<Language, SystemFont>,
 }
 
 /// The first of `fonts` that has a glyph for `ch`.
-fn font_in<'a>(fonts: &[&'a FontVec], ch: char) -> Option<&'a FontVec> {
+fn font_in<'a>(fonts: &[&'a SystemFont], ch: char) -> Option<&'a SystemFont> {
     fonts.iter().copied().find(|font| font.glyph_id(ch).0 != 0)
 }
 
 impl Painter {
     pub fn new() -> Self {
-        let fonts = Fonts::load_system();
         Self {
-            korean: fonts.font_for('한'),
-            japanese: fonts.font_for('あ'),
-            latin: fonts.font_for('A'),
+            fonts: font_order(Language::English)
+                .into_iter()
+                .filter_map(|language| Some((language, Fonts::system().font_of(language)?)))
+                .collect(),
         }
     }
 
@@ -55,17 +70,12 @@ impl Painter {
     }
 
     /// The fonts to try for a character, best first. The same Han character
-    /// has a different shape in Japanese and in Korean, so the font of the
-    /// language being converted comes first.
-    fn chain(&self, language: Language) -> Vec<&FontVec> {
-        let (first, second) = match language {
-            Language::Japanese => (&self.japanese, &self.korean),
-            _ => (&self.korean, &self.japanese),
-        };
-        first
+    /// has a different shape in each language, so the font of the language
+    /// being converted comes first.
+    fn chain(&self, language: Language) -> Vec<&SystemFont> {
+        font_order(language)
             .iter()
-            .chain(second.iter())
-            .chain(self.latin.iter())
+            .filter_map(|language| self.fonts.get(language))
             .collect()
     }
 
@@ -675,7 +685,7 @@ impl Painter {
     }
 
     fn preview_lines(
-        fonts: &[&FontVec],
+        fonts: &[&SystemFont],
         list: &CandidateList,
         selected_label: &str,
         limit: f32,
@@ -711,7 +721,7 @@ impl Painter {
 
     /// What is drawn for a candidate: itself, or its code points when a
     /// character has no glyph in any font (never an invisible or wrong glyph).
-    fn label(fonts: &[&FontVec], item: &str) -> String {
+    fn label(fonts: &[&SystemFont], item: &str) -> String {
         if item.chars().all(|ch| font_in(fonts, ch).is_some()) {
             item.to_owned()
         } else {
@@ -723,7 +733,7 @@ impl Painter {
     }
 
     /// How wide `text` is at `size`, the way [`Painter::text`] draws it.
-    fn measure(fonts: &[&FontVec], text: &str, size: f32) -> f32 {
+    fn measure(fonts: &[&SystemFont], text: &str, size: f32) -> f32 {
         text.chars()
             .map(|ch| {
                 let ch = if font_in(fonts, ch).is_some() {
@@ -742,7 +752,7 @@ impl Painter {
     /// The window width that shows the whole page: at least scaled `WIDTH * scale`,
     /// at most scaled `MAX_WIDTH * scale`, always a multiple of `scale`.
     fn width_for(
-        fonts: &[&FontVec],
+        fonts: &[&SystemFont],
         list: &CandidateList,
         reading: &str,
         labels: &[String],
@@ -773,7 +783,7 @@ impl Painter {
     #[allow(clippy::too_many_arguments)]
     fn text(
         &self,
-        fonts: &[&FontVec],
+        fonts: &[&SystemFont],
         bitmap: &mut Bitmap,
         text: &str,
         mut x: f32,
@@ -991,9 +1001,7 @@ mod tests {
     #[test]
     fn missing_fonts_refuse_invisible_candidates() {
         let painter = Painter {
-            korean: None,
-            japanese: None,
-            latin: None,
+            fonts: HashMap::new(),
         };
         let list = CandidateList {
             items: vec!["韓".into()],
@@ -1043,11 +1051,10 @@ mod tests {
             eprintln!("SKIPPED: no installed font has kana; Japanese drawing not checked");
             return;
         }
-        let painter = Painter {
-            korean: None,
-            japanese: full.japanese,
-            latin: full.latin,
-        };
+        let mut painter = Painter::new();
+        painter
+            .fonts
+            .retain(|language, _| matches!(language, Language::Japanese | Language::English));
         let list = japanese_list();
         assert!(
             painter
@@ -1059,22 +1066,30 @@ mod tests {
     #[test]
     fn the_language_picks_which_font_comes_first() {
         let painter = Painter::new();
-        let first = |language| {
-            painter
-                .chain(language)
-                .first()
-                .map(|font| std::ptr::from_ref::<FontVec>(font))
+        for (&language, own) in &painter.fonts {
+            if language == Language::English {
+                continue;
+            }
+            let chain = painter.chain(language);
+            assert!(std::ptr::eq(chain[0], own), "{language:?}");
+            assert_eq!(chain.len(), painter.fonts.len(), "every other one follows");
+        }
+        // 骨 is written differently in the two Chinese scripts, and the
+        // window of each shows its own (DESIGN.md).
+        let regional = |language| {
+            let font = painter.fonts.get(&language)?;
+            Some(font.glyph_id('骨'))
         };
-        // With both a Korean and a Japanese font installed the order flips;
-        // with only one of them (or none) the chains are the same.
-        if let (Some(korean), Some(japanese)) = (&painter.korean, &painter.japanese) {
-            assert_eq!(
-                first(Language::Japanese),
-                Some(std::ptr::from_ref(japanese))
-            );
-            assert_eq!(first(Language::Korean), Some(std::ptr::from_ref(korean)));
+        let shapes = [Language::ChineseSimplified, Language::ChineseTraditional].map(regional);
+        if let [Some(simplified), Some(traditional)] = shapes {
+            assert!(simplified.0 != 0 && traditional.0 != 0);
+            let noto = Fonts::system().has_family("Noto Sans CJK SC")
+                && Fonts::system().has_family("Noto Sans CJK TC");
+            if noto {
+                assert_ne!(simplified, traditional, "one shape for both scripts");
+            }
         } else {
-            eprintln!("SKIPPED: needs a Korean and a Japanese font to compare the order");
+            eprintln!("SKIPPED: no Chinese font installed; the shapes are not compared");
         }
     }
 

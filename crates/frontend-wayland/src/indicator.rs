@@ -560,7 +560,7 @@ mod tests {
     }
 
     /// A system font with `ch`, or `None` (then the test skips itself).
-    fn any_system_font(ch: char) -> Option<FontVec> {
+    fn any_system_font(ch: char) -> Option<crate::font::SystemFont> {
         let found = crate::font::find_font(ch);
         if found.is_none() {
             eprintln!("SKIPPED: no installed font contains {ch:?}; glyph pixels not checked");

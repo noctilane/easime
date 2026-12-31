@@ -18,6 +18,7 @@ xkbcommon = "0.8"
 rustix = { version = "1", features = ["event", "time", "fs", "pipe"] }
 ab_glyph = "0.2.32"
 fontdb = "0.24.0"
+memmap2 = "0.9"
 
 [dev-dependencies]
 wayland-server = "0.31"

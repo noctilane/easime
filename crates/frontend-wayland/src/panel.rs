@@ -40,7 +40,7 @@
 //! show the box and the candidate list with their own windows.
 
 use crate::app::App;
-use crate::font::Fonts;
+use crate::font::{Fonts, SystemFont};
 use crate::indicator::{
     BOX_SIZE, Bitmap, glyph_for, render_label_with_palette, render_with_palette,
 };
@@ -122,11 +122,6 @@ impl Default for SystemTheme {
     }
 }
 
-fn fonts() -> &'static Fonts {
-    static FONTS: OnceLock<Fonts> = OnceLock::new();
-    FONTS.get_or_init(Fonts::load_system)
-}
-
 type IndicatorCache = Mutex<HashMap<(Language, i32, u32, Palette), Bitmap>>;
 
 fn indicator_bitmaps() -> &'static IndicatorCache {
@@ -151,9 +146,9 @@ fn indicator_bitmap(
     }
     let glyph = glyph_for(language);
     let size = logical_size * scale as u32;
-    let bitmap = if let Some(font) = fonts().font_for(glyph) {
+    let bitmap = if let Some(font) = Fonts::system().font_for(glyph) {
         render_with_palette(glyph, Some(&font), size, palette)
-    } else if let Some(latin) = fonts().font_for('A') {
+    } else if let Some(latin) = Fonts::system().font_for('A') {
         let fallback = language_fallback_label(language);
         static LOGGED: OnceLock<Mutex<HashSet<Language>>> = OnceLock::new();
         let logged = LOGGED.get_or_init(|| Mutex::new(HashSet::new()));
@@ -167,7 +162,7 @@ fn indicator_bitmap(
         if logged.lock().unwrap().insert(language) {
             crate::log!("no font has {glyph:?} or Latin fallback; its indicator box will be empty");
         }
-        render_with_palette(glyph, None::<&ab_glyph::FontVec>, size, palette)
+        render_with_palette(glyph, None::<&SystemFont>, size, palette)
     };
     indicator_bitmaps()
         .lock()
@@ -317,7 +312,7 @@ impl Panel {
     /// Render the boxes now (scans fonts the first time) instead of at the
     /// first flash.
     pub fn prepare(&mut self) {
-        let _ = fonts();
+        let _ = Fonts::system();
         let scale = self.effective_scale();
         let palette = self.resolved_palette();
         let logical_size = indicator_logical_size(self.indicator_scale);

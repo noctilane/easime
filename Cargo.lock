@@ -468,6 +468,7 @@ dependencies = [
  "fontdb",
  "ime-core",
  "ime-session",
+ "memmap2",
  "png",
  "rustix",
  "wayland-backend",
