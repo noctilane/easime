@@ -2,7 +2,7 @@
 
 플랫폼 프로토콜, crate 구성, 핵심 trait, 설정 GUI, 패키징을 다룬다.
 **무엇이 모든 OS 공통 코어이고 무엇이 OS마다 다른지는 [platforms.md](platforms.md)에 있다.**
-무엇이 구현되어 있고 어디까지 확인했는지는 [status.md](status.md)와 [구현 현황](implementation/core.md)에 있다. 이 문서는 구조와 연결 방식을 다루며, 계획인 것(GNOME, macOS, XIM, 중국어)과 구현된 것을 각 항목에 표시한다.
+무엇이 구현되어 있고 어디까지 확인했는지는 [status.md](status.md)와 [구현 현황](implementation/core.md)에 있다. 이 문서는 구조와 연결 방식을 다루며, 계획인 것(GNOME, macOS, XIM)과 구현된 것을 각 항목에 표시한다.
 
 ## 플랫폼별 연결 방식
 ### Linux — KDE Plasma 6 (Wayland) ★ 최우선, 사용자의 주 환경 (Fedora, Plasma 6.8.x) — 구현됨
@@ -41,15 +41,15 @@ crates/
   ime-session/       모든 프런트엔드가 쓰는 Session: 엔진 구성, 언어 순환, 전환 키 판정, 사전 공유 (OS 독립)
   engine-hangul/     순수 Rust 한글 조합 엔진 (외부 의존성 없음)
   engine-japanese/   로마자→가나, 사전 기반 변환(Mozc OSS 사전), 사전 로더
-  easime-dict-tool/  Mozc 사전 → easime 이진 사전 변환 도구 (OS 독립)
-  engine-chinese/    (장기) 병음 → 간체 / 번체 (두 입력 언어)
+  engine-chinese/    병음 → 간체 / 번체 (두 입력 언어), 사전 로더
+  easime-dict-tool/  Mozc 사전과 병음 단어 목록 → easime 이진 사전 변환 도구 (OS 독립)
   easime-config/     설정 스키마 + TOML 읽기/쓰기 + OS별 경로 (모든 프론트엔드와 GUI가 공유)
   easime-settings-model/ 설정 앱이 보여 주는 값과 변경을 저장하는 규칙, 일본어 사전 상태 (UI 툴킷 없음, 모든 OS의 설정 앱이 공유)
   easime-ffi/        Swift/C#용 바인딩 (UniFFI 검토) — 네이티브 설정 앱과 macOS 프론트엔드가 사용
   frontend-wayland/  KWin input-method-v1 (Linux)
   frontend-xim/      XIM 서버 (XWayland, X11)
   frontend-ibus/     IBus 호환 D-Bus 서비스 (GNOME)
-  frontend-tsf/      Windows TSF DLL: 키 처리 파이프라인(`typing`, Windows API 없음), 프로필 하나의 등록과 순환 설정, 한글·일본어를 TSF 조합으로 쓰는 텍스트 서비스, 모드 상자, 조합 밑줄, 후보창과 TSF UI 요소 (모듈별 설명: implementation/windows.md)
+  frontend-tsf/      Windows TSF DLL: 키 처리 파이프라인(`typing`, Windows API 없음), 프로필 하나의 등록과 순환 설정, 한글·일본어·중국어를 TSF 조합으로 쓰는 텍스트 서비스, 모드 상자, 조합 밑줄, 후보창과 TSF UI 요소 (모듈별 설명: implementation/windows.md)
   easime/            Linux 데몬 바이너리 (Wayland + XIM + IBus 프론트엔드, 트레이, D-Bus)
 settings/
   kde/               Linux 설정 앱: Rust + cxx-qt + QML + Kirigami
@@ -87,10 +87,10 @@ data/                .desktop 파일, 아이콘, 제3자 사전 데이터와 LIC
   - **단축키**: 전환 키 선택 (한/영 키 / 오른쪽 Alt 단독 탭 / 둘 다)
   - **한국어**: 자판(두벌식), 백스페이스 단위, (나중에) 한자 변환 키
   - **일본어**: 로마자 표, 가나 종류, (나중에) 사전/학습 관리
-  - **중국어**: 간체와 번체는 별개 입력 언어(`简体中文`, `繁體中文`)로 언어 페이지에 따로 나온다. 중국어 전용 페이지는 병음 옵션이 생길 때 추가한다
+  - **중국어**: 간체와 번체는 별개 입력 언어(`简体中文`, `繁體中文`)로 언어 페이지에 따로 나온다. 문장부호와 학습은 중국어 페이지 하나에서 함께 정한다
   - **모양**: 커서 옆 상태 박스 켜기/끄기·표시 시간, (나중에) 후보창 글꼴/크기, 가로/세로 배치
   - **앱 호환성** (Linux, 나중에): Electron/Chromium 플래그 안내, XIM 상태 확인
-- **단계 (2026-11-07 결정)**: 목표는 초보자용과 전문가용을 나누는 것이고, 단기에는 **전문가용만** 만든다. 전문가용은 아래 페이지에서 모든 옵션을 바로 바꾸고, 변경은 즉시 저장한다. 일본어·중국어 페이지는 실제 옵션이 생길 때 추가한다(빈 페이지를 만들지 않는다).
+- **단계 (2026-11-07 결정)**: 목표는 초보자용과 전문가용을 나누는 것이고, 단기에는 **전문가용만** 만든다. 전문가용은 아래 페이지에서 모든 옵션을 바로 바꾸고, 변경은 즉시 저장한다. 언어 페이지는 실제 옵션이 생길 때 추가한다(빈 페이지를 만들지 않는다).
 - **Linux 구현** (`settings/kde`, 메인 워크스페이스와 별개의 cargo 프로젝트: Qt 6와 Kirigami가 필요하므로):
   - `crates/easime-settings-model`(메인 워크스페이스, 모든 OS에서 테스트): UI 툴킷 없는 상태·저장 로직(`model`)과 사전 상태(`dictionary`). Windows 설정 앱도 같은 것을 쓴다. `src/activation.rs`: KDE의 입력기 선택(kwinrc)과 되돌리기. `src/view.rs`: QML이 묶는 값. `src/backend.rs`: cxx-qt QObject(`EasimeSettings`, QML 싱글톤). `qml/`: Kirigami 화면(페이지마다 파일 하나).
   - 저장은 **바뀐 키만** `toml_edit`으로 고친다. 직접 고친 파일의 주석, 키 순서, 모르는 키가 남는다. 읽을 수 없는 파일은 절대 덮어쓰지 않고(변경을 거부하고 알림), 초기화는 `config.toml.bak`을 남긴다.
@@ -101,13 +101,13 @@ data/                .desktop 파일, 아이콘, 제3자 사전 데이터와 LIC
 
 ## 패키징과 배포
 - **Linux**: GitHub Actions에서 빌드해 **GitHub Releases에 .deb / .rpm** 업로드(`cargo-deb`, `cargo-generate-rpm`).
-  **배포판당 패키지는 하나다**(사용자 요청, 2026-11-07: 키보드와 설정을 따로 설치하게 하지 않는다). 데몬(`easime`), 설정 창(`easime-settings`), 가상 키보드 등록용 `easime.desktop`(메뉴에는 안 보임), 앱 메뉴의 "easime 설정"(`easime-settings.desktop`, 이름은 한·일·번체·간체로 현지화), 다국어 키캡 정체성을 담은 앱 아이콘(`data/icons/`, 512×512~16×16 PNG 및 SVG가 `/usr/share/icons/hicolor/`에 설치), 일본어 사전이 한 파일에 들어 있다. 패키지 메타데이터는 `crates/easime/Cargo.toml`에 있다.
+  **배포판당 패키지는 하나다**(사용자 요청, 2026-11-07: 키보드와 설정을 따로 설치하게 하지 않는다). 데몬(`easime`), 설정 창(`easime-settings`), 가상 키보드 등록용 `easime.desktop`(메뉴에는 안 보임), 앱 메뉴의 "easime 설정"(`easime-settings.desktop`, 이름은 한·일·번체·간체로 현지화), 다국어 키캡 정체성을 담은 앱 아이콘(`data/icons/`, 512×512~16×16 PNG 및 SVG가 `/usr/share/icons/hicolor/`에 설치), 일본어·중국어 사전이 한 파일에 들어 있다. 패키지 메타데이터는 `crates/easime/Cargo.toml`에 있다.
   - Qt 6와 Kirigami가 있는 환경에서 만든다: `.rpm`은 Fedora 컨테이너에서, `.deb`는 Debian 13(trixie) 컨테이너에서 그 배포판의 라이브러리로 만든다. 그러므로 `.deb`는 Debian 13 이상, Ubuntu는 Plasma 6와 Qt가 충분히 새로운 25.04 이상을 대상으로 한다. 시험한 것은 clean `debian:trixie`와 `fedora:latest` 컨테이너뿐이다.
   - 데몬이 Qt 6·Kirigami에 의존하게 되므로 KDE가 아닌 데스크톱(GNOME 등)에 설치하면 Qt가 함께 설치된다. GNOME 지원이 생기면 다시 나눌지 따진다.
   - 빌드와 검증은 `.github/workflows/packages.yml`(재사용 워크플로) 하나다. CI와 릴리스(`release.yml`)가 같은 흐름과 **같은 실제 Mozc 사전**을 쓴다. 사전은 먼저 한 번 만들어 おおさか→大阪 같은 조회를 확인한 뒤 두 패키지가 쓴다. 각 패키지는 clean 컨테이너(Fedora, Debian)에 배포판의 의존성만으로 설치하고, 설치된 데몬이 시작되어 이유를 말하며 멈추는지(컴포지터가 없으므로)와 설치된 설정 창이 모든 페이지를 여는지 확인한 뒤에야 두 파일이 한 아티팩트(`easime-linux-packages-<commit>`)로 묶인다.
   - 패키지를 설치해도 easime가 입력기로 **자동 선택되지는 않는다**: 사용자의 데스크톱 설정을 설치 스크립트가 몰래 바꾸지 않기 때문이다(AGENTS.md). 설정 창(`easime-settings`) 일반 화면의 활성화 카드(바꿀 설정 확인과 되돌리기 제공)에서 켜거나 시스템 설정 → 키보드 → 가상 키보드에서 고른 뒤 다시 로그인해야 한다.
 - **Windows**: **MSI(WiX 5)**(`packaging/windows/easime.wxs`)와 번들 **`setup.exe`**(`bundle.wxs`). `build.ps1`이 만들고 `test.ps1`·`test-setup.ps1`이 CI의 Windows 러너에서 설치·사용·업그레이드·제거를 시험한다.
-  - MSI가 담는 것: 텍스트 서비스 DLL(64비트), 일본어 사전(`dictionary\mozc.bin`과 Mozc 원본 라이선스, 빼고 설치할 수 있는 기능, 약 36MB), 설정 앱과 시작 메뉴 "easime", 터미널 데모, 앱 아이콘, 라이선스. 사전은 CI가 Linux 패키지와 같은 스크립트(`scripts/build-dictionary.sh mozc`)로 만들고, 텍스트 서비스는 DLL 옆 `dictionary` 폴더에서 찾는다(설치 위치를 바꿔도 따라감).
+  - MSI가 담는 것: 텍스트 서비스 DLL(64비트), 일본어 사전(`dictionary\mozc.bin`과 Mozc 원본 라이선스, 빼고 설치할 수 있는 기능, 약 36MB), 중국어 사전 두 개(라이선스 포함), 설정 앱과 시작 메뉴 "easime", 터미널 데모, 앱 아이콘, 라이선스. 사전은 CI가 Linux 패키지와 같은 스크립트(`scripts/build-dictionary.sh all`)로 만들고, 텍스트 서비스는 DLL 옆 `dictionary` 폴더에서 찾는다(설치 위치를 바꿔도 따라감).
   - 설치 때 DLL을 등록하고 설치한 사용자의 입력 방법에 easime를 켜며(설치 창의 기능 선택이 확인), 제거가 되돌리기다. easime를 쓰는 프로그램은 닫지 않고 사용 중인 파일은 다음 재시작 때 바꾼다.
   - `setup.exe`는 MSI를 담고, 설정 앱이 필요로 하는 Windows App Runtime이 없을 때만 Microsoft의 공식 설치 파일을 받아 먼저 설치한다. easime는 런타임을 재배포하지 않는다.
   - 릴리스에는 올리지 않고 CI 아티팩트(`easime-windows-installer-<commit>`)로만 둔다. 실제 PC 시험은 입력(W1–W14)까지만 했고 설정 앱·`setup.exe`·제거는 아직이다.

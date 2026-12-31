@@ -107,9 +107,9 @@ easime는 Linux(KDE → GNOME) → Windows → macOS 순서로 간다([decisions
   - 키 반복은 OS가 한다(예상, 실제 PC 미확인). 한/영 키를 누르고 있을 때 Windows가 보내는 반복은 전환이 아니다(`Typist`가 막는다).
   - TSF는 먹은 키를 나중에 다시 보낼 수 없다. 그래서 오른쪽 Alt 누름은 응용 프로그램에 그대로 가고 탭의 뗌에서만 전환한다(Wayland와 다름).
   - TSF는 키를 가져갈지 먼저 묻는다(`OnTestKeyDown`). 가져가겠다고 하고 `OnKeyDown`에서 통과시키면 옛 입력기 인터페이스를 쓰는 프로그램(Excel)에서 그 키가 사라지므로(2026-12-04 보고), 조합을 확정하고 넘길 키는 물을 때 확정하고 "안 가져간다"고 답한다. 실제 Excel 확인은 [W24](testing/windows.md).
-  - easime가 Windows의 **어느 언어 아래에서 선택되었는지**에 따라 옛 인터페이스의 다리가 다르게 움직인다(가나 잠금, 조합이 끝나는 조건). 무엇을 고쳤고 무엇이 남았는지는 [implementation/windows.md](implementation/windows.md)의 "Excel과 Windows 키보드 언어".
+  - easime가 Windows의 **어느 언어 아래에서 선택되었는지**에 따라 옛 인터페이스의 다리가 다르게 움직인다(가나 잠금, 조합이 끝나는 조건). 그래서 옛 인터페이스 프로그램에서는 입력 언어에 맞는 Windows 언어 아래의 easime로 옮긴다(`keyboard`가 규칙, `service`가 호출). 무엇을 고쳤고 무엇이 남았는지는 [implementation/windows.md](implementation/windows.md)의 "Excel과 Windows 키보드 언어".
 - **응용 프로그램이 정한 것을 따른다**: 비밀번호 칸(`GUID_COMPARTMENT_KEYBOARD_DISABLED`)이나 글을 받지 않는 곳(`GUID_COMPARTMENT_EMPTYCONTEXT`)에서는 전환 키를 포함해 모든 키를 응용 프로그램에 넘기고, `VK_PACKET`은 키 위치로 읽지 않는다.
-- **등록 방식**(사용자 결정, 2026-11-08): 프로필은 **하나**이고 한국어 아래에 등록하며, 그 안에서 한/영 키가 Linux와 같은 순환(영어 → 켠 언어 → 영어)을 돈다. 순환에는 타자가 되는 언어(`profiles::TYPEABLE`: 한국어, 일본어)만 넣는다. 모든 언어 아래 등록은 시험해 적용했다가 되돌렸고, 사용자 언어 아래에서 찾게 하는 다른 방법은 실제 PC 시험 뒤에 다시 정한다([decisions.md](decisions.md) "Windows 등록 방식").
+- **등록 방식**(사용자 결정, 2026-11-08): 프로필은 **하나**이고 한국어 아래에 등록하며, 그 안에서 한/영 키가 Linux와 같은 순환(영어 → 켠 언어 → 영어)을 돈다. 순환에는 타자가 되는 언어(`profiles::TYPEABLE`: 한국어, 일본어, 중국어 간체·번체)만 넣는다. 모든 언어 아래 등록은 시험해 적용했다가 되돌렸고, 사용자 언어 아래에서 찾게 하는 다른 방법은 실제 PC 시험 뒤에 다시 정한다([decisions.md](decisions.md) "Windows 등록 방식").
 - 코어 바깥(OS 고유): WinUI 3 설정 앱(`settings/windows`), MSI와 `setup.exe`(`packaging/windows`, WiX 5). 설치 동작과 한계는 [implementation/windows.md](implementation/windows.md)의 "설치 프로그램".
 
 ### macOS (InputMethodKit): 계획

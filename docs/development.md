@@ -32,7 +32,7 @@ Kirigami가 없는 환경(예: Ubuntu)에서는 빌드와 단위 테스트까지
 ### 패키지 만들기 (배포판 컨테이너에서)
 패키지는 배포판당 하나이고(데몬, 설정 창, 사전), Qt와 Kirigami가 있는 환경에서 만든다. CI는 `.github/workflows/packages.yml`에서 Fedora(`.rpm`)와 Debian 13(`.deb`) 컨테이너로 만든다. 같은 순서를 손으로 하면:
 ```sh
-sh scripts/build-dictionary.sh mozc                                   # 실제 Mozc 사전(내려받기, 체크섬 확인). sample은 시험용이라 패키지에 넣지 않는다
+sh scripts/build-dictionary.sh all                                    # 일본어(Mozc)와 중국어 사전(내려받기, 체크섬 확인). sample은 시험용이라 패키지에 넣지 않는다
 cargo build --release --locked -p easime
 cargo build --release --locked --manifest-path settings/kde/Cargo.toml
 cargo generate-rpm -p crates/easime     # Fedora: target/generate-rpm/easime-*.rpm  (cargo install cargo-generate-rpm)
