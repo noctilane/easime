@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/ime-core", "crates/ime-session", "crates/frontend-tsf", "crates/engine-hangul", "crates/easime-cli", "crates/frontend-wayland", "crates/easime", "crates/easime-config", "crates/engine-japanese", "crates/engine-chinese", "crates/easime-dict-tool", "crates/easime-settings-model"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/noctilane/easime"

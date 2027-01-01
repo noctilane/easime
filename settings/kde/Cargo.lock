@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "easime-config"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ime-core",
  "serde",
@@ -254,7 +254,7 @@ dependencies = [
 
 [[package]]
 name = "easime-settings"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "easime-settings-model"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "easime-config",
  "engine-chinese",
@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "engine-chinese"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ime-core",
  "memmap2",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "engine-japanese"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ime-core",
  "memmap2",
@@ -330,7 +330,7 @@ checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
 name = "ime-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
 ]
